@@ -21,6 +21,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var bindingInFlight = false
     private var retryDelay: Double = 1
     private var retryAt: Double = 0
+    private var routing = VPNRoutingUpdate(rules: VPNRoutingRules(), observeTraffic: false)
+    private var trafficLogPath: String?
+    private let traffic = TrafficRecorder()
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         Logger(subsystem: "dev.vibemonitoring.app.tunnel", category: "lifecycle").notice("Tunnel start requested")
@@ -39,6 +42,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 let node = try VPNKeychain.loadSelected(reference: reference)
                 guard configuration.providerConfiguration?["nodeID"] as? String == node.id else { throw VPNError.invalidConfiguration }
                 self.node = node
+                // Invalid routing data falls back to the full tunnel: never more direct traffic than intended.
+                self.routing = (configuration.providerConfiguration?["routing"] as? Data)
+                    .flatMap { try? VPNRoutingUpdate.decode($0) } ?? VPNRoutingUpdate(rules: VPNRoutingRules(), observeTraffic: false)
                 stage = "bootstrap-addresses"
                 guard let saved = configuration.providerConfiguration?["bootstrapAddresses"] as? [String] else {
                     throw VPNError.invalidConfiguration
@@ -81,7 +87,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private func startCore(_ node: VPNNode, addresses: [String]) throws {
         let fd = try tunnelDescriptor()
-        let config = try VPNTunnelConfiguration.build(node: node, descriptor: fd, addresses: addresses)
+        let observing = routing.observes
+        traffic.setObserving(observing)
+        let config = try VPNTunnelConfiguration.build(node: node, descriptor: fd, addresses: addresses, routing: routing.rules,
+                                                      trafficLog: observing ? openTrafficLog() : nil)
         guard let json = String(data: config, encoding: .utf8) else { throw VPNError.invalidConfiguration }
         _ = try XrayCore.invoke("runXray", payload: ["xrayJson": json])
         guard try XrayCore.invoke("getXrayState")["running"] as? Bool == true else { throw VPNError.providerUnavailable }
@@ -173,6 +182,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             self.pathObservation = nil
             _ = try? XrayCore.invoke("stopXray")
             self.running = false
+            self.traffic.setObserving(false)
             completionHandler()
         }
     }
@@ -181,7 +191,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         work.async {
-            if messageData != Data("status".utf8) {
+            if let command = VPNProviderCommand.decode(messageData) {
+                if let cursor = command.trafficAfter {
+                    completionHandler?(try? JSONEncoder().encode(self.traffic.reply(after: cursor)))
+                    return
+                }
+                if let update = command.routing, !self.stopping {
+                    self.routing = update
+                    if !update.observes { self.traffic.setObserving(false) }
+                    // Same in-place core replacement as a server switch; the interface and policy stay installed.
+                    self.reasserting = true
+                    self.running = false
+                    self.issue = "routing-update"
+                    self.diagnostics.lastRestart = .routingChange
+                    self.retryAt = 0
+                    self.recoverIfDue()
+                }
+            } else if messageData != Data("status".utf8) {
                 do {
                     let change = try VPNServerChange.decode(messageData)
                     let node = try VPNKeychain.loadSelected(reference: change.reference)
@@ -205,6 +231,39 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
+    /// A FIFO, not a file: site names reach only this process's memory and are never stored.
+    private func openTrafficLog() -> String? {
+        if let trafficLogPath { return trafficLogPath }
+        let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("vibe-traffic-\(getpid()).fifo")
+        unlink(path)
+        guard mkfifo(path, 0o600) == 0 else { return nil }
+        let reader = open(path, O_RDONLY | O_NONBLOCK)
+        guard reader >= 0 else { unlink(path); return nil }
+        // Our own idle writer keeps reads blocking between core restarts instead of returning end-of-file.
+        guard open(path, O_WRONLY | O_NONBLOCK) >= 0 else { close(reader); unlink(path); return nil }
+        _ = fcntl(reader, F_SETFL, fcntl(reader, F_GETFL) & ~O_NONBLOCK)
+        let recorder = traffic
+        let thread = Thread {
+            var pending = Data()
+            var chunk = [UInt8](repeating: 0, count: 16_384)
+            while true {
+                let count = read(reader, &chunk, chunk.count)
+                if count <= 0 { if count < 0 && errno != EINTR { break }; continue }
+                pending.append(contentsOf: chunk[0..<count])
+                while let newline = pending.firstIndex(of: 10) {
+                    let line = String(decoding: pending[pending.startIndex..<newline], as: UTF8.self)
+                    pending.removeSubrange(pending.startIndex...newline)
+                    if let parsed = VPNTrafficLog.parse(Substring(line)) { recorder.record(parsed.domain, parsed.route) }
+                }
+                if pending.count > 65_536 { pending.removeAll() }
+            }
+        }
+        thread.name = "dev.vibemonitoring.tunnel-traffic"
+        thread.start()
+        trafficLogPath = path
+        return path
+    }
+
     private func tunnelDescriptor() throws -> Int32 {
         // Identify our process's utun socket through public Darwin socket APIs, not KVC on packetFlow.
         for fd: Int32 in 0..<min(getdtablesize(), 4_096) {
@@ -217,5 +276,28 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
         }
         throw VPNError.providerUnavailable
+    }
+}
+
+/// Shared between the FIFO reader thread and the provider queue.
+private final class TrafficRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = VPNTrafficBuffer()
+    private var observing = false
+
+    func setObserving(_ value: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        observing = value
+        if !value { buffer.clear() }
+    }
+
+    func record(_ domain: String, _ route: VPNRoute) {
+        lock.lock(); defer { lock.unlock() }
+        if observing { buffer.record(domain: domain, route: route) }
+    }
+
+    func reply(after cursor: Int) -> VPNTrafficReply {
+        lock.lock(); defer { lock.unlock() }
+        return buffer.reply(after: cursor, limit: 1_000)
     }
 }

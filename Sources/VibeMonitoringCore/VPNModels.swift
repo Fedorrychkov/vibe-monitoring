@@ -110,7 +110,7 @@ public struct VPNSubscription: Codable, Sendable {
 }
 
 public struct VPNProviderDiagnostics: Codable, Sendable {
-    public enum RestartReason: String, Codable, Sendable { case pathChanged, wake, coreStopped, serverSwitch }
+    public enum RestartReason: String, Codable, Sendable { case pathChanged, wake, coreStopped, serverSwitch, routingChange }
     public var coreStarts = 0
     public var pathChanges = 0
     public var lastRestart: RestartReason?

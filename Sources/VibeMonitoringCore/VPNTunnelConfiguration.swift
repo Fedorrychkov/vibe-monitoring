@@ -33,7 +33,7 @@ public enum VPNTunnelConfiguration {
     }
 
     public static func build(node: VPNNode, descriptor: Int32, addresses: [String],
-                             routing: VPNRoutingRules = VPNRoutingRules()) throws -> Data {
+                             routing: VPNRoutingRules = VPNRoutingRules(), trafficLog: String? = nil) throws -> Data {
         guard descriptor >= 0 else { throw VPNError.invalidConfiguration }
         _ = try validatedAddresses(addresses)
         var outbound = try node.validatedOutbound()
@@ -43,6 +43,7 @@ public enum VPNTunnelConfiguration {
         sockopt["domainStrategy"] = "UseIP"
         stream["sockopt"] = sockopt
         outbound["streamSettings"] = stream
+        guard trafficLog == nil || !routing.isFullTunnel else { throw VPNError.invalidConfiguration }
         var inbound: [String: Any] = ["tag": "vibe-tun", "protocol": "tun", "port": 0,
                                       "settings": ["name": "vibe", "mtu": 1_400]]
         var outbounds = [outbound]
@@ -59,7 +60,8 @@ public enum VPNTunnelConfiguration {
         }
         let config: [String: Any] = [
             "env": ["xray.tun.fd": String(descriptor)],
-            "log": ["loglevel": "none"],
+            // The info log carries sniffed site names; it only goes to the provider's in-memory reader (a FIFO).
+            "log": trafficLog.map { ["loglevel": "info", "error": $0, "access": "none", "dnsLog": false] } ?? ["loglevel": "none"],
             "dns": ["hosts": [node.host: addresses], "servers": []],
             "inbounds": [inbound],
             "outbounds": outbounds,

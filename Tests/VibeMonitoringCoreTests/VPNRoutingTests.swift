@@ -115,3 +115,41 @@ final class VPNRoutingTests: XCTestCase {
         XCTAssertEqual(rules.decision(for: "b.example").route, .direct)
     }
 }
+
+final class VPNTrafficObservationTests: XCTestCase {
+    func testParsesVerifiedXrayDetourLines() {
+        let direct = VPNTrafficLog.parse("2026/11/27 22:02:27.793677 [Info] [1433598289] app/dispatcher: taking detour [direct] for [tcp:www.example.com:443]")
+        XCTAssertEqual(direct?.domain, "example.com")
+        XCTAssertEqual(direct?.route, .direct)
+        XCTAssertEqual(VPNTrafficLog.parse("[Info] [1] app/dispatcher: taking detour [proxy] for [udp:api.example.org:443]")?.route, .vpn)
+        XCTAssertNil(VPNTrafficLog.parse("[Info] [1] app/dispatcher: taking detour [proxy] for [tcp:184.30.157.36:443]"))
+        XCTAssertNil(VPNTrafficLog.parse("[Info] [1] app/dispatcher: taking detour [proxy] for [tcp:[2001:db8::1]:443]"))
+        XCTAssertNil(VPNTrafficLog.parse("[Info] [1] app/dispatcher: sniffed domain: www.example.com"))
+        XCTAssertNil(VPNTrafficLog.parse("[Info] [1] app/dispatcher: taking detour [other] for [tcp:a.example:443]"))
+    }
+
+    func testBufferDeduplicatesAndPagesByCursor() {
+        var buffer = VPNTrafficBuffer()
+        let t = Date(timeIntervalSince1970: 0)
+        buffer.record(domain: "a.example", route: .vpn, at: t)
+        buffer.record(domain: "a.example", route: .vpn, at: t.addingTimeInterval(1))
+        buffer.record(domain: "a.example", route: .direct, at: t.addingTimeInterval(1))
+        buffer.record(domain: "a.example", route: .vpn, at: t.addingTimeInterval(6))
+        let first = buffer.reply(after: 0)
+        XCTAssertEqual(first.events.count, 3)
+        XCTAssertEqual(buffer.reply(after: first.cursor).events.count, 0)
+        XCTAssertEqual(buffer.reply(after: 1_000).events.count, 3, "stale cursor from a previous provider starts over")
+        XCTAssertEqual(buffer.reply(after: 0, limit: 2).cursor, 2)
+    }
+
+    func testCommandsAreDistinctFromServerChanges() throws {
+        let update = VPNRoutingUpdate(rules: VPNRoutingRules(entries: [VPNRoutingEntry(kind: .site, value: "a.example", route: .direct)]), observeTraffic: true)
+        XCTAssertEqual(VPNProviderCommand.decode(try VPNProviderCommand.routing(update).encoded())?.routing, update)
+        XCTAssertEqual(VPNProviderCommand.decode(try VPNProviderCommand.traffic(after: 7).encoded())?.trafficAfter, 7)
+        XCTAssertNil(VPNProviderCommand.decode(Data("status".utf8)))
+        XCTAssertNil(VPNProviderCommand.decode(Data(#"{"nodeID":"x","reference":"","addresses":[]}"#.utf8)))
+        XCTAssertNil(VPNProviderCommand.decode(Data(#"{"trafficAfter":1,"routing":{"rules":{"defaultRoute":"vpn","entries":[]},"observeTraffic":false}}"#.utf8)))
+        XCTAssertTrue(update.observes)
+        XCTAssertFalse(VPNRoutingUpdate(rules: VPNRoutingRules(), observeTraffic: true).observes)
+    }
+}
