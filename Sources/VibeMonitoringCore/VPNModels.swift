@@ -124,6 +124,11 @@ public struct VPNProviderHealth: Codable, Sendable {
     public let issue: String?
     public var interfaceName: String? = nil
     public var diagnostics: VPNProviderDiagnostics? = nil
+    public var routingFingerprint: String? = nil
+
+    public func confirmsRouting(_ update: VPNRoutingUpdate) -> Bool {
+        running && !reasserting && issue == nil && routingFingerprint == update.fingerprint
+    }
 
     public init(nodeID: String, running: Bool, reasserting: Bool, issue: String?) {
         self.nodeID = nodeID

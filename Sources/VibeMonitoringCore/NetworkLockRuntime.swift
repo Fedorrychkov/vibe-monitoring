@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// The interface binding is runtime-only. Saved utun names cannot be trusted after a reboot or provider restart.
 /// A binding is also a lease: the live provider renews it every few seconds. If our provider stops or crashes while
@@ -17,11 +18,14 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     private var boundIndex: UInt32?
     private let lease: UInt64
     private let clock: @Sendable () -> UInt64
+    private let lookupInterfaceIndex: @Sendable (String) -> UInt32
 
     public init(lease: UInt64 = NetworkLockRuntime.defaultLease,
-                clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
+                clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
+                interfaceIndex: @escaping @Sendable (String) -> UInt32 = { if_nametoindex($0) }) {
         self.lease = lease
         self.clock = clock
+        self.lookupInterfaceIndex = interfaceIndex
     }
 
     public func install(_ policy: NetworkLockPolicy?, active: Bool) {
@@ -44,10 +48,11 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     public func allows(interface: String, interfaceIndex: UInt32, outbound: Bool, packet: UnsafeRawBufferPointer,
                        linkLayer: NetworkLockLinkLayer) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        // Physical traffic must close on expiry even if no utun packet or health poll follows a crash.
+        expireBindingIfNeeded()
         if interface == rules.policy.tunnelInterface {
             // A reused utun name must not inherit permission before its lease expires.
             if boundIndex != interfaceIndex { discardBinding() }
-            else { expireBindingIfNeeded() }
         }
         return rules.allows(interface: interface, outbound: outbound, bytes: packet, linkLayer: linkLayer)
     }
@@ -75,6 +80,10 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     /// Caller holds `lock`.
     private func expireBindingIfNeeded() {
         let policy = rules.policy
+        if policy.directEgress, let name = policy.tunnelInterface, lookupInterfaceIndex(name) != boundIndex {
+            discardBinding()
+            return
+        }
         guard policy.tunnelInterface != nil, clock() >= boundUntil else { return }
         discardBinding()
         expiredBindings += 1

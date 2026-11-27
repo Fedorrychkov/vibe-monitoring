@@ -10,6 +10,7 @@ public struct VPNHealthEvent: Codable, Equatable, Sendable, Identifiable {
         /// The Mac lost or changed its network; not the server's fault.
         case networkLost, networkChanged
         case manualSwitch, autoSwitch
+        case switchConfirmed, switchFailed
     }
 
     public var id: UUID
@@ -24,7 +25,7 @@ public struct VPNHealthEvent: Codable, Equatable, Sendable, Identifiable {
         self.id = id; self.time = time; self.kind = kind; self.nodeID = nodeID; self.milliseconds = milliseconds; self.detail = detail
     }
 
-    public var isFailure: Bool { kind == .checkFailed || kind == .tunnelIssue || kind == .tunnelRestart }
+    public var isFailure: Bool { kind == .checkFailed || kind == .tunnelIssue || kind == .tunnelRestart || kind == .switchFailed }
 }
 
 /// Bounded history kept by the app (in memory and in a small local file).
@@ -40,7 +41,8 @@ public struct VPNHealthHistory: Codable, Equatable, Sendable {
         events.append(event)
         if events.count > 1, events[events.count - 2].time > event.time { events.sort { $0.time < $1.time } }
         let cutoff = now.addingTimeInterval(-Self.retention)
-        if let first = events.firstIndex(where: { $0.time >= cutoff }), first > 0 { events.removeFirst(first) }
+        let first = events.firstIndex(where: { $0.time >= cutoff }) ?? events.endIndex
+        if first > 0 { events.removeFirst(first) }
         if events.count > Self.maximumEvents { events.removeFirst(events.count - Self.maximumEvents) }
     }
 
@@ -79,7 +81,7 @@ public struct VPNStability: Equatable, Sendable {
         }
         let recent = history.since(now.addingTimeInterval(-window)).filter { $0.nodeID == nodeID || $0.nodeID == nil }
         // A switch starts a fresh assessment for the new server.
-        let relevant = recent.lastIndex { $0.kind == .manualSwitch || $0.kind == .autoSwitch }.map { Array(recent[($0 + 1)...]) } ?? recent
+        let relevant = recent.lastIndex { $0.kind == .manualSwitch || $0.kind == .autoSwitch || $0.kind == .switchConfirmed }.map { Array(recent[($0 + 1)...]) } ?? recent
         let checks = relevant.filter { $0.kind == .checkPassed || $0.kind == .checkFailed }
         let failures = relevant.filter(\.isFailure).count
         var consecutive = 0
@@ -154,9 +156,10 @@ public struct VPNFailoverPolicy: Sendable {
     func bestCandidate(_ candidates: [String], current: String?, history: VPNHealthHistory, now: Date) -> String? {
         let recent = history.since(now.addingTimeInterval(-penalty))
         let failed = Set(recent.filter(\.isFailure).compactMap(\.nodeID))
-        let options = candidates.filter { $0 != current && !failed.contains($0) }
+        let healthy = Set(recent.filter { $0.kind == .checkPassed && $0.milliseconds != nil }.compactMap(\.nodeID))
+        let options = candidates.filter { $0 != current && !failed.contains($0) && healthy.contains($0) }
         let latency: (String) -> Int = { node in
-            history.events.last { $0.nodeID == node && $0.kind == .checkPassed }?.milliseconds ?? Int.max
+            recent.last { $0.nodeID == node && $0.kind == .checkPassed }?.milliseconds ?? Int.max
         }
         return options.enumerated().min { lhs, rhs in
             (latency(lhs.element), lhs.offset) < (latency(rhs.element), rhs.offset)

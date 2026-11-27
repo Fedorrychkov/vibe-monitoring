@@ -15,7 +15,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var subscription: VPNSubscription?
     @Published private(set) var state: VPNProtectionState = .unavailable
     @Published private(set) var issue: String?
-    @Published internal(set) var busy = false
+    @Published var busy = false
     @Published private(set) var installed = false
     @Published private(set) var requested = false
     @Published private(set) var providerDiagnostics: VPNProviderDiagnostics?
@@ -28,12 +28,12 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var serverResults: [String: VPNServerProbeResult] = [:]
     private var trafficSample: VPNTrafficSample?
     // Split routing
-    @Published internal(set) var routing = VPNRoutingRules()
-    @Published internal(set) var observeTraffic = false
-    @Published internal(set) var routingIssue: String?
-    @Published internal(set) var applyingRouting = false
-    @Published internal(set) var observedTraffic: [VPNTrafficEvent] = []
-    @Published internal(set) var suggestions: [VPNSiteSuggestion] = []
+    @Published var routing = VPNRoutingRules()
+    @Published var observeTraffic = false
+    @Published var routingIssue: String?
+    @Published var applyingRouting = false
+    @Published var observedTraffic: [VPNTrafficEvent] = []
+    @Published var suggestions: [VPNSiteSuggestion] = []
     var dismissedSuggestions: Set<String> = []
     let tabs = BrowserTabWatcher()
     var trafficCursor = 0
@@ -42,10 +42,10 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published var autoSwitch = UserDefaults.standard.bool(forKey: "vpnAutoSwitch") {
         didSet { UserDefaults.standard.set(autoSwitch, forKey: "vpnAutoSwitch") }
     }
-    @Published internal(set) var history = VPNHealthHistory()
-    @Published internal(set) var stability: VPNStability?
-    @Published internal(set) var failover: VPNFailoverAction = .none
-    @Published internal(set) var networkAvailable = true
+    @Published var history = VPNHealthHistory()
+    @Published var stability: VPNStability?
+    @Published var failover: VPNFailoverAction = .none
+    @Published var networkAvailable = true
     var lastWarning: Date?
     var lastCheck: Date?
     var lastProviderIssue: String?
@@ -221,8 +221,10 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                       let name = health.interfaceName, let policy = networkLock.policy else { throw VPNError.providerUnavailable }
                 let filter = try await NetworkLockClient.status(binding: NetworkLockClient.binding(nodeID: node.id, interface: name))
                 guard filter.confirms(policy), filter.tunnelInterface == name else { throw VPNError.providerUnavailable }
+                record(.init(time: Date(), kind: .switchConfirmed, nodeID: node.id, detail: node.name))
                 state = .connecting
             } catch {
+                record(.init(time: Date(), kind: .switchFailed, nodeID: node.id, detail: "Server change not confirmed"))
                 if policyChanged, !committed, let previousPolicy, previousPolicy.mode == .protected {
                     // Restore the old endpoints on the still-live interface; a rollback without it would
                     // drop the provider's binding and stall protected traffic until the next renewal.

@@ -3,6 +3,9 @@ import Darwin
 import NetworkExtension
 
 public enum VPNTunnelConfiguration {
+    // A fixed IP route keeps the probe inside the proxy even when TLS SNI is unavailable.
+    public static let healthCheckHost = "1.1.1.1"
+    public static let healthCheckURL = "https://\(healthCheckHost)/cdn-cgi/trace"
     public static func validatedAddresses(_ addresses: [String]) throws -> [String] {
         guard !addresses.isEmpty, addresses.count <= 32,
               addresses.allSatisfy({ address in
@@ -55,6 +58,7 @@ public enum VPNTunnelConfiguration {
             outbounds.append(["tag": "direct", "protocol": "freedom", "settings": ["domainStrategy": "AsIs"]])
             // The tunnel's resolvers always go through the proxy, so lookups are not exposed or tampered with.
             rules = [["type": "field", "inboundTag": ["vibe-tun"], "ip": ["1.1.1.1", "1.0.0.1"], "port": "53", "outboundTag": "proxy"]]
+                + [["type": "field", "inboundTag": ["vibe-tun"], "ip": [healthCheckHost], "outboundTag": "proxy"]]
                 + routing.xrayRules(inbound: "vibe-tun", proxy: "proxy", direct: "direct")
                 + [["type": "field", "inboundTag": ["vibe-tun"], "outboundTag": routing.defaultRoute == .vpn ? "proxy" : "direct"]]
         }

@@ -139,7 +139,7 @@ struct VPNHistoryView: View {
                 }
             }
             .listStyle(.inset)
-            Text("Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to captive.apple.com). History keeps 7 days on this Mac and contains server names only, never sites.")
+            Text("Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN). History keeps 7 days on this Mac and contains server names only, never sites.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
@@ -155,7 +155,7 @@ struct VPNHistoryView: View {
                 Text(store.stability?.summary ?? "Checks start when VPN protection is on.").font(.callout).foregroundStyle(.secondary)
                 let switches = store.history.since(Date().addingTimeInterval(-86_400)).filter { $0.kind == .autoSwitch }.count
                 let problems = store.history.since(Date().addingTimeInterval(-86_400)).filter(\.isFailure).count
-                Text("Last 24 hours: \(problems) problem\(problems == 1 ? "" : "s"), \(switches) automatic switch\(switches == 1 ? "" : "es")")
+                Text("Last 24 hours: \(problems) problem\(problems == 1 ? "" : "s"), \(switches) automatic switch attempt\(switches == 1 ? "" : "s")")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -181,8 +181,10 @@ struct VPNHistoryView: View {
         case .tunnelRestart: return "VPN engine restarted" + (event.detail.map { " (\($0))" } ?? "")
         case .networkLost: return "Mac lost its network"
         case .networkChanged: return "Network available again"
-        case .manualSwitch: return "Switched to \(event.detail ?? server ?? "server")"
-        case .autoSwitch: return "Automatically switched to \(event.detail ?? server ?? "server")"
+        case .manualSwitch: return "Switch requested: \(event.detail ?? server ?? "server")"
+        case .autoSwitch: return "Automatic switch requested: \(event.detail ?? server ?? "server")"
+        case .switchConfirmed: return "Switch confirmed: \(event.detail ?? server ?? "server")"
+        case .switchFailed: return "Switch not confirmed" + (server.map { " · \($0)" } ?? "")
         }
     }
 
@@ -195,6 +197,8 @@ struct VPNHistoryView: View {
         case .networkChanged: return "wifi"
         case .manualSwitch: return "arrow.left.arrow.right"
         case .autoSwitch: return "bolt.horizontal.circle"
+        case .switchConfirmed: return "checkmark.circle"
+        case .switchFailed: return "exclamationmark.circle"
         }
     }
 
@@ -205,6 +209,8 @@ struct VPNHistoryView: View {
         case .tunnelIssue, .tunnelRestart: return .orange
         case .networkLost, .networkChanged: return .gray
         case .manualSwitch, .autoSwitch: return .accentColor
+        case .switchConfirmed: return .green
+        case .switchFailed: return .red
         }
     }
 }

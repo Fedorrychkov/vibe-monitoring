@@ -24,7 +24,7 @@ struct VPNRoutingView: View {
                 addSection
                 if !store.suggestions.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        SectionTitle("Suggestions", detail: "Domains these sites loaded that currently travel another way")
+                        SectionTitle("Suggestions", detail: "Domains seen near these visits that currently travel another way")
                         ForEach(store.suggestions) { RoutingSuggestionCard(store: store, suggestion: $0) }
                     }
                 }
@@ -129,7 +129,7 @@ struct VPNRoutingView: View {
             Toggle(isOn: Binding(get: { store.observeTraffic }, set: { store.setObserveTraffic($0) })) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Suggest related domains")
-                    Text("Reads the active browser tab's address and the site names of VPN connections to find API and CDN domains a site needs. Kept in memory for 30 minutes, never saved or sent. Works when at least one direct rule exists.")
+                    Text("Reads the active browser tab's address and recent VPN connections to suggest related domains. Other apps may contribute; review before adding. Kept in memory for 30 minutes, never saved or sent. Works when at least one direct rule exists.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

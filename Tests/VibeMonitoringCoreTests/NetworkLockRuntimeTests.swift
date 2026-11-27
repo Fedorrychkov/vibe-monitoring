@@ -174,7 +174,7 @@ final class NetworkLockRuntimeTests: XCTestCase {
     func testDirectEgressOpensPhysicalInterfaceOnlyWhileTunnelLeaseIsLive() throws {
         final class Clock: @unchecked Sendable { var now: UInt64 = 1 }
         let clock = Clock()
-        let runtime = NetworkLockRuntime(lease: 10, clock: { clock.now })
+        let runtime = NetworkLockRuntime(lease: 10, clock: { clock.now }, interfaceIndex: { _ in 7 })
         let policy = try NetworkLockPolicy(mode: .protected, endpoints: [.init(ip: "192.0.2.1", port: 443)],
                                            nodeID: node, directEgress: true)
         runtime.install(policy, active: true)
@@ -183,6 +183,7 @@ final class NetworkLockRuntimeTests: XCTestCase {
         XCTAssertTrue(runtime.bind(try .init(nodeID: node, interface: "utun7", interfaceIndex: 7)))
         XCTAssertTrue(permits(runtime, interface: "en0"))
         clock.now += 11
+        XCTAssertFalse(permits(runtime, interface: "en0"), "physical packets alone must expire the lease, without a health poll or utun packet")
         XCTAssertFalse(permits(runtime, interface: "utun7"))
         XCTAssertFalse(permits(runtime, interface: "en0"), "expired lease closes direct egress")
         // The flag survives a binding and is part of confirmation.

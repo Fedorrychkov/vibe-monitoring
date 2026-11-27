@@ -23,6 +23,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var retryAt: Double = 0
     private var routing = VPNRoutingUpdate(rules: VPNRoutingRules(), observeTraffic: false)
     private var trafficLogPath: String?
+    private var trafficLogWriter: Int32?
     private let traffic = TrafficRecorder()
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
@@ -88,6 +89,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func startCore(_ node: VPNNode, addresses: [String]) throws {
         let fd = try tunnelDescriptor()
         let observing = routing.observes
+        if !observing { closeTrafficLog() }
         traffic.setObserving(observing)
         let config = try VPNTunnelConfiguration.build(node: node, descriptor: fd, addresses: addresses, routing: routing.rules,
                                                       trafficLog: observing ? openTrafficLog() : nil)
@@ -183,6 +185,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             _ = try? XrayCore.invoke("stopXray")
             self.running = false
             self.traffic.setObserving(false)
+            self.closeTrafficLog()
             completionHandler()
         }
     }
@@ -227,6 +230,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                                            reasserting: self.reasserting, issue: self.issue)
             health.interfaceName = self.interfaceName
             health.diagnostics = self.diagnostics
+            health.routingFingerprint = self.routing.fingerprint
             completionHandler?(try? JSONEncoder().encode(health))
         }
     }
@@ -240,15 +244,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let reader = open(path, O_RDONLY | O_NONBLOCK)
         guard reader >= 0 else { unlink(path); return nil }
         // Our own idle writer keeps reads blocking between core restarts instead of returning end-of-file.
-        guard open(path, O_WRONLY | O_NONBLOCK) >= 0 else { close(reader); unlink(path); return nil }
+        let writer = open(path, O_WRONLY | O_NONBLOCK)
+        guard writer >= 0 else { close(reader); unlink(path); return nil }
         _ = fcntl(reader, F_SETFL, fcntl(reader, F_GETFL) & ~O_NONBLOCK)
         let recorder = traffic
         let thread = Thread {
+            defer { close(reader) }
             var pending = Data()
             var chunk = [UInt8](repeating: 0, count: 16_384)
             while true {
                 let count = read(reader, &chunk, chunk.count)
-                if count <= 0 { if count < 0 && errno != EINTR { break }; continue }
+                if count == 0 { break }
+                if count < 0 { if errno == EINTR { continue }; break }
                 pending.append(contentsOf: chunk[0..<count])
                 while let newline = pending.firstIndex(of: 10) {
                     let line = String(decoding: pending[pending.startIndex..<newline], as: UTF8.self)
@@ -261,7 +268,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         thread.name = "dev.vibemonitoring.tunnel-traffic"
         thread.start()
         trafficLogPath = path
+        trafficLogWriter = writer
         return path
+    }
+
+    private func closeTrafficLog() {
+        if let writer = trafficLogWriter { close(writer); trafficLogWriter = nil }
+        if let path = trafficLogPath { unlink(path); trafficLogPath = nil }
+    }
+
+    deinit {
+        if let writer = trafficLogWriter { close(writer) }
+        if let path = trafficLogPath { unlink(path) }
     }
 
     private func tunnelDescriptor() throws -> Int32 {

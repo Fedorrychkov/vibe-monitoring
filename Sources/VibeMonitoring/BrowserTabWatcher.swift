@@ -20,11 +20,13 @@ final class BrowserTabWatcher: ObservableObject {
     private var timer: Timer?
     private let queue = DispatchQueue(label: "dev.vibemonitoring.browser-tab")
     private var reading = false
+    private var generation = 0
 
     var running: Bool { timer != nil }
 
     func start() {
         guard timer == nil else { return }
+        generation += 1
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.poll() }
         }
@@ -33,6 +35,8 @@ final class BrowserTabWatcher: ObservableObject {
 
     func stop() {
         timer?.invalidate(); timer = nil
+        generation += 1
+        reading = false
         visits = []; currentHost = nil; currentBrowser = nil
     }
 
@@ -52,8 +56,10 @@ final class BrowserTabWatcher: ObservableObject {
               Self.browsers[app] != nil else { return }
         lastBrowser = app
         reading = true
+        let currentGeneration = generation
         Task {
             let host = await read(app)
+            guard generation == currentGeneration, running else { return }
             reading = false
             guard let host else { return }
             currentBrowser = Self.browsers[app]

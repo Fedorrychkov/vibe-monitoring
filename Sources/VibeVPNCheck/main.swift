@@ -15,16 +15,19 @@ do {
     let nodes = try XrayCore.importSubscription(Data(samples.joined(separator: "\n").utf8))
     guard nodes.count == 4, Set(nodes.map(\.kind)) == ["vless", "vmess", "trojan"] else { throw VPNError.invalidSubscription }
     for node in nodes {
-        let generated = try VPNTunnelConfiguration.build(node: node, descriptor: 7, addresses: ["192.0.2.10"])
+      for routing in [VPNRoutingRules(), VPNRoutingRules(defaultRoute: .direct),
+                      VPNRoutingRules(entries: [.init(kind: .site, value: "direct.example", route: .direct)])] {
+        let generated = try VPNTunnelConfiguration.build(node: node, descriptor: 7, addresses: ["192.0.2.10"], routing: routing)
         var config = try JSONSerialization.jsonObject(with: generated) as! [String: Any]
         // Constructor validation excludes TUN/env: upstream testXray is not a sandbox.
         config.removeValue(forKey: "inbounds")
         config.removeValue(forKey: "env")
         let safeFixture = String(data: try JSONSerialization.data(withJSONObject: config), encoding: .utf8)!
         _ = try XrayCore.invoke("testXray", payload: ["xrayJson": safeFixture])
+      }
     }
     guard try XrayCore.invoke("getXrayState")["running"] as? Bool == false else { throw VPNError.invalidConfiguration }
-    print("Pinned core: VLESS/TLS, Reality, VMessAEAD and Trojan fixtures passed. No tunnel was started.")
+    print("Pinned core: VLESS/TLS, Reality, VMessAEAD and Trojan fixtures and three routing modes passed. No tunnel was started.")
 } catch {
     fputs("VPN engine validation failed; no tunnel was started.\n", stderr)
     exit(1)

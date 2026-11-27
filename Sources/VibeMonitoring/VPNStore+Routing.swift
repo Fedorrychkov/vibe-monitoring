@@ -63,6 +63,10 @@ extension VPNStore {
 
     /// Saves immediately; applies to the running tunnel after a short pause so quick edits restart the core once.
     func setRouting(_ next: VPNRoutingRules) {
+        guard (try? VPNRoutingRules.decode(next.encoded())) != nil else {
+            routingIssue = "Routing rules are invalid or exceed the supported limit. The previous rules were kept."
+            return
+        }
         routing = next
         routingIssue = nil
         if let data = try? routingUpdate.encoded() { UserDefaults.standard.set(data, forKey: "vpnRouting") }
@@ -79,10 +83,14 @@ extension VPNStore {
     /// Order matters for the lock: open direct egress before the tunnel sends anything direct,
     /// and close it only after the tunnel stopped doing so.
     func applyRouting() async {
-        while busy { try? await Task.sleep(nanoseconds: 300_000_000) }
+        while busy {
+            do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+        }
+        guard !Task.isCancelled else { return }
         let update = routingUpdate
         guard let manager = try? await loadManager(),
               let configuration = manager.protocolConfiguration as? NETunnelProviderProtocol else { return } // used on next connect
+        guard !Task.isCancelled, !busy else { return }
         busy = true
         applyingRouting = true
         defer { busy = false; applyingRouting = false }
@@ -102,7 +110,9 @@ extension VPNStore {
             manager.protocolConfiguration = configuration
             try await save(manager)
             if let session {
-                _ = try await Self.providerReply(session, message: VPNProviderCommand.routing(update).encoded(), timeout: 10)
+                let data = try await Self.providerReply(session, message: VPNProviderCommand.routing(update).encoded(), timeout: 10)
+                let health = try JSONDecoder().decode(VPNProviderHealth.self, from: data)
+                guard health.confirmsRouting(update) else { throw VPNError.providerUnavailable }
             }
             if !needsEgress && hadEgress, let current = networkLock.policy, current.mode == .protected {
                 try await networkLock.apply(.init(mode: .protected, endpoints: current.endpoints,
@@ -110,6 +120,12 @@ extension VPNStore {
                                                   nodeID: current.nodeID, directEgress: false))
             }
         } catch {
+            // An unconfirmed update must not leave broad physical egress enabled.
+            if let current = networkLock.policy, current.mode == .protected, current.directEgress {
+                try? await networkLock.apply(.init(mode: .protected, endpoints: current.endpoints,
+                                                  tunnelInterface: networkLock.health?.tunnelInterface,
+                                                  nodeID: current.nodeID, directEgress: false))
+            }
             routingIssue = needsEgress && !hadEgress && networkLock.policy?.directEgress != true
                 ? "The network lock did not confirm direct routes. Update the network lock component; until then direct sites stay blocked."
                 : "Routing was saved but not confirmed by the running VPN. Reconnect to apply it."
@@ -254,15 +270,21 @@ extension VPNStore {
             }
             return
         }
-        let result = await VPNConnectivityCheck.checkHTTPS("Check", url: "https://captive.apple.com/hotspot-detect.html")
+        guard routing.isFullTunnel || lastHealth?.confirmsRouting(routingUpdate) == true else { return }
+        let checkedRouting = routingUpdate
+        let result = await VPNConnectivityCheck.checkHTTPS("Check", url: VPNTunnelConfiguration.healthCheckURL)
         // The server may have changed during the request; attribute the result only if it did not.
-        guard subscription?.selectedID == nodeID else { return }
+        guard requested, !busy, state == .connected, subscription?.selectedID == nodeID,
+              routingUpdate == checkedRouting else { return }
         record(.init(time: Date(), kind: result.passed ? .checkPassed : .checkFailed, nodeID: nodeID,
                      milliseconds: result.passed ? result.milliseconds : nil,
                      detail: result.passed ? nil : result.detail?.components(separatedBy: " · ").first ?? "Failed"))
     }
 
     private func evaluateFailover(nodeID: String) {
+        guard requested, !busy, [.connected, .blocked].contains(state) else {
+            stability = nil; failover = .none; return
+        }
         let assessment = VPNStability.assess(history, nodeID: nodeID, networkAvailable: networkAvailable)
         stability = assessment
         let candidates = subscription?.nodes.map(\.id) ?? []
@@ -282,7 +304,7 @@ extension VPNStore {
         case .switchTo(let next, let reason):
             guard let value = subscription, let node = value.nodes.first(where: { $0.id == next }) else { return }
             record(.init(time: Date(), kind: .autoSwitch, nodeID: next, detail: node.name))
-            notify("Switched VPN server", "\(reason) Now using \(node.name).")
+            notify("Switching VPN server", "\(reason) Trying \(node.name); waiting for confirmation.")
             failover = .none
             switchServer(node, subscription: value)
         }
@@ -310,7 +332,7 @@ extension VPNStore {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
-            center.add(UNNotificationRequest(identifier: "vpn-" + title, content: content, trigger: nil))
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "vpn-" + title, content: content, trigger: nil))
         }
     }
 }

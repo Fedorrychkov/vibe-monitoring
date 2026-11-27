@@ -90,6 +90,7 @@ public struct VPNRoutingRules: Codable, Sendable, Equatable {
     public func decision(for input: String) -> VPNRoutingDecision {
         let fallback = VPNRoutingDecision(route: defaultRoute)
         if let address = VPNRoutingNetwork.address(input) {
+            if address == VPNRoutingNetwork.address(VPNTunnelConfiguration.healthCheckHost) { return VPNRoutingDecision(route: .vpn) }
             let match = active.filter { $0.kind == .network }
                 .compactMap { entry in VPNRoutingNetwork.prefix(entry.value, contains: address).map { (entry, $0) } }
                 .max { $0.1 < $1.1 }
@@ -110,7 +111,7 @@ public struct VPNRoutingRules: Codable, Sendable, Equatable {
         var domainRules: [(String, VPNRoute)] = []
         var seen = Set<String>()
         for entry in active where entry.kind == .site {
-            for domain in entry.domains.prefix(Self.maximumDomainsPerEntry) where seen.insert(domain).inserted {
+            for domain in entry.domains.prefix(Self.maximumDomainsPerEntry + 1) where seen.insert(domain).inserted {
                 domainRules.append((domain, entry.route))
             }
         }
@@ -162,7 +163,7 @@ public struct VPNRoutingRules: Codable, Sendable, Equatable {
 public enum VPNRoutingDomain {
     /// `https://www.Sberbank.ru/ru/person?x=1` → `sberbank.ru`; `госуслуги.рф` → `xn--c1aapkosapc.xn--p1ai`.
     public static func normalize(_ input: String) throws -> String {
-        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().precomposedStringWithCanonicalMapping
         let original = text
         if let scheme = text.range(of: "://") { text = String(text[scheme.upperBound...]) }
         text = String(text.prefix { !"/?#".contains($0) })
@@ -176,6 +177,7 @@ public enum VPNRoutingDomain {
         if text.hasPrefix("www."), text.split(separator: ".").count > 2 { text.removeFirst(4) }
         var labels: [String] = []
         for label in text.split(separator: ".", omittingEmptySubsequences: false) {
+            guard label.unicodeScalars.count <= 63 else { throw VPNRoutingError.invalidDomain(original) }
             let ascii = label.allSatisfy(\.isASCII) ? String(label) : Punycode.encode(String(label)).map { "xn--" + $0 }
             guard let ascii, (1...63).contains(ascii.count), !ascii.hasPrefix("-"), !ascii.hasSuffix("-"),
                   ascii.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) else {

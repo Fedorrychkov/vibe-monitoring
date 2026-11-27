@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Reads Xray's info log. Verified against the pinned core (26.11.9) with sniffing and `routeOnly`:
 /// `[Info] [1433598289] app/dispatcher: taking detour [direct] for [tcp:www.example.com:443]`
@@ -70,6 +71,12 @@ public struct VPNRoutingUpdate: Codable, Equatable, Sendable {
     public init(rules: VPNRoutingRules, observeTraffic: Bool) { self.rules = rules; self.observeTraffic = observeTraffic }
 
     public var observes: Bool { observeTraffic && !rules.isFullTunnel }
+
+    public var fingerprint: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return SHA256.hash(data: try! encoder.encode(self)).map { String(format: "%02x", $0) }.joined()
+    }
 
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
 

@@ -41,7 +41,7 @@ final class VPNStabilityTests: XCTestCase {
     }
 
     func testFailoverSwitchesSuggestsAndRespectsLimits() {
-        var events = history([(-3_000, .checkPassed, "b", 300), (-3_000, .checkPassed, "c", 80),
+        var events = history([(-600, .checkPassed, "b", 300), (-600, .checkPassed, "c", 80),
                               (-90, .checkFailed, "a", nil), (-60, .checkFailed, "a", nil), (-30, .checkFailed, "a", nil)])
         let stability = VPNStability.assess(events, nodeID: "a", now: now)
         let auto = VPNFailoverPolicy(autoSwitch: true)
@@ -73,6 +73,24 @@ final class VPNStabilityTests: XCTestCase {
         XCTAssertEqual(policy.decide(stability: unstable, history: VPNHealthHistory(), candidates: ["b"], now: now, lastWarning: at(-60)), .none)
         let offline = VPNStability.assess(VPNHealthHistory(), nodeID: "a", now: now, networkAvailable: false)
         XCTAssertEqual(policy.decide(stability: offline, history: VPNHealthHistory(), candidates: ["b"], now: now), .none)
+    }
+
+    func testFailoverNeverSelectsUntestedOrStaleServers() {
+        let failing = VPNStability(level: .failing, nodeID: "a", checks: 3, failures: 3,
+                                   consecutiveFailures: 3, summary: "failed")
+        let policy = VPNFailoverPolicy(autoSwitch: true)
+        let stale = history([(-3_000, .checkPassed, "b", 50)])
+        guard case .warn = policy.decide(stability: failing, history: stale, candidates: ["a", "b", "untested"], now: now)
+        else { return XCTFail("Unproven backup servers must not trigger failover") }
+        let fresh = history([(-100, .checkPassed, "b", 200), (-10, .switchFailed, "b", nil)])
+        guard case .warn = policy.decide(stability: failing, history: fresh, candidates: ["a", "b"], now: now)
+        else { return XCTFail("An unconfirmed switch penalizes the target") }
+    }
+
+    func testHistoryDropsAllExpiredEventsEvenWithoutFreshOnes() {
+        var history = VPNHealthHistory()
+        history.append(.init(time: at(-8 * 24 * 3600), kind: .checkFailed), now: now)
+        XCTAssertTrue(history.events.isEmpty)
     }
 
     func testHistoryIsBoundedAndRoundTrips() throws {
