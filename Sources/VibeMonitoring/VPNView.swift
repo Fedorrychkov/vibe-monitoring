@@ -74,9 +74,20 @@ struct VPNView: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Protection details")
+            VPNStabilityBanner(store: store)
+            if let first = store.suggestions.first {
+                Button {
+                    NSApp.activate(ignoringOtherApps: true); openWindow(id: "vpn-routing")
+                } label: {
+                    Label("\(first.site) loads \(first.candidates.count) more domain\(first.candidates.count == 1 ? "" : "s") \(first.siteRoute == .direct ? "through VPN" : "directly") · review",
+                          systemImage: "sparkles")
+                        .font(.caption).foregroundStyle(.purple).lineLimit(1)
+                }.buttonStyle(.plain)
+            }
             if expanded {
                 Divider()
                 VPNQuickControls(store: store, activeTurns: activeTurns)
+                VPNRoutingSummary(store: store)
                 VPNServerList(store: store, activeTurns: activeTurns)
                 VPNDiagnosticsView(store: store)
                 VPNCheckLinks()
@@ -89,6 +100,38 @@ struct VPNView: View {
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
+    }
+}
+
+private struct VPNRoutingSummary: View {
+    @ObservedObject var store: VPNStore
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                let direct = store.routing.active.filter { $0.route != store.routing.defaultRoute }.count
+                Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
+                Text(store.routing.defaultRoute == .vpn
+                     ? (direct == 0 ? "Everything through VPN" : "Through VPN except \(direct) rule\(direct == 1 ? "" : "s")")
+                     : "Only \(direct) rule\(direct == 1 ? "" : "s") through VPN")
+                    .font(.caption)
+                Spacer()
+                Button("Routing…") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "vpn-routing") }
+                    .buttonStyle(.borderless).font(.caption)
+            }
+            HStack(spacing: 8) {
+                let level = store.stability?.level ?? .unknown
+                Circle().fill(level.color).frame(width: 7, height: 7)
+                Text(level.title).font(.caption)
+                VPNHealthStrip(events: Array(store.history.since(Date().addingTimeInterval(-3_600))), span: 3_600, buckets: 30)
+                    .frame(maxWidth: 140).scaleEffect(y: 0.6)
+                Spacer()
+                Button("History…") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "vpn-history") }
+                    .buttonStyle(.borderless).font(.caption)
+            }
+            Toggle("Switch servers automatically on failures", isOn: $store.autoSwitch).font(.caption).toggleStyle(.checkbox)
+        }
     }
 }
 
