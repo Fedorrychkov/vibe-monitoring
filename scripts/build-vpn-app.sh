@@ -31,6 +31,7 @@ base={
     'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSHighResolutionCapable':True,
     'NSPrincipalClass':'NSApplication','NSAppTransportSecurity':{'NSAllowsLocalNetworking':True},
     'NSSystemExtensionUsageDescription':'VibeMonitoring uses a separate VPN component to tunnel network traffic independently of the menu app.',
+    'NSAppleEventsUsageDescription':'When routing suggestions are on, VibeMonitoring reads the address of the active browser tab to suggest which domains belong to that site. Nothing leaves this Mac.',
 }
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(base))
 extension=app/'Contents/Library/SystemExtensions/dev.vibemonitoring.app.tunnel.systemextension/Contents/Info.plist'

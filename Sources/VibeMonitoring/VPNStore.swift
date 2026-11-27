@@ -15,7 +15,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var subscription: VPNSubscription?
     @Published private(set) var state: VPNProtectionState = .unavailable
     @Published private(set) var issue: String?
-    @Published private(set) var busy = false
+    @Published internal(set) var busy = false
     @Published private(set) var installed = false
     @Published private(set) var requested = false
     @Published private(set) var providerDiagnostics: VPNProviderDiagnostics?
@@ -27,6 +27,33 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var serverResultsAt: Date?
     @Published private(set) var serverResults: [String: VPNServerProbeResult] = [:]
     private var trafficSample: VPNTrafficSample?
+    // Split routing
+    @Published internal(set) var routing = VPNRoutingRules()
+    @Published internal(set) var observeTraffic = false
+    @Published internal(set) var routingIssue: String?
+    @Published internal(set) var applyingRouting = false
+    @Published internal(set) var observedTraffic: [VPNTrafficEvent] = []
+    @Published internal(set) var suggestions: [VPNSiteSuggestion] = []
+    var dismissedSuggestions: Set<String> = []
+    let tabs = BrowserTabWatcher()
+    var trafficCursor = 0
+    var routingApply: Task<Void, Never>?
+    // Stability monitoring and failover
+    @Published var autoSwitch = UserDefaults.standard.bool(forKey: "vpnAutoSwitch") {
+        didSet { UserDefaults.standard.set(autoSwitch, forKey: "vpnAutoSwitch") }
+    }
+    @Published internal(set) var history = VPNHealthHistory()
+    @Published internal(set) var stability: VPNStability?
+    @Published internal(set) var failover: VPNFailoverAction = .none
+    @Published internal(set) var networkAvailable = true
+    var lastWarning: Date?
+    var lastCheck: Date?
+    var lastProviderIssue: String?
+    var lastCoreStarts: Int?
+    var historySavedAt: Date?
+    var monitorTask: Task<Void, Never>?
+    var pathMonitor: AnyObject?
+    var lastHealth: VPNProviderHealth?
     let networkLock: NetworkLockStore
     private var lockObservation: AnyCancellable?
     let demo: Bool
@@ -50,11 +77,12 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         signed = !demo && VPNInstallation.signingReady
         super.init()
         lockObservation = networkLock.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        guard !demo else { state = .off; return }
+        guard !demo else { state = .off; loadDemoRouting(); return }
         requested = UserDefaults.standard.bool(forKey: "vpnProtectionRequested")
         do { subscription = try VPNKeychain.loadSubscription() }
         catch { issue = "Saved subscription is unavailable. Unlock Keychain or import it again." }
         state = requested || networkLock.wantsLock ? .unverified : .off
+        loadRoutingAndHistory()
         if signed {
             let query = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: VPNInstallation.providerID, queue: .main)
             query.delegate = self
@@ -65,10 +93,11 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                 }
             }
+            startMonitoring()
         }
     }
 
-    deinit { polling?.cancel() }
+    deinit { polling?.cancel(); monitorTask?.cancel() }
 
     func probeServers() {
         guard !demo, !probingServers, let nodes = subscription?.nodes else { return }
@@ -85,6 +114,11 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 }
             }
             serverResultsAt = Date()
+            for node in nodes {
+                guard let result = serverResults[node.id] else { continue }
+                record(.init(time: Date(), kind: result.reachable ? .checkPassed : .checkFailed, nodeID: node.id,
+                             milliseconds: result.reachable ? result.milliseconds : nil, detail: "TCP"))
+            }
         }
     }
 
@@ -128,13 +162,16 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     func select(_ id: String) {
         guard !demo, !busy, var next = subscription, next.selectedID != id,
               let node = next.nodes.first(where: { $0.id == id }) else { return }
-        if requested { switchServer(node, subscription: next); return }
+        if requested {
+            record(.init(time: Date(), kind: .manualSwitch, nodeID: id, detail: node.name))
+            switchServer(node, subscription: next); return
+        }
         next.selectedID = id
         do { try VPNKeychain.saveSubscription(next); subscription = next }
         catch { issue = VPNError.keychainUnavailable.localizedDescription }
     }
 
-    private func switchServer(_ node: VPNNode, subscription next: VPNSubscription) {
+    func switchServer(_ node: VPNNode, subscription next: VPNSubscription) {
         busy = true
         issue = nil
         Task {
@@ -160,11 +197,15 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 liveInterface = interface
                 policyChanged = true
                 try await networkLock.apply(.init(mode: .protected, endpoints: endpoints,
-                                                  tunnelInterface: interface, nodeID: node.id))
+                                                  tunnelInterface: interface, nodeID: node.id,
+                                                  directEgress: previousPolicy?.directEgress ?? false))
                 let change = try VPNServerChange(nodeID: node.id, reference: reference, addresses: addresses)
                 configuration.serverAddress = node.host
                 configuration.passwordReference = reference
-                configuration.providerConfiguration = ["nodeID": node.id, "bootstrapAddresses": addresses]
+                var provider = configuration.providerConfiguration ?? [:]
+                provider["nodeID"] = node.id
+                provider["bootstrapAddresses"] = addresses
+                configuration.providerConfiguration = provider
                 manager.protocolConfiguration = configuration
                 try await save(manager)
                 committed = true
@@ -231,12 +272,15 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 } else { addresses = try await VPNEndpointResolver.resolve(node.host) }
                 let reference = try await VPNCredentialClient.store(node)
                 let endpoints = try addresses.map { try NetworkLockEndpoint(ip: $0, port: node.port) }
-                try await networkLock.apply(.init(mode: .protected, endpoints: endpoints, nodeID: node.id))
+                let update = routingUpdate
+                try await networkLock.apply(.init(mode: .protected, endpoints: endpoints, nodeID: node.id,
+                                                  directEgress: !update.rules.isFullTunnel))
                 let configuration = NETunnelProviderProtocol()
                 configuration.providerBundleIdentifier = VPNInstallation.providerID
                 configuration.serverAddress = node.host
                 configuration.passwordReference = reference
-                configuration.providerConfiguration = ["nodeID": node.id, "bootstrapAddresses": addresses]
+                configuration.providerConfiguration = ["nodeID": node.id, "bootstrapAddresses": addresses,
+                                                       "routing": try update.encoded()]
                 configuration.includeAllNetworks = true
                 configuration.enforceRoutes = true
                 configuration.excludeLocalNetworks = false
@@ -355,6 +399,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 health = try JSONDecoder().decode(VPNProviderHealth.self, from: body)
             }
             providerDiagnostics = health?.diagnostics
+            lastHealth = health
             guard manager.connection.status == status else {
                 traffic = nil; trafficSample = nil; providerDiagnostics = nil
                 state = requested ? .unverified : .off
@@ -405,7 +450,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         return true
     }
 
-    private func loadManager() async throws -> NETunnelProviderManager? {
+    func loadManager() async throws -> NETunnelProviderManager? {
         let own = try await loadManagers()
         guard own.count <= 1 else { throw VPNError.invalidConfiguration }
         return own.first
@@ -421,7 +466,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         return all.filter { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == VPNInstallation.providerID }
     }
 
-    private func save(_ manager: NETunnelProviderManager) async throws {
+    func save(_ manager: NETunnelProviderManager) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             manager.saveToPreferences { error in
                 if let error { continuation.resume(throwing: error) } else { continuation.resume() }
@@ -437,13 +482,14 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         }
     }
 
-    private static func providerReply(_ session: NETunnelProviderSession, message: Data = Data("status".utf8), timeout: Double = 2) async throws -> Data {
+    static func providerReply(_ session: NETunnelProviderSession, message: Data = Data("status".utf8), timeout: Double = 2,
+                              limit: Int = 4_096) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             let reply = VPNReply(continuation)
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { reply.complete(.failure(VPNError.providerUnavailable)) }
             do {
                 try session.sendProviderMessage(message) { data in
-                    if let data, data.count <= 4_096 { reply.complete(.success(data)) }
+                    if let data, data.count <= limit { reply.complete(.success(data)) }
                     else { reply.complete(.failure(VPNError.providerUnavailable)) }
                 }
             } catch { reply.complete(.failure(VPNError.providerUnavailable)) }

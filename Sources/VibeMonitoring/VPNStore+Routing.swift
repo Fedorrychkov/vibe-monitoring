@@ -1,0 +1,316 @@
+import Foundation
+import Network
+import NetworkExtension
+import UserNotifications
+import VibeMonitoringCore
+
+// MARK: - Split routing
+
+extension VPNStore {
+    var routingUpdate: VPNRoutingUpdate { VPNRoutingUpdate(rules: routing, observeTraffic: observeTraffic) }
+
+    static var supportDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("VibeMonitoring")
+    }
+
+    func loadRoutingAndHistory() {
+        if let data = UserDefaults.standard.data(forKey: "vpnRouting"), let value = try? VPNRoutingUpdate.decode(data) {
+            routing = value.rules
+            observeTraffic = value.observeTraffic
+        }
+        if let data = try? Data(contentsOf: Self.supportDirectory.appendingPathComponent("vpn-history.json")),
+           let value = try? VPNHealthHistory.decode(data) { history = value }
+        if observeTraffic { tabs.start() }
+    }
+
+    func addRule(_ input: String, route: VPNRoute) throws {
+        var next = routing
+        try next.upsert(try VPNRoutingEntry.parse(input, route: route))
+        setRouting(next)
+    }
+
+    func updateEntry(_ id: UUID, _ change: (inout VPNRoutingEntry) -> Void) {
+        guard let index = routing.entries.firstIndex(where: { $0.id == id }) else { return }
+        var next = routing
+        change(&next.entries[index])
+        setRouting(next)
+    }
+
+    func removeEntry(_ id: UUID) {
+        var next = routing
+        next.entries.removeAll { $0.id == id }
+        setRouting(next)
+    }
+
+    func addRelated(_ input: String, to id: UUID) throws {
+        let domain = try VPNRoutingDomain.normalize(input)
+        updateEntry(id) { entry in if entry.value != domain, !entry.related.contains(domain) { entry.related.append(domain) } }
+    }
+
+    func setDefaultRoute(_ route: VPNRoute) {
+        var next = routing
+        next.defaultRoute = route
+        setRouting(next)
+    }
+
+    func setObserveTraffic(_ value: Bool) {
+        observeTraffic = value
+        if value { tabs.start() } else {
+            tabs.stop(); observedTraffic = []; suggestions = []; trafficCursor = 0
+        }
+        setRouting(routing)
+    }
+
+    /// Saves immediately; applies to the running tunnel after a short pause so quick edits restart the core once.
+    func setRouting(_ next: VPNRoutingRules) {
+        routing = next
+        routingIssue = nil
+        if let data = try? routingUpdate.encoded() { UserDefaults.standard.set(data, forKey: "vpnRouting") }
+        refreshSuggestions()
+        guard !demo else { return }
+        routingApply?.cancel()
+        routingApply = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.applyRouting()
+        }
+    }
+
+    /// Order matters for the lock: open direct egress before the tunnel sends anything direct,
+    /// and close it only after the tunnel stopped doing so.
+    func applyRouting() async {
+        while busy { try? await Task.sleep(nanoseconds: 300_000_000) }
+        let update = routingUpdate
+        guard let manager = try? await loadManager(),
+              let configuration = manager.protocolConfiguration as? NETunnelProviderProtocol else { return } // used on next connect
+        busy = true
+        applyingRouting = true
+        defer { busy = false; applyingRouting = false }
+        let needsEgress = !update.rules.isFullTunnel
+        let policy = networkLock.policy
+        let hadEgress = policy?.directEgress ?? false
+        let session = manager.connection.status == .connected ? manager.connection as? NETunnelProviderSession : nil
+        do {
+            if needsEgress && !hadEgress, let policy, policy.mode == .protected {
+                try await networkLock.apply(.init(mode: .protected, endpoints: policy.endpoints,
+                                                  tunnelInterface: networkLock.health?.tunnelInterface ?? lastHealth?.interfaceName,
+                                                  nodeID: policy.nodeID, directEgress: true))
+            }
+            var provider = configuration.providerConfiguration ?? [:]
+            provider["routing"] = try update.encoded()
+            configuration.providerConfiguration = provider
+            manager.protocolConfiguration = configuration
+            try await save(manager)
+            if let session {
+                _ = try await Self.providerReply(session, message: VPNProviderCommand.routing(update).encoded(), timeout: 10)
+            }
+            if !needsEgress && hadEgress, let current = networkLock.policy, current.mode == .protected {
+                try await networkLock.apply(.init(mode: .protected, endpoints: current.endpoints,
+                                                  tunnelInterface: networkLock.health?.tunnelInterface ?? lastHealth?.interfaceName,
+                                                  nodeID: current.nodeID, directEgress: false))
+            }
+        } catch {
+            routingIssue = needsEgress && !hadEgress && networkLock.policy?.directEgress != true
+                ? "The network lock did not confirm direct routes. Update the network lock component; until then direct sites stay blocked."
+                : "Routing was saved but not confirmed by the running VPN. Reconnect to apply it."
+        }
+    }
+
+    // MARK: Suggestions
+
+    func refreshSuggestions() {
+        guard observeTraffic else { suggestions = []; return }
+        suggestions = VPNRoutingSuggester().suggestions(events: observedTraffic, visits: tabs.visits, rules: routing)
+            .compactMap { suggestion in
+                var value = suggestion
+                value.candidates.removeAll { dismissedSuggestions.contains(suggestion.site + " " + $0.domain) }
+                return value.candidates.isEmpty ? nil : value
+            }
+    }
+
+    /// Adds the chosen domains to the site's rule, creating the rule with the site's current route if needed.
+    func accept(_ suggestion: VPNSiteSuggestion, domains: [String]) {
+        var next = routing
+        if let id = suggestion.entryID, let index = next.entries.firstIndex(where: { $0.id == id }) {
+            for domain in domains where !next.entries[index].related.contains(domain) { next.entries[index].related.append(domain) }
+        } else {
+            try? next.upsert(VPNRoutingEntry(kind: .site, value: suggestion.site, related: domains, route: suggestion.siteRoute))
+        }
+        dismiss(suggestion, domains: suggestion.candidates.map(\.domain))
+        setRouting(next)
+    }
+
+    func dismiss(_ suggestion: VPNSiteSuggestion, domains: [String]) {
+        for domain in domains { dismissedSuggestions.insert(suggestion.site + " " + domain) }
+        refreshSuggestions()
+    }
+
+    func addCurrentTab(route: VPNRoute) async throws -> String? {
+        guard let host = await tabs.readNow() else { return nil }
+        try addRule(host, route: route)
+        return host
+    }
+
+    func loadDemoRouting() {
+        let now = Date()
+        let (rules, events, visits, history) = DemoData.routing(at: now)
+        routing = rules
+        observeTraffic = true
+        observedTraffic = events
+        self.history = history
+        stability = VPNStability.assess(history, nodeID: "demo-nl", now: now)
+        suggestions = VPNRoutingSuggester().suggestions(events: events, visits: visits, rules: rules)
+        failover = .suggest(nodeID: "demo-de", reason: "The last 3 checks through this server failed.")
+    }
+}
+
+// MARK: - Stability monitoring
+
+extension VPNStore {
+    static let checkInterval: TimeInterval = 30
+
+    func startMonitoring() {
+        let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.other])
+        monitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            Task { @MainActor in
+                guard let self, self.networkAvailable != available else { return }
+                self.networkAvailable = available
+                self.record(.init(time: Date(), kind: available ? .networkChanged : .networkLost,
+                                  detail: available ? "Network available" : "No network"))
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "dev.vibemonitoring.path"))
+        pathMonitor = monitor
+        monitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.monitorTick()
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+            }
+        }
+    }
+
+    func record(_ event: VPNHealthEvent) {
+        history.append(event)
+        if historySavedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true { saveHistory() }
+    }
+
+    func saveHistory() {
+        historySavedAt = Date()
+        guard !demo, let data = try? JSONEncoder().encode(history) else { return }
+        try? FileManager.default.createDirectory(at: Self.supportDirectory, withIntermediateDirectories: true)
+        try? data.write(to: Self.supportDirectory.appendingPathComponent("vpn-history.json"), options: [.atomic])
+    }
+
+    func clearHistory() { history = VPNHealthHistory(); stability = nil; saveHistory() }
+
+    private func monitorTick() async {
+        guard !demo else { return }
+        if observeTraffic, state == .connected, !routing.isFullTunnel { await pollTraffic() }
+        guard requested, !busy, let nodeID = subscription?.selectedID else {
+            stability = nil; failover = .none; return
+        }
+        noteProviderEvents(nodeID: nodeID)
+        if lastCheck.map({ Date().timeIntervalSince($0) >= Self.checkInterval }) ?? true {
+            lastCheck = Date()
+            await runCheck(nodeID: nodeID)
+        }
+        evaluateFailover(nodeID: nodeID)
+    }
+
+    private func pollTraffic() async {
+        guard let manager = try? await loadManager(), let session = manager.connection as? NETunnelProviderSession,
+              let message = try? VPNProviderCommand.traffic(after: trafficCursor).encoded(),
+              let data = try? await Self.providerReply(session, message: message, timeout: 3, limit: 512 * 1024),
+              let reply = try? JSONDecoder().decode(VPNTrafficReply.self, from: data) else { return }
+        trafficCursor = reply.cursor
+        let cutoff = Date().addingTimeInterval(-30 * 60)
+        observedTraffic = (observedTraffic + reply.events).filter { $0.time >= cutoff }.suffix(5_000).map { $0 }
+        tabs.forget(before: cutoff)
+        refreshSuggestions()
+    }
+
+    private func noteProviderEvents(nodeID: String) {
+        let issue = lastHealth?.issue
+        let ignored: Set<String> = ["server-switching", "routing-update", "network-lock-unconfirmed"]
+        if let issue, issue != lastProviderIssue, !ignored.contains(issue) {
+            record(.init(time: Date(), kind: .tunnelIssue, nodeID: nodeID, detail: issue))
+        }
+        lastProviderIssue = issue
+        if let starts = lastHealth?.diagnostics?.coreStarts {
+            if let previous = lastCoreStarts, starts > previous,
+               ![.serverSwitch, .routingChange].contains(lastHealth?.diagnostics?.lastRestart) {
+                record(.init(time: Date(), kind: .tunnelRestart, nodeID: nodeID, detail: lastHealth?.diagnostics?.lastRestart?.rawValue))
+            }
+            lastCoreStarts = starts
+        }
+    }
+
+    private func runCheck(nodeID: String) async {
+        guard networkAvailable else { return }
+        guard state == .connected else {
+            if state == .blocked {
+                record(.init(time: Date(), kind: .checkFailed, nodeID: nodeID, detail: "VPN reconnecting"))
+            }
+            return
+        }
+        let result = await VPNConnectivityCheck.checkHTTPS("Check", url: "https://captive.apple.com/hotspot-detect.html")
+        // The server may have changed during the request; attribute the result only if it did not.
+        guard subscription?.selectedID == nodeID else { return }
+        record(.init(time: Date(), kind: result.passed ? .checkPassed : .checkFailed, nodeID: nodeID,
+                     milliseconds: result.passed ? result.milliseconds : nil,
+                     detail: result.passed ? nil : result.detail?.components(separatedBy: " · ").first ?? "Failed"))
+    }
+
+    private func evaluateFailover(nodeID: String) {
+        let assessment = VPNStability.assess(history, nodeID: nodeID, networkAvailable: networkAvailable)
+        stability = assessment
+        let candidates = subscription?.nodes.map(\.id) ?? []
+        let action = VPNFailoverPolicy(autoSwitch: autoSwitch)
+            .decide(stability: assessment, history: history, candidates: candidates, lastWarning: lastWarning)
+        switch action {
+        case .none:
+            if assessment.level <= .stable { failover = .none }
+        case .warn(let text):
+            lastWarning = Date()
+            failover = action
+            notify("VPN connection is unstable", text)
+        case .suggest(_, let reason):
+            if failover != action { notify("VPN server is not responding", reason + " Open VibeMonitoring to switch.") }
+            lastWarning = Date()
+            failover = action
+        case .switchTo(let next, let reason):
+            guard let value = subscription, let node = value.nodes.first(where: { $0.id == next }) else { return }
+            record(.init(time: Date(), kind: .autoSwitch, nodeID: next, detail: node.name))
+            notify("Switched VPN server", "\(reason) Now using \(node.name).")
+            failover = .none
+            switchServer(node, subscription: value)
+        }
+    }
+
+    func acceptFailoverSuggestion() {
+        guard case .suggest(let next, _) = failover else { return }
+        failover = .none
+        select(next)
+    }
+
+    func dismissFailover() { failover = .none; lastWarning = Date() }
+
+    func nodeName(_ id: String?) -> String {
+        guard let id else { return "—" }
+        if demo { return DemoData.vpnServers.first { $0.id == id }?.name ?? id }
+        return subscription?.nodes.first { $0.id == id }?.name ?? "Removed server"
+    }
+
+    private func notify(_ title: String, _ body: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: "vpn-" + title, content: content, trigger: nil))
+        }
+    }
+}

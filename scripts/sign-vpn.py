@@ -97,6 +97,8 @@ def main():
     for entitlements in [app_ent, ext_ent, lock_ent]:
         entitlements['com.apple.security.application-groups'] = [app_team + '.dev.vibemonitoring.app']
     app_ent['com.apple.developer.system-extension.install'] = True
+    # Routing suggestions read the active browser tab's address via Apple Events (hardened runtime).
+    app_ent['com.apple.security.automation.apple-events'] = True
     lock_ent['com.apple.security.app-sandbox'] = True
     ext_ent.update({'com.apple.security.app-sandbox': True, 'com.apple.security.network.client': True,
                     'com.apple.security.network.server': True})

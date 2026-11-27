@@ -112,4 +112,46 @@ public enum DemoData {
             UsageWindow(usedPercent: 41, minutes: 10_080, resetsAt: now.addingTimeInterval(400_000)),
          ], observedAt: now.addingTimeInterval(-30))]
     }
+
+    public static let vpnServers: [(id: String, name: String)] = [
+        ("demo-nl", "Netherlands · Amsterdam"), ("demo-de", "Germany · Frankfurt"), ("demo-fi", "Finland · Helsinki"),
+    ]
+
+    /// Fictional sites and servers for the routing and history previews.
+    public static func routing(at now: Date = Date()) -> (VPNRoutingRules, [VPNTrafficEvent], [VPNTabVisit], VPNHealthHistory) {
+        let id = { (n: Int) in UUID(uuidString: "00000000-0000-4000-8000-00000000000\(n)")! }
+        let rules = VPNRoutingRules(defaultRoute: .vpn, entries: [
+            VPNRoutingEntry(id: id(1), kind: .site, value: "bank.example", related: ["bank-id.example"], route: .direct),
+            VPNRoutingEntry(id: id(2), kind: .site, value: "gov-services.example", route: .direct),
+            VPNRoutingEntry(id: id(3), kind: .site, value: "video.example", route: .vpn, enabled: false),
+            VPNRoutingEntry(id: id(4), kind: .network, value: "192.168.0.0/16", route: .direct),
+        ])
+        var events: [VPNTrafficEvent] = []
+        var visits: [VPNTabVisit] = []
+        for (offset, start) in [-900.0, -400].enumerated() {
+            visits.append(VPNTabVisit(time: now.addingTimeInterval(start), host: "online.bank.example"))
+            events += [VPNTrafficEvent(time: now.addingTimeInterval(start + 1), domain: "online.bank.example", route: .direct),
+                       VPNTrafficEvent(time: now.addingTimeInterval(start + 2), domain: "api.bank-payments.example", route: .vpn),
+                       VPNTrafficEvent(time: now.addingTimeInterval(start + 2), domain: "static.bankcdn.example", route: .vpn),
+                       VPNTrafficEvent(time: now.addingTimeInterval(start + 3), domain: "metrics.analytics.example", route: .vpn)]
+            if offset == 0 { events.append(VPNTrafficEvent(time: now.addingTimeInterval(start + 4), domain: "chat-widget.example", route: .vpn)) }
+            for (step, other) in ["news.example", "shop.example", "mail.example"].enumerated() {
+                let time = now.addingTimeInterval(start + 60 + Double(step) * 60)
+                visits.append(VPNTabVisit(time: time, host: other))
+                events.append(VPNTrafficEvent(time: time.addingTimeInterval(1), domain: "metrics.analytics.example", route: .vpn))
+            }
+        }
+        var history = VPNHealthHistory()
+        for minute in stride(from: 180, to: 0, by: -1) {
+            let time = now.addingTimeInterval(-Double(minute) * 60)
+            let node = minute > 95 ? "demo-fi" : "demo-nl"
+            let failed = (minute >= 96 && minute <= 99) || minute <= 3 || minute == 40 || minute == 41
+            history.append(VPNHealthEvent(time: time, kind: failed ? .checkFailed : .checkPassed, nodeID: node,
+                                          milliseconds: failed ? nil : 80 + (minute * 37) % 90, detail: failed ? "Timeout" : nil), now: now)
+            if minute == 95 { history.append(VPNHealthEvent(time: time.addingTimeInterval(5), kind: .autoSwitch, nodeID: "demo-nl", detail: "Netherlands · Amsterdam"), now: now) }
+            if minute == 41 { history.append(VPNHealthEvent(time: time.addingTimeInterval(10), kind: .tunnelRestart, nodeID: "demo-nl", detail: "pathChanged"), now: now) }
+            if minute == 60 { history.append(VPNHealthEvent(time: time.addingTimeInterval(20), kind: .networkChanged, detail: "Network available"), now: now) }
+        }
+        return (rules, events, visits, history)
+    }
 }
