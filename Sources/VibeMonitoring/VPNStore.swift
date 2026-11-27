@@ -185,10 +185,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 if policyChanged, !committed, let previousPolicy, previousPolicy.mode == .protected {
                     // Restore the old endpoints on the still-live interface; a rollback without it would
                     // drop the provider's binding and stall protected traffic until the next renewal.
-                    let rollback = (try? NetworkLockPolicy(mode: .protected, endpoints: previousPolicy.endpoints,
-                                                           tunnelInterface: liveInterface,
-                                                           revision: previousPolicy.revision,
-                                                           nodeID: previousPolicy.nodeID)) ?? previousPolicy
+                    let rollback = (try? previousPolicy.binding(liveInterface)) ?? previousPolicy
                     try? await networkLock.apply(rollback)
                 }
                 state = .unverified

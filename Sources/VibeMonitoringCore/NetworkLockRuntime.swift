@@ -30,15 +30,12 @@ public final class NetworkLockRuntime: @unchecked Sendable {
         let previous = rules.policy
         let sameSavedPolicy = policy?.tunnelInterface == nil && policy?.revision == previous.revision
             && policy?.nodeID == previous.nodeID && policy?.endpoints == previous.endpoints
+            && policy?.directEgress == previous.directEgress
         // A repeated saved policy has no interface; keep its already authenticated runtime binding.
         let preserve = active && self.active && valid && policy?.mode == .protected && previous.mode == .protected
             && (policy?.tunnelInterface == previous.tunnelInterface || sameSavedPolicy)
         if preserve && sameSavedPolicy && previous.tunnelInterface != nil { preservedPolicyReloads += 1 }
-        let current = policy.flatMap {
-            try? NetworkLockPolicy(mode: $0.mode, endpoints: $0.endpoints,
-                                   tunnelInterface: preserve ? rules.policy.tunnelInterface : nil,
-                                   revision: $0.revision, nodeID: $0.nodeID)
-        }
+        let current = policy.flatMap { try? $0.binding(preserve ? rules.policy.tunnelInterface : nil) }
         rules = NetworkLockRules(current ?? (try! NetworkLockPolicy(mode: .paused)))
         if rules.policy.tunnelInterface == nil { boundUntil = 0; boundIndex = nil }
         self.active = active; valid = current != nil
@@ -85,8 +82,7 @@ public final class NetworkLockRuntime: @unchecked Sendable {
 
     private func discardBinding() {
         let policy = rules.policy
-        guard let unbound = try? NetworkLockPolicy(mode: policy.mode, endpoints: policy.endpoints,
-                                                   revision: policy.revision, nodeID: policy.nodeID) else { return }
+        guard let unbound = try? policy.binding(nil) else { return }
         rules = NetworkLockRules(unbound)
         boundUntil = 0
         boundIndex = nil
