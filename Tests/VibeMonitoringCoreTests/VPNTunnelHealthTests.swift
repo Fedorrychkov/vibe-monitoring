@@ -4,23 +4,22 @@ import XCTest
 final class VPNTunnelHealthTests: XCTestCase {
     private let node = "a".padding(toLength: 64, withPad: "a", startingAt: 0)
 
-    func testProbeAcceptsOnlyRepliesFromTheTarget() {
-        XCTAssertTrue(VPNTunnelProbe.passed(Data("HTTP/1.1 200 OK\r\nServer: cloudflare\r\nContent-Type: text/plain\r\n\r\nfl=1".utf8)))
-        XCTAssertTrue(VPNTunnelProbe.passed(Data("HTTP/1.1 301 Moved Permanently\r\nserver: Cloudflare\r\n\r\n".utf8)))
-        // The core's own answers when the server cannot be reached or credentials are wrong.
-        XCTAssertFalse(VPNTunnelProbe.passed(Data("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n".utf8)))
-        XCTAssertFalse(VPNTunnelProbe.passed(Data("HTTP/1.1 407 Proxy Authentication Required\r\nServer: cloudflare\r\n\r\n".utf8)))
-        XCTAssertFalse(VPNTunnelProbe.passed(Data("HTTP/1.1 200 OK\r\nServer: nginx\r\n\r\n".utf8)))
-        XCTAssertFalse(VPNTunnelProbe.passed(Data()))
-        XCTAssertFalse(VPNTunnelProbe.passed(Data("garbage".utf8)))
+    func testProbeCountsOnlyAnsweredHTTPSRequests() {
+        XCTAssertTrue(VPNTunnelProbe.passed(statusCode: 200))
+        XCTAssertTrue(VPNTunnelProbe.passed(statusCode: 301))
+        XCTAssertTrue(VPNTunnelProbe.passed(statusCode: 404))
+        XCTAssertFalse(VPNTunnelProbe.passed(statusCode: nil))
+        XCTAssertFalse(VPNTunnelProbe.passed(statusCode: 503))
+        XCTAssertEqual(VPNTunnelProbe.url.scheme, "https")
+        XCTAssertEqual(VPNTunnelProbe.url.host, VPNTunnelConfiguration.healthCheckHost)
     }
 
-    func testProbeRequestCarriesCredentialsAndStaysOnLoopback() throws {
+    func testProbeInboundIsLoopbackOnlyAndAuthenticated() throws {
         let probe = try VPNTunnelProbe(port: 40_000)
-        let text = String(decoding: probe.request, as: UTF8.self)
-        XCTAssertTrue(text.hasPrefix("GET http://1.1.1.1/cdn-cgi/trace HTTP/1.1\r\n"))
-        XCTAssertTrue(text.contains("Proxy-Authorization: Basic " + Data("\(probe.user):\(probe.password)".utf8).base64EncodedString()))
         XCTAssertEqual(probe.inbound["listen"] as? String, "127.0.0.1")
+        let accounts = (probe.inbound["settings"] as? [String: Any])?["accounts"] as? [[String: String]]
+        XCTAssertEqual(accounts?.first?["user"], probe.user)
+        XCTAssertNotEqual(probe.user, try VPNTunnelProbe(port: 40_000).user)
         XCTAssertThrowsError(try VPNTunnelProbe(port: 80))
         XCTAssertThrowsError(try VPNTunnelProbe(port: 40_000, user: "short", password: VPNTunnelProbe.token()))
     }

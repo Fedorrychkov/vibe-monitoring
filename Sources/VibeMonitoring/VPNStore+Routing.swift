@@ -214,7 +214,9 @@ extension VPNStore {
 
     /// The provider sees the physical network directly; trust it while it answers, else the app's path monitor.
     func updateNetworkAvailability() {
-        let available = lastHealth?.physicalNetwork ?? pathAvailable
+        // Only a fresh provider report counts; a stale one could pin "no network" after the provider stopped answering.
+        let fresh = lastHealthAt.map { Date().timeIntervalSince($0) < 10 } ?? false
+        let available = (fresh ? lastHealth?.physicalNetwork : nil) ?? pathAvailable
         guard available != networkAvailable else { return }
         networkAvailable = available
         record(.init(time: Date(), kind: available ? .networkChanged : .networkLost,
@@ -256,6 +258,11 @@ extension VPNStore {
     /// Server failover follows through the regular stability assessment when reconnects do not help.
     private func recoverIfNeeded(nodeID: String) -> Bool {
         guard networkAvailable, !busy else { return false }
+        // The extension stopped answering while macOS still reports the tunnel up (about 20 s of polls).
+        if providerTimeouts >= VPNReconnectPolicy.unresponsivePolls {
+            providerTimeouts = 0
+            reconnectTunnel(reason: "provider-unresponsive"); return reconnecting
+        }
         if state == .blocked, networkLock.confirmed, networkLock.policy?.nodeID == nodeID {
             // Requested but the tunnel is down (after a reboot, a crash or a failed start): bring it back.
             reconnectTunnel(reason: "tunnel-stopped"); return reconnecting

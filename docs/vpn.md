@@ -202,23 +202,26 @@ until the user reconnected at 21:00; about 150 in-place core restarts (one per d
 a full reconnect did. Wi-Fi and DHCP recovered within a second of every wake. The app's monitoring did not react
 because its path monitor excluded tunnel interfaces and therefore reported "no network" for as long as the VPN was on,
 so no 30 s check ever ran. The exact cause of the stall is not proven (the provider logged almost nothing).
-Candidates: the core's Go `os.File` finalizer closing the system utun descriptor after a stopped core is collected;
-a refused network-lock binding renewal (not logged before); a changed server address (bootstrap addresses are cached).
+Candidates: a refused network-lock binding renewal (not logged before); a changed server address (bootstrap addresses
+are cached); a hung provider. Ruled out: the core closing the system's utun descriptor — the pinned core
+(xray-core 676eaf66f8f0) duplicates it with `F_DUPFD_CLOEXEC` and closes only its copy.
 
 Changes:
 
-- **Descriptor ownership.** The core gets `dup()` of the utun descriptor. The duplicate belongs to the core and is never
-  closed by the provider, so a finalizer can no longer close the system's descriptor.
 - **End-to-end probe in the provider.** The core gets a loopback-only HTTP inbound (`127.0.0.1`, random free port,
   random per-start credentials) routed to the proxy outbound ahead of all user rules. Every 20 s, 2 s after wake and
-  3 s after a core start the provider sends `GET http://1.1.1.1/cdn-cgi/trace` through it. Only a response carrying
-  `Server: cloudflare` passes; the core's own 503 (server unreachable) and 407 (credentials) fail. Verified against the
-  pinned core with a stand-in outbound: reachable → 301 from Cloudflare, unreachable → 503, wrong password → 407.
+  3 s after a core start the provider sends `HEAD https://1.1.1.1/cdn-cgi/trace` through it (HTTP CONNECT, system TLS
+  validation, no redirects). It passes only when a TLS session validating for 1.1.1.1 answers, so neither the core nor
+  the path can fake it. Verified against the pinned core with a stand-in outbound: reachable → pass; unreachable →
+  fail; redirected to another TLS host → fail (certificate); wrong proxy password → fail.
 - **Escalation** (`VPNTunnelRecovery`, `VPNReconnectPolicy`): one failure is retried after 5 s; two in a row restart the
   core in place, at most twice; then the provider reports `needsReconnect` and the app restarts the whole tunnel
-  (stop + start: new provider process and utun; the lock stays protected throughout). App-side reconnects also follow
+  (stop + start: new provider process and utun; the lock policy stays protected throughout — not yet leak-tested). App-side reconnects also follow
   two consecutive failed app checks, are spaced ≥ 90 s and limited to 3 per 30 min per server; then server failover
   (if enabled) or the stability warning takes over. Nothing is blamed while the provider sees no physical network.
+- **Hung provider.** If macOS reports the tunnel up but the provider does not answer 5 status polls in a row (~20 s),
+  the app reconnects under the same limits; macOS kills the old provider after its stop timeout. A provider report
+  older than 10 s is ignored for network availability.
 - **Fewer restarts.** Wake no longer restarts a running core. Path changes are debounced and ignored while unusable.
 - **Network availability.** The app uses the provider's physical-path report while the tunnel answers, else a full
   path monitor that requires Wi-Fi, Ethernet or cellular underneath. Checks run ~6 s after wake.

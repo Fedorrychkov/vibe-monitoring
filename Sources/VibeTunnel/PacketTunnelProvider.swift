@@ -101,13 +101,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func startCore(_ node: VPNNode, addresses: [String]) throws {
-        let system = try tunnelDescriptor()
-        // The core wraps the descriptor in a Go os.File. Its finalizer closes the descriptor once a stopped core is
-        // garbage collected, which would silently kill the system's utun socket after some restart. Hand over a
-        // duplicate instead; the duplicate belongs to the core and is never closed here (closing it ourselves could
-        // race that finalizer onto a reused descriptor number).
-        let fd = dup(system)
-        guard fd >= 0 else { throw VPNError.providerUnavailable }
+        // The pinned core duplicates this descriptor itself and closes only its copy on stop.
+        let fd = try tunnelDescriptor()
         let observing = routing.observes
         if !observing { closeTrafficLog() }
         traffic.setObserving(observing)
@@ -153,21 +148,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func runProbe() {
         guard let probe, !probing, running, !reasserting, !stopping else { return }
         probing = true
-        let started = Self.uptime()
         let generation = diagnostics.coreStarts
-        TunnelProbeRunner.run(probe, timeout: 8) { [weak self] passed in
-            self?.work.async { self?.finishProbe(passed: passed, started: started, generation: generation) }
+        Task { [weak self] in
+            let milliseconds = await probe.run(timeout: 8)
+            self?.work.async { self?.finishProbe(milliseconds: milliseconds, generation: generation) }
         }
     }
 
-    private func finishProbe(passed: Bool, started: Double, generation: Int) {
+    private func finishProbe(milliseconds: Int?, generation: Int) {
         probing = false
+        let passed = milliseconds != nil
         guard !stopping else { return }
         // A restart during the probe makes its result meaningless for the new core.
         guard generation == diagnostics.coreStarts, running, !reasserting else { nextProbeAt = Self.uptime() + 3; return }
         let network = defaultPath?.status == .satisfied
         lastProbePassed = passed
-        lastProbeMilliseconds = passed ? Int((Self.uptime() - started) * 1_000) : nil
+        lastProbeMilliseconds = milliseconds
         if passed { diagnostics.probesPassed = (diagnostics.probesPassed ?? 0) + 1 }
         else { diagnostics.probesFailed = (diagnostics.probesFailed ?? 0) + 1 }
         let wasStuck = recovery.needsReconnect

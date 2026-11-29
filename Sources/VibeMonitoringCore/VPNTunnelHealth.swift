@@ -1,10 +1,11 @@
 import Foundation
 
-/// End-to-end check from inside the provider: a plain HTTP request through a loopback-only, password-protected
-/// HTTP inbound of the core, routed to the proxy outbound. Only a reply from the real target proves that packets
-/// reach the server and come back; the core itself answers 503 when the server cannot be reached.
+/// End-to-end check from inside the provider: an HTTPS request to the health-check host through a loopback-only,
+/// password-protected HTTP inbound of the core that is routed to the proxy outbound. The request succeeds only when
+/// the server relays a TLS session that validates for the target's certificate, so neither the core nor anything
+/// on the path can fake a pass. Redirects are not followed; the body is not read.
 public struct VPNTunnelProbe: Equatable, Sendable {
-    public static let target = VPNTunnelConfiguration.healthCheckHost
+    public static let url = URL(string: VPNTunnelConfiguration.healthCheckURL)!
     public let port: Int
     public let user: String
     public let password: String
@@ -27,21 +28,53 @@ public struct VPNTunnelProbe: Equatable, Sendable {
          "settings": ["accounts": [["user": user, "pass": password]], "allowTransparent": false]]
     }
 
-    public var request: Data {
-        let credentials = Data("\(user):\(password)".utf8).base64EncodedString()
-        return Data(("GET http://\(Self.target)/cdn-cgi/trace HTTP/1.1\r\nHost: \(Self.target)\r\n"
-            + "Proxy-Authorization: Basic \(credentials)\r\nUser-Agent: VibeMonitoring\r\nConnection: close\r\n\r\n").utf8)
+    /// Any HTTP status over a validated TLS session counts: the target answered.
+    public static func passed(statusCode: Int?) -> Bool { statusCode.map { (200..<500).contains($0) } ?? false }
+
+    /// Runs one probe; returns the response time in milliseconds, or nil when the target was not reached.
+    public func run(timeout: TimeInterval = 8) async -> Int? {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [
+            "HTTPSEnable": 1, "HTTPSProxy": "127.0.0.1", "HTTPSPort": port,
+            "HTTPEnable": 1, "HTTPProxy": "127.0.0.1", "HTTPPort": port,
+        ]
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.waitsForConnectivity = false
+        let delegate = ProbeDelegate(user: user, password: password)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: Self.url)
+        request.httpMethod = "HEAD"
+        let started = Date()
+        guard let (_, response) = try? await session.data(for: request),
+              Self.passed(statusCode: (response as? HTTPURLResponse)?.statusCode) else { return nil }
+        return Int(Date().timeIntervalSince(started) * 1_000)
+    }
+}
+
+private final class ProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let credential: URLCredential
+    init(user: String, password: String) { credential = URLCredential(user: user, password: password, persistence: .none) }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        // Credentials go only to our loopback proxy, once; server trust uses the system's default validation.
+        if challenge.protectionSpace.isProxy(), challenge.protectionSpace.host == "127.0.0.1", challenge.previousFailureCount == 0 {
+            completionHandler(.useCredential, credential)
+        } else if challenge.protectionSpace.isProxy() {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
     }
 
-    /// True only for a response that came from the target, not from the core's own error replies.
-    public static func passed(_ response: Data) -> Bool {
-        guard let text = String(data: response.prefix(4_096), encoding: .utf8) ?? String(data: response.prefix(4_096), encoding: .isoLatin1),
-              let header = text.components(separatedBy: "\r\n\r\n").first else { return false }
-        let lines = header.components(separatedBy: "\r\n")
-        guard let status = lines.first, status.hasPrefix("HTTP/1."),
-              let code = status.split(separator: " ").dropFirst().first.flatMap({ Int($0) }),
-              (200..<500).contains(code), code != 407 else { return false }
-        return lines.dropFirst().contains { $0.lowercased().hasPrefix("server:") && $0.lowercased().contains("cloudflare") }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }
 
@@ -83,6 +116,8 @@ public struct VPNTunnelRecovery: Sendable {
 /// The app's side of the escalation: when a full reconnect is allowed. Bounded so a dead server or a broken
 /// network does not turn into a reconnect loop; after that, server failover or the user decides.
 public struct VPNReconnectPolicy: Sendable {
+    /// Status polls (every ~2 s, 2 s timeout) without a provider reply before the tunnel is treated as hung.
+    public static let unresponsivePolls = 5
     public var cooldown: TimeInterval = 90
     public var maximumAttempts = 3
     public var window: TimeInterval = 30 * 60

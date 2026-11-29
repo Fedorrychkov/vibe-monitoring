@@ -49,6 +49,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var reconnecting = false
     /// The app's own path view; the provider's physical-network report wins while the tunnel answers.
     var pathAvailable = true
+    var lastHealthAt: Date?
+    /// Consecutive status polls the provider did not answer while macOS reported the tunnel up.
+    var providerTimeouts = 0
     var wakeObserver: NSObjectProtocol?
     var lastWarning: Date?
     var lastCheck: Date?
@@ -389,13 +392,15 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 guard let manager = try await loadManager(), policyValid(manager) else { throw VPNError.providerUnavailable }
                 if ![.disconnected, .invalid].contains(manager.connection.status) {
                     manager.connection.stopVPNTunnel()
-                    for _ in 0..<40 where ![.disconnected, .invalid].contains(manager.connection.status) {
+                    // A hung provider is killed by macOS after its stop timeout; wait for that before starting.
+                    for _ in 0..<120 where ![.disconnected, .invalid].contains(manager.connection.status) {
                         try await Task.sleep(nanoseconds: 250_000_000)
                     }
                 }
                 try manager.connection.startVPNTunnel()
                 for _ in 0..<80 where manager.connection.status != .connected { try await Task.sleep(nanoseconds: 250_000_000) }
                 guard manager.connection.status == .connected else { throw VPNError.providerUnavailable }
+                providerTimeouts = 0
                 // Verify through the new tunnel soon instead of waiting for the regular interval.
                 lastCheck = Date().addingTimeInterval(-Self.checkInterval + 8)
                 if manual { issue = nil }
@@ -425,6 +430,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         await networkLock.refresh()
         do {
             guard let manager = try await loadManager() else {
+                lastHealth = nil; lastHealthAt = nil; providerTimeouts = 0
                 traffic = nil; trafficSample = nil; providerDiagnostics = nil
                 state = networkLock.locked ? .blocked : (requested || networkLock.wantsLock ? .unverified : .off); return
             }
@@ -436,13 +442,23 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             let status = manager.connection.status
             var health: VPNProviderHealth?
             if status == .connected || status == .reasserting, let session = manager.connection as? NETunnelProviderSession {
-                let body = try await Self.providerReply(session)
-                guard !busy else { return }
-                health = try JSONDecoder().decode(VPNProviderHealth.self, from: body)
-            }
+                do {
+                    let body = try await Self.providerReply(session)
+                    guard !busy else { return }
+                    health = try JSONDecoder().decode(VPNProviderHealth.self, from: body)
+                    providerTimeouts = 0
+                } catch {
+                    // A hung provider must not keep feeding its last (possibly "no network") report.
+                    providerTimeouts += 1
+                    lastHealth = nil; lastHealthAt = nil
+                    throw error
+                }
+            } else { providerTimeouts = 0 }
             providerDiagnostics = health?.diagnostics
             lastHealth = health
+            lastHealthAt = health == nil ? nil : Date()
             guard manager.connection.status == status else {
+                lastHealth = nil
                 traffic = nil; trafficSample = nil; providerDiagnostics = nil
                 state = requested ? .unverified : .off
                 return
