@@ -85,6 +85,30 @@ final class VPNTunnelHealthTests: XCTestCase {
         XCTAssertTrue(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now))
     }
 
+    func testRecoveryRecordsOneEventPerAttemptAndAddressUpdatesKeepTheBudget() {
+        let now = Date()
+        var history = VPNHealthHistory()
+        // Four automatic attempts that each found a new server address: no full reconnect happened.
+        for minute in 0..<4 {
+            let at = now.addingTimeInterval(Double(minute - 4) * 60)
+            history.append(VPNReconnectPolicy.event(reason: "no-traffic", nodeID: node, addressChanged: true, time: at), now: now)
+        }
+        XCTAssertEqual(history.events.count, 4)
+        XCTAssertTrue(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now))
+        // Real reconnects still hit the limit.
+        for minute in 0..<3 {
+            let at = now.addingTimeInterval(Double(minute - 10) * 120)
+            history.append(VPNReconnectPolicy.event(reason: "no-traffic", nodeID: node, addressChanged: false, time: at), now: now)
+        }
+        XCTAssertFalse(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now))
+    }
+
+    func testAddressRefreshFinishesBeforeTheAppStopsWaiting() {
+        // Two resolvers, A and AAAA in parallel per resolver: worst case two request timeouts.
+        XCTAssertLessThanOrEqual(2 * VPNServerAddressRefresh.requestTimeout, VPNServerAddressRefresh.deadline)
+        XCTAssertLessThan(VPNServerAddressRefresh.deadline, VPNServerAddressRefresh.replyTimeout)
+    }
+
     func testLockRecoveryWaitsThenRebindsThenReconnects() {
         let start = Date()
         XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: nil, lastRebind: nil, now: start), .wait)
@@ -105,6 +129,13 @@ final class VPNTunnelHealthTests: XCTestCase {
         XCTAssertEqual(VPNServerAddressRefresh.parse(Data(#"{"Status":0}"#.utf8)), [])
         XCTAssertTrue(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: ["203.0.113.7"]))
         XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10", "2001:db8::1"], fresh: ["2001:db8::1", "192.0.2.10"]))
+        // Round-robin pool: a still-published cached address means the cache is not stale.
+        XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10", "192.0.2.11"], fresh: ["192.0.2.11", "192.0.2.12"]))
+        let now = Date()
+        let updated = VPNHealthHistory(events: [VPNReconnectPolicy.event(reason: "no-traffic", nodeID: node, addressChanged: true,
+                                                                         time: now.addingTimeInterval(-60))])
+        XCTAssertFalse(VPNServerAddressRefresh.allowed(history: updated, nodeID: node, now: now))
+        XCTAssertTrue(VPNServerAddressRefresh.allowed(history: updated, nodeID: node, now: now.addingTimeInterval(300)))
         XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: nil))
         XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: []))
         XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: ["bogus"]))

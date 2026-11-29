@@ -124,6 +124,12 @@ public struct VPNReconnectPolicy: Sendable {
 
     public static let lighterSteps: Set<String> = ["lock-rebind", "server-address-changed"]
 
+    /// The single history entry for one recovery attempt, written once its outcome path is known: a server-address
+    /// update is a lighter step, everything else is a real reconnect that counts against the budget.
+    public static func event(reason: String, nodeID: String, addressChanged: Bool, time: Date = Date()) -> VPNHealthEvent {
+        VPNHealthEvent(time: time, kind: .reconnect, nodeID: nodeID, detail: addressChanged ? "server-address-changed" : reason)
+    }
+
     public init() {}
 
     public func allows(history: VPNHealthHistory, nodeID: String?, now: Date = Date()) -> Bool {
@@ -141,36 +147,47 @@ public struct VPNReconnectPolicy: Sendable {
 /// DNS-over-HTTPS JSON API at the fixed resolver IPs the lock allows only while the tunnel is bound
 /// (`NetworkLockPolicy.resolverEndpoints`). TLS is validated by the system; nothing is cached.
 public enum VPNServerAddressRefresh {
-    public static func resolve(_ host: String, timeout: TimeInterval = 6) async -> [String]? {
+    /// Hard upper bound for one refresh, including the fallback resolver. Callers wait at least `replyTimeout`.
+    public static let deadline: TimeInterval = 10
+    public static let replyTimeout: TimeInterval = deadline + 5
+    static let requestTimeout: TimeInterval = 4
+
+    public static func resolve(_ host: String) async -> [String]? {
         if (try? VPNTunnelConfiguration.validatedAddresses([host])) != nil { return [host] }
         guard validHost(host) else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = requestTimeout
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.waitsForConnectivity = false
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
+        let started = Date()
         for resolver in NetworkLockPolicy.resolverEndpoints.map(\.ip) {
-            var addresses: [String] = []
-            var answered = false
-            for type in ["A", "AAAA"] {
-                var components = URLComponents()
-                components.scheme = "https"; components.host = resolver; components.path = "/dns-query"
-                components.queryItems = [.init(name: "name", value: host), .init(name: "type", value: type)]
-                guard let url = components.url else { continue }
-                var request = URLRequest(url: url)
-                request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
-                guard let (data, response) = try? await session.data(for: request),
-                      (response as? HTTPURLResponse)?.statusCode == 200, let parsed = parse(data) else { continue }
-                answered = true
-                addresses += parsed
-            }
-            if answered { return addresses.isEmpty ? nil : (try? VPNTunnelConfiguration.validatedAddresses(Array(addresses.prefix(32)))) }
+            // A and AAAA in parallel: one resolver costs at most `requestTimeout`, both stay within `deadline`.
+            guard Date().timeIntervalSince(started) + requestTimeout <= deadline else { break }
+            async let v4 = query(session, resolver: resolver, host: host, type: "A")
+            async let v6 = query(session, resolver: resolver, host: host, type: "AAAA")
+            let answers = await [v4, v6].compactMap { $0 }
+            guard !answers.isEmpty else { continue }
+            let addresses = answers.flatMap { $0 }
+            return addresses.isEmpty ? nil : (try? VPNTunnelConfiguration.validatedAddresses(Array(addresses.prefix(32))))
         }
         return nil
+    }
+
+    private static func query(_ session: URLSession, resolver: String, host: String, type: String) async -> [String]? {
+        var components = URLComponents()
+        components.scheme = "https"; components.host = resolver; components.path = "/dns-query"
+        components.queryItems = [.init(name: "name", value: host), .init(name: "type", value: type)]
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: requestTimeout)
+        request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await session.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return parse(data)
     }
 
     /// A and AAAA answers from a DoH JSON reply; nil when the reply is not a successful DNS answer.
@@ -186,10 +203,20 @@ public enum VPNServerAddressRefresh {
         }
     }
 
-    /// Replace the cached addresses only when the fresh answer differs; an identical answer means reconnecting is the fix.
+    /// Replace the cached addresses only when none of them is still published. Round-robin DNS returns changing
+    /// subsets of a pool; an overlap means the cache is not stale and a reconnect is the right fix.
     public static func shouldReplace(saved: [String], fresh: [String]?) -> Bool {
         guard let fresh, !fresh.isEmpty, (try? VPNTunnelConfiguration.validatedAddresses(fresh)) != nil else { return false }
-        return Set(fresh) != Set(saved)
+        return Set(fresh).isDisjoint(with: saved)
+    }
+
+    /// At most one address update per server in this period.
+    public static let spacing: TimeInterval = 5 * 60
+
+    public static func allowed(history: VPNHealthHistory, nodeID: String, now: Date = Date()) -> Bool {
+        !history.since(now.addingTimeInterval(-spacing)).contains {
+            $0.kind == .reconnect && $0.nodeID == nodeID && $0.detail == "server-address-changed"
+        }
     }
 
     static func validHost(_ host: String) -> Bool {

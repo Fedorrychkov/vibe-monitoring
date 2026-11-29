@@ -239,11 +239,13 @@ Changes:
   by the user; that still needs an explicit retry.
 - **Stale server address.** Before a reconnect for lost traffic or failed checks, the app asks the provider to
   re-resolve the server over DNS-over-HTTPS (`https://1.1.1.1/dns-query`, then `1.0.0.1`, A and AAAA, system TLS
-  validation). If the answer differs from the cached `bootstrapAddresses`, it is applied as an in-place server change
+  validation; A and AAAA in parallel, 4 s per request, 10 s hard deadline, the app waits 15 s). If none of the cached
+  `bootstrapAddresses` is still published (round-robin overlap counts as fresh), it is applied as an in-place server change
   (new lock endpoints on the live interface, new provider configuration) instead of a reconnect. To make this possible
   the lock allows TCP 443 to 1.1.1.1 and 1.0.0.1 on physical interfaces **only while a tunnel binding is live**; with
   `includeAllNetworks` only the provider (and Apple-exempted system traffic) can send outside the tunnel then. Plain DNS
-  stays blocked; without a binding (tunnel down, crashed, lease expired) the exception is closed. Residual exposure:
+  stays blocked. At most one address update per server per 5 min; updates and lock rebinds are recorded as lighter
+  steps and do not consume the reconnect budget (each attempt writes exactly one history entry). Without a binding (tunnel down, crashed, lease expired) the exception is closed. Residual exposure:
   the local network sees TLS connections to 1.1.1.1/1.0.0.1 during a refresh. An older installed filter does not
   have this exception; the lookup then fails and the app falls back to a reconnect. Not covered: a stale address while
   the tunnel is not running at all (the next start uses the cache; the refresh runs once it is up and failing).

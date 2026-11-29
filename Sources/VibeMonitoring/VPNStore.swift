@@ -390,20 +390,22 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         guard !demo, !busy, requested, let nodeID = subscription?.selectedID else { return }
         guard manual || VPNReconnectPolicy().allows(history: history, nodeID: nodeID) else { return }
         busy = true; reconnecting = true
-        record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: reason))
         Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Reconnecting tunnel; reason \(reason, privacy: .public)")
         Task {
             // A stale cached server address survives any reconnect. While the provider still answers, ask it to
             // re-resolve over DoH; a different answer is applied as an in-place server change under the lock.
-            if !["tunnel-stopped", "provider-unresponsive"].contains(reason), let value = subscription,
+            if !["tunnel-stopped", "provider-unresponsive"].contains(reason),
+               VPNServerAddressRefresh.allowed(history: history, nodeID: nodeID), let value = subscription,
                let node = value.selected, node.id == nodeID, let fresh = await refreshedServerAddresses() {
                 Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Server address changed; updating endpoints")
-                record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: "server-address-changed"))
+                record(VPNReconnectPolicy.event(reason: reason, nodeID: nodeID, addressChanged: true))
                 busy = false; reconnecting = false
                 switchServer(node, subscription: value, addresses: fresh)
                 return
             }
             defer { busy = false; reconnecting = false }
+            // Recorded only now, when a full reconnect really happens, so address updates never use up the budget.
+            record(VPNReconnectPolicy.event(reason: reason, nodeID: nodeID, addressChanged: false))
             do {
                 guard let manager = try await loadManager(), policyValid(manager) else { throw VPNError.providerUnavailable }
                 if ![.disconnected, .invalid].contains(manager.connection.status) {
@@ -433,7 +435,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
               let session = manager.connection as? NETunnelProviderSession,
               let saved = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["bootstrapAddresses"] as? [String],
               let message = try? VPNProviderCommand.resolve.encoded(),
-              let data = try? await Self.providerReply(session, message: message, timeout: 15),
+              let data = try? await Self.providerReply(session, message: message, timeout: VPNServerAddressRefresh.replyTimeout),
               let reply = try? JSONDecoder().decode(VPNServerAddresses.self, from: data),
               VPNServerAddressRefresh.shouldReplace(saved: saved, fresh: reply.addresses) else { return nil }
         return reply.addresses
