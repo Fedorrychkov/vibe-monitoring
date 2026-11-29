@@ -232,6 +232,21 @@ Changes:
 - **Logs** (`dev.vibemonitoring.app.tunnel` category `health`, `dev.vibemonitoring.app` category `recovery`): core
   start/restart reasons, probe failures and escalation, lock binding refused/renewed transitions. No sites, server
   names or addresses. Diagnostics counters: wakes, probes passed/failed, lock rejections.
+- **Lock refused the binding.** If the provider answers but the lock does not confirm its interface for 15 s
+  (`network-lock-unconfirmed`, missing filter health or an interface mismatch), the app re-applies the same protected
+  policy under a new revision (mode stays `protected`; nothing opens), at most every 2 min. If that does not confirm
+  within 15 s, the tunnel is reconnected under the reconnect limits. Not done when the filter was disabled in macOS
+  by the user; that still needs an explicit retry.
+- **Stale server address.** Before a reconnect for lost traffic or failed checks, the app asks the provider to
+  re-resolve the server over DNS-over-HTTPS (`https://1.1.1.1/dns-query`, then `1.0.0.1`, A and AAAA, system TLS
+  validation). If the answer differs from the cached `bootstrapAddresses`, it is applied as an in-place server change
+  (new lock endpoints on the live interface, new provider configuration) instead of a reconnect. To make this possible
+  the lock allows TCP 443 to 1.1.1.1 and 1.0.0.1 on physical interfaces **only while a tunnel binding is live**; with
+  `includeAllNetworks` only the provider (and Apple-exempted system traffic) can send outside the tunnel then. Plain DNS
+  stays blocked; without a binding (tunnel down, crashed, lease expired) the exception is closed. Residual exposure:
+  the local network sees TLS connections to 1.1.1.1/1.0.0.1 during a refresh. An older installed filter does not
+  have this exception; the lookup then fails and the app falls back to a reconnect. Not covered: a stale address while
+  the tunnel is not running at all (the next start uses the cache; the refresh runs once it is up and failing).
 - Manual **Reconnect** button in the VPN controls.
 
 On-device checks before trusting this build: overnight lid-closed sleep with dark wakes; Wi-Fi off/on; block the

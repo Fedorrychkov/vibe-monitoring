@@ -122,11 +122,98 @@ public struct VPNReconnectPolicy: Sendable {
     public var maximumAttempts = 3
     public var window: TimeInterval = 30 * 60
 
+    public static let lighterSteps: Set<String> = ["lock-rebind", "server-address-changed"]
+
     public init() {}
 
     public func allows(history: VPNHealthHistory, nodeID: String?, now: Date = Date()) -> Bool {
-        let attempts = history.since(now.addingTimeInterval(-window)).filter { $0.kind == .reconnect && $0.nodeID == nodeID }
+        // Lock rebinds and address updates are lighter steps with their own spacing; only real reconnects count.
+        let attempts = history.since(now.addingTimeInterval(-window)).filter {
+            $0.kind == .reconnect && $0.nodeID == nodeID && !Self.lighterSteps.contains($0.detail ?? "")
+        }
         if let last = attempts.last, now.timeIntervalSince(last.time) < cooldown { return false }
         return attempts.count < maximumAttempts
+    }
+}
+
+/// Re-resolves the server from inside the provider when cached bootstrap addresses may be stale. Ordinary DNS cannot
+/// help then: app lookups go into the stalled tunnel and the lock blocks plain DNS. The provider queries Cloudflare's
+/// DNS-over-HTTPS JSON API at the fixed resolver IPs the lock allows only while the tunnel is bound
+/// (`NetworkLockPolicy.resolverEndpoints`). TLS is validated by the system; nothing is cached.
+public enum VPNServerAddressRefresh {
+    public static func resolve(_ host: String, timeout: TimeInterval = 6) async -> [String]? {
+        if (try? VPNTunnelConfiguration.validatedAddresses([host])) != nil { return [host] }
+        guard validHost(host) else { return nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.waitsForConnectivity = false
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        for resolver in NetworkLockPolicy.resolverEndpoints.map(\.ip) {
+            var addresses: [String] = []
+            var answered = false
+            for type in ["A", "AAAA"] {
+                var components = URLComponents()
+                components.scheme = "https"; components.host = resolver; components.path = "/dns-query"
+                components.queryItems = [.init(name: "name", value: host), .init(name: "type", value: type)]
+                guard let url = components.url else { continue }
+                var request = URLRequest(url: url)
+                request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+                guard let (data, response) = try? await session.data(for: request),
+                      (response as? HTTPURLResponse)?.statusCode == 200, let parsed = parse(data) else { continue }
+                answered = true
+                addresses += parsed
+            }
+            if answered { return addresses.isEmpty ? nil : (try? VPNTunnelConfiguration.validatedAddresses(Array(addresses.prefix(32)))) }
+        }
+        return nil
+    }
+
+    /// A and AAAA answers from a DoH JSON reply; nil when the reply is not a successful DNS answer.
+    public static func parse(_ data: Data) -> [String]? {
+        guard data.count <= 64 * 1024,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              json["Status"] as? Int == 0 else { return nil }
+        let answers = json["Answer"] as? [[String: Any]] ?? []
+        return answers.compactMap { answer -> String? in
+            guard let type = answer["type"] as? Int, type == 1 || type == 28, let value = answer["data"] as? String,
+                  (try? VPNTunnelConfiguration.validatedAddresses([value])) != nil else { return nil }
+            return value
+        }
+    }
+
+    /// Replace the cached addresses only when the fresh answer differs; an identical answer means reconnecting is the fix.
+    public static func shouldReplace(saved: [String], fresh: [String]?) -> Bool {
+        guard let fresh, !fresh.isEmpty, (try? VPNTunnelConfiguration.validatedAddresses(fresh)) != nil else { return false }
+        return Set(fresh) != Set(saved)
+    }
+
+    static func validHost(_ host: String) -> Bool {
+        guard !host.isEmpty, host.utf8.count <= 253 else { return false }
+        return host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+            (1...63).contains(label.count) && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+                && label.first != "-" && label.last != "-"
+        }
+    }
+}
+
+/// The app's next recovery step for a tunnel the network lock does not confirm. Rebinding re-applies the same protected
+/// policy under a new revision (the lock never opens); if that does not help, the tunnel is reconnected.
+public enum VPNLockRecovery {
+    public enum Step: Equatable, Sendable { case wait, rebind, reconnect }
+    public static let grace: TimeInterval = 15
+    public static let rebindSpacing: TimeInterval = 120
+
+    public static func step(unconfirmedSince: Date?, lastRebind: Date?, now: Date = Date()) -> Step {
+        guard let unconfirmedSince, now.timeIntervalSince(unconfirmedSince) >= grace else { return .wait }
+        if let lastRebind, now.timeIntervalSince(lastRebind) < rebindSpacing {
+            // A rebind ran recently; give it the grace period, then escalate.
+            return now.timeIntervalSince(lastRebind) >= grace ? .reconnect : .wait
+        }
+        return .rebind
     }
 }

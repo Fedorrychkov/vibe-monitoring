@@ -304,6 +304,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         work.async {
             if let command = VPNProviderCommand.decode(messageData) {
+                if command.resolveServer == true {
+                    guard let host = self.node?.host, !self.stopping else { completionHandler?(nil); return }
+                    // Off the core queue: the lookup can take seconds and status polls must keep answering.
+                    Task {
+                        let addresses = await VPNServerAddressRefresh.resolve(host)
+                        Logger(subsystem: "dev.vibemonitoring.app.tunnel", category: "health")
+                            .notice("Server re-resolution \(addresses == nil ? "failed" : "answered", privacy: .public)")
+                        completionHandler?(addresses.flatMap { try? JSONEncoder().encode(VPNServerAddresses(addresses: $0)) })
+                    }
+                    return
+                }
                 if let cursor = command.trafficAfter {
                     completionHandler?(try? JSONEncoder().encode(self.traffic.reply(after: cursor)))
                     return

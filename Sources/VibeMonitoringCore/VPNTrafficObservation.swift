@@ -90,17 +90,26 @@ public struct VPNRoutingUpdate: Codable, Equatable, Sendable {
 public struct VPNProviderCommand: Codable, Sendable {
     public var routing: VPNRoutingUpdate?
     public var trafficAfter: Int?
+    /// Ask the provider to re-resolve its server over DNS-over-HTTPS; replies `VPNServerAddresses`.
+    public var resolveServer: Bool?
 
-    public static func routing(_ update: VPNRoutingUpdate) -> Self { Self(routing: update, trafficAfter: nil) }
-    public static func traffic(after cursor: Int) -> Self { Self(routing: nil, trafficAfter: cursor) }
+    public static func routing(_ update: VPNRoutingUpdate) -> Self { Self(routing: update, trafficAfter: nil, resolveServer: nil) }
+    public static func traffic(after cursor: Int) -> Self { Self(routing: nil, trafficAfter: cursor, resolveServer: nil) }
+    public static let resolve = Self(routing: nil, trafficAfter: nil, resolveServer: true)
 
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
 
     /// nil for anything that is not exactly one command, so server-change messages keep their own decoder.
     public static func decode(_ data: Data) -> Self? {
         guard data.count <= 600 * 1024, let value = try? JSONDecoder().decode(Self.self, from: data),
-              (value.routing != nil) != (value.trafficAfter != nil) else { return nil }
+              [value.routing != nil, value.trafficAfter != nil, value.resolveServer == true].filter({ $0 }).count == 1,
+              value.resolveServer == nil || value.resolveServer == true else { return nil }
         if let routing = value.routing { return (try? VPNRoutingUpdate.decode(routing.encoded())).map(Self.routing) }
         return value
     }
+}
+
+public struct VPNServerAddresses: Codable, Equatable, Sendable {
+    public var addresses: [String]
+    public init(addresses: [String]) { self.addresses = addresses }
 }

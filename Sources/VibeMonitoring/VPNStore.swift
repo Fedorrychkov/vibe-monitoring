@@ -52,6 +52,8 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     var lastHealthAt: Date?
     /// Consecutive status polls the provider did not answer while macOS reported the tunnel up.
     var providerTimeouts = 0
+    var lockUnconfirmedSince: Date?
+    var lastLockRebind: Date?
     var wakeObserver: NSObjectProtocol?
     var lastWarning: Date?
     var lastCheck: Date?
@@ -180,7 +182,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         catch { issue = VPNError.keychainUnavailable.localizedDescription }
     }
 
-    func switchServer(_ node: VPNNode, subscription next: VPNSubscription) {
+    /// `addresses` comes from the provider's DoH re-resolution when the cached ones went stale; otherwise the
+    /// server is resolved normally (through the working tunnel).
+    func switchServer(_ node: VPNNode, subscription next: VPNSubscription, addresses fresh: [String]? = nil) {
         busy = true
         issue = nil
         Task {
@@ -197,7 +201,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                       let session = manager.connection as? NETunnelProviderSession else { throw VPNError.providerUnavailable }
                 guard networkLock.confirmed, previousPolicy?.mode == .protected,
                       previousPolicy?.nodeID == next.selectedID else { throw VPNError.providerUnavailable }
-                let addresses = try await VPNEndpointResolver.resolve(node.host)
+                let addresses: [String]
+                if let fresh { addresses = try VPNTunnelConfiguration.validatedAddresses(fresh) }
+                else { addresses = try await VPNEndpointResolver.resolve(node.host) }
                 let reference = try await VPNCredentialClient.store(node)
                 let endpoints = try addresses.map { try NetworkLockEndpoint(ip: $0, port: node.port) }
                 let oldHealth = try JSONDecoder().decode(VPNProviderHealth.self, from: await Self.providerReply(session))
@@ -387,6 +393,16 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: reason))
         Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Reconnecting tunnel; reason \(reason, privacy: .public)")
         Task {
+            // A stale cached server address survives any reconnect. While the provider still answers, ask it to
+            // re-resolve over DoH; a different answer is applied as an in-place server change under the lock.
+            if !["tunnel-stopped", "provider-unresponsive"].contains(reason), let value = subscription,
+               let node = value.selected, node.id == nodeID, let fresh = await refreshedServerAddresses() {
+                Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Server address changed; updating endpoints")
+                record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: "server-address-changed"))
+                busy = false; reconnecting = false
+                switchServer(node, subscription: value, addresses: fresh)
+                return
+            }
             defer { busy = false; reconnecting = false }
             do {
                 guard let manager = try await loadManager(), policyValid(manager) else { throw VPNError.providerUnavailable }
@@ -407,6 +423,38 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             } catch {
                 Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").error("Reconnect not confirmed")
                 issue = "Automatic reconnect did not finish. Protection stays requested and the network stays locked until the VPN is back."
+            }
+        }
+    }
+
+    /// Fresh server addresses from the provider, only when they differ from the cached ones.
+    private func refreshedServerAddresses() async -> [String]? {
+        guard let manager = try? await loadManager(), [.connected, .reasserting].contains(manager.connection.status),
+              let session = manager.connection as? NETunnelProviderSession,
+              let saved = (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["bootstrapAddresses"] as? [String],
+              let message = try? VPNProviderCommand.resolve.encoded(),
+              let data = try? await Self.providerReply(session, message: message, timeout: 15),
+              let reply = try? JSONDecoder().decode(VPNServerAddresses.self, from: data),
+              VPNServerAddressRefresh.shouldReplace(saved: saved, fresh: reply.addresses) else { return nil }
+        return reply.addresses
+    }
+
+    /// Re-applies the same protected policy under a new revision so the filter reinstalls it and the provider's next
+    /// renewal binds again. The mode stays protected throughout: nothing opens while this runs.
+    func rebindLock(nodeID: String) {
+        guard !demo, !busy, let current = networkLock.policy, current.mode == .protected, current.nodeID == nodeID,
+              !networkLock.disabledOutsideApp else { return }
+        busy = true
+        lastLockRebind = Date()
+        record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: "lock-rebind"))
+        Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Re-applying protected lock policy")
+        Task {
+            defer { busy = false }
+            do {
+                try await networkLock.apply(.init(mode: .protected, endpoints: current.endpoints, nodeID: nodeID,
+                                                  directEgress: current.directEgress))
+            } catch {
+                Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").error("Lock policy re-apply not confirmed")
             }
         }
     }

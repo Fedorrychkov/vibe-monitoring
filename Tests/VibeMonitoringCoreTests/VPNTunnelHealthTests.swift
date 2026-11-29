@@ -75,6 +75,50 @@ final class VPNTunnelHealthTests: XCTestCase {
         XCTAssertFalse(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now))
         XCTAssertTrue(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now.addingTimeInterval(3_600)))
     }
+
+    func testLighterStepsDoNotUseUpReconnects() {
+        let now = Date()
+        let history = VPNHealthHistory(events: [
+            .init(time: now.addingTimeInterval(-10), kind: .reconnect, nodeID: node, detail: "lock-rebind"),
+            .init(time: now.addingTimeInterval(-5), kind: .reconnect, nodeID: node, detail: "server-address-changed"),
+        ])
+        XCTAssertTrue(VPNReconnectPolicy().allows(history: history, nodeID: node, now: now))
+    }
+
+    func testLockRecoveryWaitsThenRebindsThenReconnects() {
+        let start = Date()
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: nil, lastRebind: nil, now: start), .wait)
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: start, lastRebind: nil, now: start.addingTimeInterval(5)), .wait)
+        let rebindAt = start.addingTimeInterval(15)
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: start, lastRebind: nil, now: rebindAt), .rebind)
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: start, lastRebind: rebindAt, now: rebindAt.addingTimeInterval(5)), .wait)
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: start, lastRebind: rebindAt, now: rebindAt.addingTimeInterval(15)), .reconnect)
+        // Long after the last rebind a fresh episode starts with a rebind again.
+        XCTAssertEqual(VPNLockRecovery.step(unconfirmedSince: start, lastRebind: rebindAt, now: rebindAt.addingTimeInterval(200)), .rebind)
+    }
+
+    func testServerAddressRefreshParsesDoHAndReplacesOnlyOnChange() {
+        let reply = Data(#"{"Status":0,"Answer":[{"name":"vpn.example","type":5,"data":"cdn.example."},{"type":1,"data":"203.0.113.7"},{"type":28,"data":"2001:db8::7"},{"type":1,"data":"not-an-ip"}]}"#.utf8)
+        XCTAssertEqual(VPNServerAddressRefresh.parse(reply), ["203.0.113.7", "2001:db8::7"])
+        XCTAssertNil(VPNServerAddressRefresh.parse(Data(#"{"Status":3}"#.utf8)))
+        XCTAssertNil(VPNServerAddressRefresh.parse(Data("<html>".utf8)))
+        XCTAssertEqual(VPNServerAddressRefresh.parse(Data(#"{"Status":0}"#.utf8)), [])
+        XCTAssertTrue(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: ["203.0.113.7"]))
+        XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10", "2001:db8::1"], fresh: ["2001:db8::1", "192.0.2.10"]))
+        XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: nil))
+        XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: []))
+        XCTAssertFalse(VPNServerAddressRefresh.shouldReplace(saved: ["192.0.2.10"], fresh: ["bogus"]))
+        XCTAssertTrue(VPNServerAddressRefresh.validHost("vpn-1.example.com"))
+        XCTAssertFalse(VPNServerAddressRefresh.validHost("bad..host"))
+        XCTAssertFalse(VPNServerAddressRefresh.validHost("evil.example/path"))
+    }
+
+    func testResolveCommandIsExclusive() throws {
+        let command = try XCTUnwrap(VPNProviderCommand.decode(try VPNProviderCommand.resolve.encoded()))
+        XCTAssertEqual(command.resolveServer, true)
+        XCTAssertNil(VPNProviderCommand.decode(Data(#"{"resolveServer":true,"trafficAfter":1}"#.utf8)))
+        XCTAssertNil(VPNProviderCommand.decode(Data(#"{"resolveServer":false}"#.utf8)))
+    }
 }
 
 enum VPNTestNode {

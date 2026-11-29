@@ -61,6 +61,11 @@ public struct NetworkLockPolicy: Codable, Sendable {
                               nodeID: nodeID, directEgress: directEgress)
     }
 
+    /// DNS-over-HTTPS resolvers the bound tunnel provider may reach directly to re-resolve its server when the
+    /// cached address went stale. Only while a tunnel binding is live: with includeAllNetworks only the provider
+    /// itself sends on the physical interface then. TCP 443 only; plain DNS stays blocked.
+    public static let resolverEndpoints: [(ip: String, port: Int)] = [("1.1.1.1", 443), ("1.0.0.1", 443)]
+
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
 
     public static func decode(_ data: Data) throws -> Self {
@@ -73,15 +78,19 @@ public struct NetworkLockPolicy: Codable, Sendable {
 public struct NetworkLockRules: Sendable {
     public let policy: NetworkLockPolicy
     private let endpoints: [([UInt8], Int)]
+    private let resolvers: [([UInt8], Int)]
 
     public init(_ policy: NetworkLockPolicy) {
         self.policy = policy
-        endpoints = policy.endpoints.map { endpoint in
-            var storage = [UInt8](repeating: 0, count: endpoint.ip.contains(":") ? 16 : 4)
+        func compile(_ ip: String, _ port: Int) -> ([UInt8], Int) {
+            var storage = [UInt8](repeating: 0, count: ip.contains(":") ? 16 : 4)
             let family = storage.count == 4 ? AF_INET : AF_INET6
-            _ = storage.withUnsafeMutableBytes { target in endpoint.ip.withCString { inet_pton(family, $0, target.baseAddress) } }
-            return (storage, endpoint.port)
+            _ = storage.withUnsafeMutableBytes { target in ip.withCString { inet_pton(family, $0, target.baseAddress) } }
+            return (storage, port)
         }
+        endpoints = policy.endpoints.map { compile($0.ip, $0.port) }
+        resolvers = policy.mode == .protected && policy.tunnelInterface != nil
+            ? NetworkLockPolicy.resolverEndpoints.map { compile($0.ip, $0.port) } : []
     }
 
     public func allows(interface: String, outbound: Bool, bytes: UnsafeRawBufferPointer,
@@ -187,10 +196,13 @@ public struct NetworkLockRules: Sendable {
         guard policy.mode == .protected, protocolID == 6 else { return false }
         let offset = outbound ? destination : source
         let port = outbound ? destinationPort : sourcePort
-        return endpoints.contains { address, expectedPort in
-            guard address.count == size, expectedPort == port else { return false }
-            return address.indices.allSatisfy { address[$0] == bytes[offset + $0] }
+        func matches(_ list: [([UInt8], Int)]) -> Bool {
+            list.contains { address, expectedPort in
+                guard address.count == size, expectedPort == port else { return false }
+                return address.indices.allSatisfy { address[$0] == bytes[offset + $0] }
+            }
         }
+        return matches(endpoints) || matches(resolvers)
     }
 }
 

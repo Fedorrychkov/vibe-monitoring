@@ -263,6 +263,24 @@ extension VPNStore {
             providerTimeouts = 0
             reconnectTunnel(reason: "provider-unresponsive"); return reconnecting
         }
+        // The provider runs but the lock refuses or lost its binding: rebind under the same protected policy,
+        // then reconnect. Not when the user disabled the filter in macOS (that needs an explicit retry).
+        let lockStuck = lastHealth != nil && networkLock.policy?.mode == .protected && networkLock.policy?.nodeID == nodeID
+            && !networkLock.disabledOutsideApp
+            && (lastHealth?.issue == "network-lock-unconfirmed" || !networkLock.confirmed
+                || networkLock.health?.tunnelInterface != lastHealth?.interfaceName)
+        if lockStuck {
+            if lockUnconfirmedSince == nil { lockUnconfirmedSince = Date() }
+            switch VPNLockRecovery.step(unconfirmedSince: lockUnconfirmedSince, lastRebind: lastLockRebind) {
+            case .wait: break
+            case .rebind:
+                rebindLock(nodeID: nodeID); return busy
+            case .reconnect:
+                reconnectTunnel(reason: "lock-unconfirmed")
+                if reconnecting { lockUnconfirmedSince = nil; lastLockRebind = nil }
+                return reconnecting
+            }
+        } else { lockUnconfirmedSince = nil }
         if state == .blocked, networkLock.confirmed, networkLock.policy?.nodeID == nodeID {
             // Requested but the tunnel is down (after a reboot, a crash or a failed start): bring it back.
             reconnectTunnel(reason: "tunnel-stopped"); return reconnecting
