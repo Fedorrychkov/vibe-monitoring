@@ -11,6 +11,8 @@ public struct VPNHealthEvent: Codable, Equatable, Sendable, Identifiable {
         case networkLost, networkChanged
         case manualSwitch, autoSwitch
         case switchConfirmed, switchFailed
+        /// The app restarted the whole tunnel because in-place recovery did not help.
+        case reconnect
     }
 
     public var id: UUID

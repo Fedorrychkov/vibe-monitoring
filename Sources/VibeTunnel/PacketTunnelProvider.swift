@@ -25,9 +25,22 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var trafficLogPath: String?
     private var trafficLogWriter: Int32?
     private let traffic = TrafficRecorder()
+    // End-to-end health: probes through the server, escalation, and calmer reactions to sleep and path changes.
+    private var probe: VPNTunnelProbe?
+    private var recovery = VPNTunnelRecovery()
+    private var probing = false
+    private var nextProbeAt: Double = 0
+    private var pathRestartAt: Double?
+    private var lockBound: Bool?
+    private var lastProbePassed: Bool?
+    private var lastProbeMilliseconds: Int?
+    private let healthLog = Logger(subsystem: "dev.vibemonitoring.app.tunnel", category: "health")
+
+    private static func uptime() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         Logger(subsystem: "dev.vibemonitoring.app.tunnel", category: "lifecycle").notice("Tunnel start requested")
+        lockBound = nil
         work.async { [self] in
             var stage = "configuration"
             do {
@@ -35,6 +48,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 self.running = false
                 self.watchdog?.cancel()
                 self.pathObservation = nil
+                self.recovery = VPNTunnelRecovery()
                 _ = try? XrayCore.invoke("stopXray")
                 guard let configuration = self.protocolConfiguration as? NETunnelProviderProtocol,
                       configuration.includeAllNetworks, configuration.enforceRoutes, !configuration.excludeLocalNetworks,
@@ -87,12 +101,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func startCore(_ node: VPNNode, addresses: [String]) throws {
-        let fd = try tunnelDescriptor()
+        let system = try tunnelDescriptor()
+        // The core wraps the descriptor in a Go os.File. Its finalizer closes the descriptor once a stopped core is
+        // garbage collected, which would silently kill the system's utun socket after some restart. Hand over a
+        // duplicate instead; the duplicate belongs to the core and is never closed here (closing it ourselves could
+        // race that finalizer onto a reused descriptor number).
+        let fd = dup(system)
+        guard fd >= 0 else { throw VPNError.providerUnavailable }
         let observing = routing.observes
         if !observing { closeTrafficLog() }
         traffic.setObserving(observing)
+        let probe = Self.loopbackPort().flatMap { try? VPNTunnelProbe(port: $0) }
         let config = try VPNTunnelConfiguration.build(node: node, descriptor: fd, addresses: addresses, routing: routing.rules,
-                                                      trafficLog: observing ? openTrafficLog() : nil)
+                                                      trafficLog: observing ? openTrafficLog() : nil, probe: probe)
         guard let json = String(data: config, encoding: .utf8) else { throw VPNError.invalidConfiguration }
         _ = try XrayCore.invoke("runXray", payload: ["xrayJson": json])
         guard try XrayCore.invoke("getXrayState")["running"] as? Bool == true else { throw VPNError.providerUnavailable }
@@ -101,7 +122,68 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         issue = nil
         retryDelay = 1
         reasserting = false
+        self.probe = probe
+        probing = false
+        lastProbePassed = nil
+        lastProbeMilliseconds = nil
+        nextProbeAt = Self.uptime() + 3
+        healthLog.notice("Core started; restart reason \(self.diagnostics.lastRestart?.rawValue ?? "start", privacy: .public); probe \(probe == nil ? "unavailable" : "ready", privacy: .public)")
         bindNetworkLock()
+    }
+
+    /// A free loopback port for the probe inbound. The core binds it moments later; a lost race only skips probes.
+    private static func loopbackPort() -> Int? {
+        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard socket >= 0 else { return nil }
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, length) == 0 && getsockname(socket, $0, &length) == 0 }
+        }
+        guard bound else { return nil }
+        let port = Int(UInt16(bigEndian: address.sin_port))
+        return port >= 1_024 ? port : nil
+    }
+
+    private func runProbe() {
+        guard let probe, !probing, running, !reasserting, !stopping else { return }
+        probing = true
+        let started = Self.uptime()
+        let generation = diagnostics.coreStarts
+        TunnelProbeRunner.run(probe, timeout: 8) { [weak self] passed in
+            self?.work.async { self?.finishProbe(passed: passed, started: started, generation: generation) }
+        }
+    }
+
+    private func finishProbe(passed: Bool, started: Double, generation: Int) {
+        probing = false
+        guard !stopping else { return }
+        // A restart during the probe makes its result meaningless for the new core.
+        guard generation == diagnostics.coreStarts, running, !reasserting else { nextProbeAt = Self.uptime() + 3; return }
+        let network = defaultPath?.status == .satisfied
+        lastProbePassed = passed
+        lastProbeMilliseconds = passed ? Int((Self.uptime() - started) * 1_000) : nil
+        if passed { diagnostics.probesPassed = (diagnostics.probesPassed ?? 0) + 1 }
+        else { diagnostics.probesFailed = (diagnostics.probesFailed ?? 0) + 1 }
+        let wasStuck = recovery.needsReconnect
+        let action = recovery.record(passed: passed, networkAvailable: network)
+        nextProbeAt = Self.uptime() + recovery.nextProbeDelay
+        if passed && wasStuck { healthLog.notice("Probe passed again; recovered") }
+        switch action {
+        case .none: break
+        case .retrySoon:
+            healthLog.notice("Probe failed; retrying before acting (network \(network ? "up" : "down", privacy: .public))")
+        case .restartCore:
+            healthLog.error("Probes failed twice; restarting core in place (\(self.recovery.restartsSincePass, privacy: .public))")
+            requestRestart(reason: .probeFailed)
+        case .requestReconnect:
+            if !wasStuck { healthLog.error("Core restarts did not restore traffic; asking the app to reconnect the tunnel") }
+        }
     }
 
     private func bindNetworkLock() {
@@ -113,9 +195,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             work.async { [self] in
                 bindingInFlight = false
                 guard self.node?.id == binding.nodeID, !stopping else { return }
-                if health?.active != true || health?.tunnelInterface != binding.interface {
+                let bound = health?.active == true && health?.tunnelInterface == binding.interface
+                if !bound {
                     issue = "network-lock-unconfirmed"
+                    diagnostics.lockRejections = (diagnostics.lockRejections ?? 0) + 1
                 } else if issue == "network-lock-unconfirmed" { issue = nil }
+                if bound != lockBound {
+                    // Without a renewed binding the filter drops this tunnel's packets; make that visible.
+                    if bound { self.healthLog.notice("Network lock binding renewed") }
+                    else { self.healthLog.error("Network lock refused or did not answer the binding renewal (\(health == nil ? "no reply" : "mismatch", privacy: .public))") }
+                    lockBound = bound
+                }
             }
         }
     }
@@ -131,6 +221,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 self.recoverIfDue()
             }
             if self.running { self.bindNetworkLock() }
+            let now = Self.uptime()
+            if let at = self.pathRestartAt, now >= at {
+                self.pathRestartAt = nil
+                if self.defaultPath?.status == .satisfied { self.requestRestart(reason: .pathChanged) }
+            }
+            if now >= self.nextProbeAt { self.runProbe() }
         }
         watchdog = timer
         timer.resume()
@@ -142,11 +238,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         if path == nil && previousPath == nil { return }
         previousPath = path
         diagnostics.pathChanges += 1
-        requestRestart(reason: .pathChanged)
+        // Paths flap during wake and roaming. Wait until the network settles and is usable, then restart once.
+        guard path?.status == .satisfied else {
+            pathRestartAt = nil
+            healthLog.notice("Physical network unavailable; waiting")
+            return
+        }
+        pathRestartAt = Self.uptime() + 2
     }
 
     private func requestRestart(reason: VPNProviderDiagnostics.RestartReason) {
         guard !stopping else { return }
+        healthLog.notice("Restarting core; reason \(reason.rawValue, privacy: .public)")
+        if reason == .pathChanged { pathRestartAt = nil }
         diagnostics.lastRestart = reason
         running = false
         reasserting = true
@@ -190,7 +294,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
-    override func wake() { work.async { self.requestRestart(reason: .wake) } }
+    /// Dark wakes call this many times a night. Check the path end to end instead of rebuilding the core each time;
+    /// a failed probe escalates through `recovery`, and a real network change arrives as a path update.
+    override func wake() {
+        work.async {
+            guard !self.stopping else { return }
+            self.diagnostics.wakes = (self.diagnostics.wakes ?? 0) + 1
+            self.nextProbeAt = min(self.nextProbeAt, Self.uptime() + 2)
+            if !self.running || self.reasserting { self.requestRestart(reason: .wake) }
+        }
+    }
 
     override func handleAppMessage(_ messageData: Data, completionHandler: ((Data?) -> Void)?) {
         work.async {
@@ -221,6 +334,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     self.issue = "server-switching"
                     self.diagnostics.lastRestart = .serverSwitch
                     self.node = node
+                    self.recovery = VPNTunnelRecovery()
                     self.resolvedAddresses = change.addresses
                     self.retryAt = 0
                     self.recoverIfDue()
@@ -231,6 +345,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             health.interfaceName = self.interfaceName
             health.diagnostics = self.diagnostics
             health.routingFingerprint = self.routing.fingerprint
+            health.physicalNetwork = self.defaultPath.map { $0.status == .satisfied }
+            health.lastProbePassed = self.lastProbePassed
+            health.lastProbeMilliseconds = self.lastProbeMilliseconds
+            health.needsReconnect = self.recovery.needsReconnect
             completionHandler?(try? JSONEncoder().encode(health))
         }
     }
@@ -319,3 +437,4 @@ private final class TrafficRecorder: @unchecked Sendable {
         return buffer.reply(after: cursor, limit: 1_000)
     }
 }
+

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Network
 import NetworkExtension
@@ -186,24 +187,38 @@ extension VPNStore {
     static let checkInterval: TimeInterval = 30
 
     func startMonitoring() {
-        let monitor = NWPathMonitor(prohibitedInterfaceTypes: [.other])
+        // With includeAllNetworks every app path runs over our utun, so a monitor that excludes tunnels sees
+        // "no network" for as long as the VPN is on. Look at the full path and the physical links it rides on.
+        let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
             let available = path.status == .satisfied
+                && [.wifi, .wiredEthernet, .cellular].contains { path.usesInterfaceType($0) }
             Task { @MainActor in
-                guard let self, self.networkAvailable != available else { return }
-                self.networkAvailable = available
-                self.record(.init(time: Date(), kind: available ? .networkChanged : .networkLost,
-                                  detail: available ? "Network available" : "No network"))
+                self?.pathAvailable = available
+                self?.updateNetworkAvailability()
             }
         }
         monitor.start(queue: DispatchQueue(label: "dev.vibemonitoring.path"))
         pathMonitor = monitor
+        // After sleep, verify the tunnel within seconds instead of at the next regular check.
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.lastCheck = Date().addingTimeInterval(-Self.checkInterval + 6) }
+        }
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.monitorTick()
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
             }
         }
+    }
+
+    /// The provider sees the physical network directly; trust it while it answers, else the app's path monitor.
+    func updateNetworkAvailability() {
+        let available = lastHealth?.physicalNetwork ?? pathAvailable
+        guard available != networkAvailable else { return }
+        networkAvailable = available
+        record(.init(time: Date(), kind: available ? .networkChanged : .networkLost,
+                     detail: available ? "Network available" : "No network"))
     }
 
     func record(_ event: VPNHealthEvent) {
@@ -226,12 +241,32 @@ extension VPNStore {
         guard requested, !busy, let nodeID = subscription?.selectedID else {
             stability = nil; failover = .none; return
         }
+        updateNetworkAvailability()
         noteProviderEvents(nodeID: nodeID)
+        if recoverIfNeeded(nodeID: nodeID) { return }
         if lastCheck.map({ Date().timeIntervalSince($0) >= Self.checkInterval }) ?? true {
             lastCheck = Date()
             await runCheck(nodeID: nodeID)
+            if recoverIfNeeded(nodeID: nodeID) { return }
         }
         evaluateFailover(nodeID: nodeID)
+    }
+
+    /// Escalation above the provider's in-place restarts: a full reconnect, rate limited by `VPNReconnectPolicy`.
+    /// Server failover follows through the regular stability assessment when reconnects do not help.
+    private func recoverIfNeeded(nodeID: String) -> Bool {
+        guard networkAvailable, !busy else { return false }
+        if state == .blocked, networkLock.confirmed, networkLock.policy?.nodeID == nodeID {
+            // Requested but the tunnel is down (after a reboot, a crash or a failed start): bring it back.
+            reconnectTunnel(reason: "tunnel-stopped"); return reconnecting
+        }
+        guard state == .connected else { return false }
+        if lastHealth?.needsReconnect == true { reconnectTunnel(reason: "no-traffic"); return reconnecting }
+        let assessment = VPNStability.assess(history, nodeID: nodeID, networkAvailable: networkAvailable)
+        let since = history.events.last { $0.kind == .reconnect && $0.nodeID == nodeID }?.time ?? .distantPast
+        let failed = history.since(since).filter { $0.nodeID == nodeID && $0.kind == .checkFailed }.count
+        if assessment.consecutiveFailures >= 2, failed >= 2 { reconnectTunnel(reason: "checks-failed"); return reconnecting }
+        return false
     }
 
     private func pollTraffic() async {

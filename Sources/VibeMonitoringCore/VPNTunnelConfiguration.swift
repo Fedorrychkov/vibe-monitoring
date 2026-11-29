@@ -36,7 +36,8 @@ public enum VPNTunnelConfiguration {
     }
 
     public static func build(node: VPNNode, descriptor: Int32, addresses: [String],
-                             routing: VPNRoutingRules = VPNRoutingRules(), trafficLog: String? = nil) throws -> Data {
+                             routing: VPNRoutingRules = VPNRoutingRules(), trafficLog: String? = nil,
+                             probe: VPNTunnelProbe? = nil) throws -> Data {
         guard descriptor >= 0 else { throw VPNError.invalidConfiguration }
         _ = try validatedAddresses(addresses)
         var outbound = try node.validatedOutbound()
@@ -62,12 +63,16 @@ public enum VPNTunnelConfiguration {
                 + routing.xrayRules(inbound: "vibe-tun", proxy: "proxy", direct: "direct")
                 + [["type": "field", "inboundTag": ["vibe-tun"], "outboundTag": routing.defaultRoute == .vpn ? "proxy" : "direct"]]
         }
+        if let probe {
+            // The provider's own end-to-end check always goes through the proxy, in every routing mode.
+            rules.insert(["type": "field", "inboundTag": ["vibe-probe"], "outboundTag": "proxy"], at: 0)
+        }
         let config: [String: Any] = [
             "env": ["xray.tun.fd": String(descriptor)],
             // The info log carries sniffed site names; it only goes to the provider's in-memory reader (a FIFO).
             "log": trafficLog.map { ["loglevel": "info", "error": $0, "access": "none", "dnsLog": false] } ?? ["loglevel": "none"],
             "dns": ["hosts": [node.host: addresses], "servers": []],
-            "inbounds": [inbound],
+            "inbounds": [inbound] + (probe.map { [$0.inbound] } ?? []),
             "outbounds": outbounds,
             "routing": ["domainStrategy": "AsIs", "rules": rules],
         ]

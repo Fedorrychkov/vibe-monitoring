@@ -139,7 +139,7 @@ struct VPNHistoryView: View {
                 }
             }
             .listStyle(.inset)
-            Text("Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN). History keeps 7 days on this Mac and contains server names only, never sites.")
+            Text("Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN), and the VPN engine checks its own path every 20 seconds. When traffic stops, the engine restarts in place, then the whole VPN reconnects, then servers switch if allowed. History keeps 7 days on this Mac and contains server names only, never sites.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20)
@@ -185,6 +185,7 @@ struct VPNHistoryView: View {
         case .autoSwitch: return "Automatic switch requested: \(event.detail ?? server ?? "server")"
         case .switchConfirmed: return "Switch confirmed: \(event.detail ?? server ?? "server")"
         case .switchFailed: return "Switch not confirmed" + (server.map { " · \($0)" } ?? "")
+        case .reconnect: return "VPN reconnected automatically" + (event.detail.map { " (\($0))" } ?? "")
         }
     }
 
@@ -199,6 +200,7 @@ struct VPNHistoryView: View {
         case .autoSwitch: return "bolt.horizontal.circle"
         case .switchConfirmed: return "checkmark.circle"
         case .switchFailed: return "exclamationmark.circle"
+        case .reconnect: return "arrow.clockwise.circle"
         }
     }
 
@@ -211,6 +213,7 @@ struct VPNHistoryView: View {
         case .manualSwitch, .autoSwitch: return .accentColor
         case .switchConfirmed: return .green
         case .switchFailed: return .red
+        case .reconnect: return .orange
         }
     }
 }

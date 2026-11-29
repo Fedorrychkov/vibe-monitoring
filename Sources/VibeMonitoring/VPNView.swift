@@ -161,6 +161,10 @@ private struct VPNQuickControls: View {
                         VPNActionConfirmation.perform("Connect VPN + lock", activeTurns: activeTurns) { store.enable() }
                     }.disabled(!store.installed || !store.networkLock.installed || store.subscription?.selected == nil)
                 }
+                if store.requested, [.connected, .connecting].contains(store.state) {
+                    Button("Reconnect") { store.reconnectTunnel(reason: "manual", manual: true) }
+                        .help("Restart the VPN tunnel. The network stays locked while it reconnects.")
+                }
                 Button("Pause · lock network") {
                     VPNActionConfirmation.perform("Pause and lock network", activeTurns: activeTurns) { store.pause() }
                 }.disabled(!store.networkLock.installed || store.networkLock.locked)

@@ -27,7 +27,7 @@ app=Path(sys.argv[1])
 base={
     'CFBundleIdentifier':'dev.vibemonitoring.app', 'CFBundleName':'VibeMonitoring',
     'CFBundleDisplayName':'VibeMonitoring', 'CFBundleExecutable':'VibeMonitoring', 'CFBundleIconFile':'AppIcon',
-    'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':'0.3.13', 'CFBundleVersion':'18',
+    'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':'0.3.14', 'CFBundleVersion':'19',
     'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSHighResolutionCapable':True,
     'NSPrincipalClass':'NSApplication','NSAppTransportSecurity':{'NSAllowsLocalNetworking':True},
     'NSSystemExtensionUsageDescription':'VibeMonitoring uses a separate VPN component to tunnel network traffic independently of the menu app.',
@@ -38,7 +38,7 @@ extension=app/'Contents/Library/SystemExtensions/dev.vibemonitoring.app.tunnel.s
 extension.write_bytes(plistlib.dumps({
     'CFBundleIdentifier':'dev.vibemonitoring.app.tunnel','CFBundleName':'VibeMonitoring Tunnel',
     'CFBundleExecutable':'VibeTunnel','CFBundlePackageType':'SYSX',
-    'CFBundleShortVersionString':'0.3.13','CFBundleVersion':'18','LSMinimumSystemVersion':'13.0',
+    'CFBundleShortVersionString':'0.3.14','CFBundleVersion':'19','LSMinimumSystemVersion':'13.0',
     'NSSystemExtensionUsageDescription':'VibeMonitoring tunnels network traffic through the VPN server you select.',
     'NetworkExtension':{
         'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.tunnel.18',
@@ -49,7 +49,7 @@ lock=app/'Contents/Library/SystemExtensions/dev.vibemonitoring.app.lock.systemex
 lock.write_bytes(plistlib.dumps({
     'CFBundleIdentifier':'dev.vibemonitoring.app.lock','CFBundleName':'VibeMonitoring Network Lock',
     'CFBundleExecutable':'VibeLock','CFBundlePackageType':'SYSX',
-    'CFBundleShortVersionString':'0.3.13','CFBundleVersion':'18','LSMinimumSystemVersion':'13.0',
+    'CFBundleShortVersionString':'0.3.14','CFBundleVersion':'19','LSMinimumSystemVersion':'13.0',
     'NSSystemExtensionUsageDescription':'VibeMonitoring blocks direct network traffic until you explicitly allow it.',
     'NetworkExtension':{
         'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.lock.18',

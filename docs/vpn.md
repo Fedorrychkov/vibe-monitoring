@@ -14,7 +14,7 @@ The candidate uses pinned XTLS/libXray v26.11.9 inside a macOS packet-tunnel sys
 - Subscription URL and nodes live in the app's private user Keychain item. Authenticated XPC passes the selected node to the system extension before a VPN configuration is enabled. Both peers require the exact bundle ID and signing team. The extension, rather than the unprivileged menu app, writes to the file-based System Keychain with an access list for its own signed code. The OS VPN profile holds the reference, node hash and validated numeric server IP addresses. A system extension cannot read the user's Data Protection Keychain. [Apple keychain contexts](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 - Full IPv4/IPv6 routes, tunnel DNS, `includeAllNetworks`, enforced routes. OS On Demand is disabled to avoid repeatedly replacing a different VPN such as Happ. Additional optional exclusions are disabled. The core gets only the selected proxy outbound, without a `freedom`/direct fallback.
 - Provider health through `NETunnelProviderSession`, checked against the selected node and saved policy. Missing, contradictory or stale evidence never turns the shield green.
-- A stopped core triggers reassertion and retry with backoff. Wake/default-path changes request a core restart. Failures do not turn off the saved protection request or delete the VPN policy.
+- A stopped core triggers reassertion and retry with backoff. Default-path changes restart the core once the path settles (2 s) and is usable; wake only schedules an end-to-end probe. Failures do not turn off the saved protection request or delete the VPN policy. See *Tunnel recovery (0.3.14)*.
 - The menu app resolves server addresses with an eight-second deadline before saving/enabling a VPN policy. Failure leaves network settings unchanged; a late DNS result cannot continue setup. The provider validates and uses the saved numeric addresses, with no startup DNS query after `includeAllNetworks` takes effect. Core recovery reuses these addresses. A stopped or crashed tunnel provider leaves the independent lock enabled; reconnect with **Retry VPN + lock**. There is no OS On Demand auto-start. Server DNS changes require explicitly disabling and enabling protection again in this candidate.
 - **Allow direct Internet** explicitly disables any legacy On Demand policy, stops and removes only our VPN profile, then disables only our packet filter and verifies the saved OS configuration. **Pause · lock network** establishes the deny policy before stopping the VPN and retains its cached server addresses. Subscription replacement stays disabled while protection is requested. Version 0.3.6 adds a server selector while connected: it prepares the new endpoint, saves its policy and asks the running provider to replace the proxy engine while retaining protection intent. Existing connections can pause or fail; seamless switching and leak behavior require on-device testing. Credentials have separate per-node Keychain accounts, so preparing a new node does not overwrite the active node's referenced credentials.
 
@@ -193,3 +193,44 @@ Unit tests cover transition order and failures. Compile, signing and notarizatio
 - **Failover.** Off by default. When on, the app switches to the fastest recently healthy server, at most once per 5 minutes and three times per 30 minutes; otherwise it shows a suggestion and a notification.
 
 On-device checks still required: direct sites with the lock confirmed, lock closing after a tunnel crash with direct rules active, suggestions with each supported browser, automatic switching on a real outage. Per-app routing needs a transparent-proxy system extension and a separate provisioning capability; it is not part of this change.
+
+## Tunnel recovery (0.3.14, unreleased)
+
+Field report on 0.3.13: after a night of lid-closed sleep the tunnel showed "connected" but passed no traffic.
+System logs for 28.11 show DNS through the tunnel answered until 13:03, then 0 answers to thousands of queries
+until the user reconnected at 21:00; about 150 in-place core restarts (one per dark wake / path change) did not help,
+a full reconnect did. Wi-Fi and DHCP recovered within a second of every wake. The app's monitoring did not react
+because its path monitor excluded tunnel interfaces and therefore reported "no network" for as long as the VPN was on,
+so no 30 s check ever ran. The exact cause of the stall is not proven (the provider logged almost nothing).
+Candidates: the core's Go `os.File` finalizer closing the system utun descriptor after a stopped core is collected;
+a refused network-lock binding renewal (not logged before); a changed server address (bootstrap addresses are cached).
+
+Changes:
+
+- **Descriptor ownership.** The core gets `dup()` of the utun descriptor. The duplicate belongs to the core and is never
+  closed by the provider, so a finalizer can no longer close the system's descriptor.
+- **End-to-end probe in the provider.** The core gets a loopback-only HTTP inbound (`127.0.0.1`, random free port,
+  random per-start credentials) routed to the proxy outbound ahead of all user rules. Every 20 s, 2 s after wake and
+  3 s after a core start the provider sends `GET http://1.1.1.1/cdn-cgi/trace` through it. Only a response carrying
+  `Server: cloudflare` passes; the core's own 503 (server unreachable) and 407 (credentials) fail. Verified against the
+  pinned core with a stand-in outbound: reachable → 301 from Cloudflare, unreachable → 503, wrong password → 407.
+- **Escalation** (`VPNTunnelRecovery`, `VPNReconnectPolicy`): one failure is retried after 5 s; two in a row restart the
+  core in place, at most twice; then the provider reports `needsReconnect` and the app restarts the whole tunnel
+  (stop + start: new provider process and utun; the lock stays protected throughout). App-side reconnects also follow
+  two consecutive failed app checks, are spaced ≥ 90 s and limited to 3 per 30 min per server; then server failover
+  (if enabled) or the stability warning takes over. Nothing is blamed while the provider sees no physical network.
+- **Fewer restarts.** Wake no longer restarts a running core. Path changes are debounced and ignored while unusable.
+- **Network availability.** The app uses the provider's physical-path report while the tunnel answers, else a full
+  path monitor that requires Wi-Fi, Ethernet or cellular underneath. Checks run ~6 s after wake.
+- **Requested but stopped.** If protection is requested, the lock is confirmed for the selected server and the tunnel
+  is disconnected (reboot, crash, failed start), the app starts it again under the same limits.
+- **Server probes.** TCP probes are no longer written to history while our VPN is requested: through the tunnel they
+  end at the local stack (1–2 ms) and prove nothing.
+- **Logs** (`dev.vibemonitoring.app.tunnel` category `health`, `dev.vibemonitoring.app` category `recovery`): core
+  start/restart reasons, probe failures and escalation, lock binding refused/renewed transitions. No sites, server
+  names or addresses. Diagnostics counters: wakes, probes passed/failed, lock rejections.
+- Manual **Reconnect** button in the VPN controls.
+
+On-device checks before trusting this build: overnight lid-closed sleep with dark wakes; Wi-Fi off/on; block the
+server (e.g. firewall on the router) and confirm restart → reconnect → failover/warning without leaks; reboot with
+protection requested.

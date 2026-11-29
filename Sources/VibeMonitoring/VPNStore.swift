@@ -46,6 +46,10 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published var stability: VPNStability?
     @Published var failover: VPNFailoverAction = .none
     @Published var networkAvailable = true
+    @Published private(set) var reconnecting = false
+    /// The app's own path view; the provider's physical-network report wins while the tunnel answers.
+    var pathAvailable = true
+    var wakeObserver: NSObjectProtocol?
     var lastWarning: Date?
     var lastCheck: Date?
     var lastProviderIssue: String?
@@ -114,6 +118,8 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 }
             }
             serverResultsAt = Date()
+            // With our VPN on, these connects end at the local tunnel stack and prove nothing about the servers.
+            guard !requested else { return }
             for node in nodes {
                 guard let result = serverResults[node.id] else { continue }
                 record(.init(time: Date(), kind: result.reachable ? .checkPassed : .checkFailed, nodeID: node.id,
@@ -369,12 +375,46 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             .notice("Own VPN retired; profile removed: \(remove, privacy: .public)")
     }
 
+    /// Restarts the whole tunnel (new provider process, new utun) without touching the lock: the network stays
+    /// blocked except for the server until the new tunnel binds. Automatic attempts are rate limited.
+    func reconnectTunnel(reason: String, manual: Bool = false) {
+        guard !demo, !busy, requested, let nodeID = subscription?.selectedID else { return }
+        guard manual || VPNReconnectPolicy().allows(history: history, nodeID: nodeID) else { return }
+        busy = true; reconnecting = true
+        record(.init(time: Date(), kind: .reconnect, nodeID: nodeID, detail: reason))
+        Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Reconnecting tunnel; reason \(reason, privacy: .public)")
+        Task {
+            defer { busy = false; reconnecting = false }
+            do {
+                guard let manager = try await loadManager(), policyValid(manager) else { throw VPNError.providerUnavailable }
+                if ![.disconnected, .invalid].contains(manager.connection.status) {
+                    manager.connection.stopVPNTunnel()
+                    for _ in 0..<40 where ![.disconnected, .invalid].contains(manager.connection.status) {
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                }
+                try manager.connection.startVPNTunnel()
+                for _ in 0..<80 where manager.connection.status != .connected { try await Task.sleep(nanoseconds: 250_000_000) }
+                guard manager.connection.status == .connected else { throw VPNError.providerUnavailable }
+                // Verify through the new tunnel soon instead of waiting for the regular interval.
+                lastCheck = Date().addingTimeInterval(-Self.checkInterval + 8)
+                if manual { issue = nil }
+            } catch {
+                Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").error("Reconnect not confirmed")
+                issue = "Automatic reconnect did not finish. Protection stays requested and the network stays locked until the VPN is back."
+            }
+        }
+    }
+
     var statusTitle: String {
+        if reconnecting { return "Reconnecting VPN…" }
         if networkLock.disabledOutsideApp { return "Network lock disabled in macOS · direct traffic not blocked" }
         if networkLock.locked && !requested { return "Network locked · VPN paused" }
         if (networkLock.wantsLock || networkLock.policy != nil) && !networkLock.confirmed { return "Network lock not confirmed" }
         if state == .blocked && networkLock.confirmed { return "Network locked · VPN not connected" }
         if state == .off { return "Direct access allowed" }
+        if requested, !networkAvailable { return "No Internet on this Mac · VPN waits" }
+        if state == .connected, lastHealth?.needsReconnect == true { return "VPN not passing traffic · recovering" }
         return state.title
     }
 
