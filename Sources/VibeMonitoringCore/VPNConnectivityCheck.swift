@@ -31,7 +31,7 @@ public enum VPNConnectivityCheck {
                                      })
     }
 
-    static func checkHTTPS(_ name: String, url: String, config: URLSessionConfiguration = .ephemeral) async -> VPNConnectivityResult {
+    public static func checkHTTPS(_ name: String, url: String, config: URLSessionConfiguration = .ephemeral) async -> VPNConnectivityResult {
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil

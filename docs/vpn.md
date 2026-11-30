@@ -1,6 +1,6 @@
 # Experimental built-in VPN
 
-**Status: experimental 0.3.12 candidate (build 17). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
+**Status: experimental 0.3.14 pre-release (build 19). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
 
 A separate packet-filter system extension implements the experimental persistent network lock. Its contract, recovery steps and outstanding enforcement checks are in [network-lock.md](network-lock.md). Closing the app preserves protection intent. An explicitly permitted direct-access transition retires our VPN profile and disables our filter.
 
@@ -12,10 +12,10 @@ The candidate uses pinned XTLS/libXray v26.11.9 inside a macOS packet-tunnel sys
 - VLESS TLS/Reality, VMessAEAD and Trojan with compatible TCP/RAW, WebSocket, gRPC or HTTPUpgrade settings. Four fictional native-core fixtures cover VLESS/TLS, Reality/TCP, VMessAEAD/WS and Trojan/TLS.
 - Legacy VMess QR JSON, arbitrary Xray JSON, Clash/YAML, XHTTP, FinalMask and advanced chained configurations are **not supported by this first candidate**. Unsupported nodes are omitted; an empty result fails. TLS verification cannot be disabled. Confirm your provider's exported format before depending on import.
 - Subscription URL and nodes live in the app's private user Keychain item. Authenticated XPC passes the selected node to the system extension before a VPN configuration is enabled. Both peers require the exact bundle ID and signing team. The extension, rather than the unprivileged menu app, writes to the file-based System Keychain with an access list for its own signed code. The OS VPN profile holds the reference, node hash and validated numeric server IP addresses. A system extension cannot read the user's Data Protection Keychain. [Apple keychain contexts](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
-- Full IPv4/IPv6 routes, tunnel DNS, `includeAllNetworks`, enforced routes. OS On Demand is disabled to avoid repeatedly replacing a different VPN such as Happ. Additional optional exclusions are disabled. The core gets only the selected proxy outbound, without a `freedom`/direct fallback.
+- Full IPv4/IPv6 routes, tunnel DNS, `includeAllNetworks`, enforced routes. OS On Demand is disabled to avoid repeatedly replacing a different VPN such as Happ. Additional optional exclusions are disabled. By default the core gets only the selected proxy outbound. Explicit split-routing rules add a direct outbound for the selected destinations; they expose the real network address while the tunnel binding is live.
 - Provider health through `NETunnelProviderSession`, checked against the selected node and saved policy. Missing, contradictory or stale evidence never turns the shield green.
-- A stopped core triggers reassertion and retry with backoff. Wake/default-path changes request a core restart. Failures do not turn off the saved protection request or delete the VPN policy.
-- The menu app resolves server addresses with an eight-second deadline before saving/enabling a VPN policy. Failure leaves network settings unchanged; a late DNS result cannot continue setup. The provider validates and uses the saved numeric addresses, with no startup DNS query after `includeAllNetworks` takes effect. Core recovery reuses these addresses. A stopped or crashed tunnel provider leaves the independent lock enabled; reconnect with **Retry VPN + lock**. There is no OS On Demand auto-start. Server DNS changes require explicitly disabling and enabling protection again in this candidate.
+- A stopped core triggers reassertion and retry with backoff. Default-path changes restart the core once the path settles (2 s) and is usable; wake only schedules an end-to-end probe. Failures do not turn off the saved protection request or delete the VPN policy. See *Tunnel recovery (0.3.14)*.
+- The menu app resolves server addresses with an eight-second deadline before saving/enabling a VPN policy. Failure leaves network settings unchanged; a late DNS result cannot continue setup. The provider validates and uses the saved numeric addresses, with no startup DNS query after `includeAllNetworks` takes effect. Core restarts reuse these addresses; the 0.3.14 app can refresh them through provider-side DNS-over-HTTPS before an automatic reconnect while a binding is live. A stopped or crashed tunnel provider leaves the independent lock enabled, and the app can request a bounded reconnect while protection remains requested. There is no OS On Demand auto-start; recovery requires the menu app. A stale address before the provider starts is not covered by refresh. See *Tunnel recovery (0.3.14)*.
 - **Allow direct Internet** explicitly disables any legacy On Demand policy, stops and removes only our VPN profile, then disables only our packet filter and verifies the saved OS configuration. **Pause · lock network** establishes the deny policy before stopping the VPN and retains its cached server addresses. Subscription replacement stays disabled while protection is requested. Version 0.3.6 adds a server selector while connected: it prepares the new endpoint, saves its policy and asks the running provider to replace the proxy engine while retaining protection intent. Existing connections can pause or fail; seamless switching and leak behavior require on-device testing. Credentials have separate per-node Keychain accounts, so preparing a new node does not overwrite the active node's referenced credentials.
 
 Version 0.3.6 also adds a single composite menu icon (pulse plus colored status shield), passive interface receive/send rates, and explicit DNS/HTTPS latency checks. Rates are measured from the provider-reported utun interface's byte counters and shown in KiB/s or MiB/s; they are current traffic, not available bandwidth. Checks contact Apple/GitHub via the current connection using unauthenticated HEAD requests, with ephemeral sessions and no redirects. Their elapsed time is not ICMP ping, a throughput benchmark or evidence of leak protection. Tests do not run automatically. The green shield still describes OS/provider state, not guaranteed Internet reachability.
@@ -182,3 +182,75 @@ New connections do not install OS On Demand rules. The provider's internal core 
 A failed tunnel retirement or filter save/readback is reported as unverified; the UI does not claim recovery succeeded. Pause still establishes a deny policy before stopping the tunnel. Status text no longer equates every unavailable provider-health reply with a proven traffic block. Privacy-preserving lifecycle logs record start/stop and transition stages without node names, addresses or credentials.
 
 Unit tests cover transition order and failures. Compile, signing and notarization do not prove that this resolves the device's previous network stall, TLS timeouts, or all crash/reboot leak cases. Those remain explicit acceptance checks before promoting the candidate to a stable release. See [release downloads and source builds](releases.md).
+
+## Split routing, suggestions and failover (unreleased)
+
+- **Rules.** Each rule is a site (domain plus related domains; subdomains included) or an IP network, routed *Direct* or *Through VPN*. The mode decides everything else: everything through VPN except the list, or only the list through VPN. The most specific rule wins. Without any direct rule the generated Xray configuration is unchanged (proxy outbound only).
+- **Engine.** Direct rules add sniffing (`http`, `tls`, `quic`, `routeOnly`) and a `freedom` outbound. The tunnel resolvers (1.1.1.1/1.0.0.1:53) always go through the proxy. Rules are stored in the tunnel's provider configuration and applied to a running tunnel by an in-place core restart.
+- **Network lock.** Policies carry `directEgress`. The filter opens the physical interface only while the tunnel binding lease is live; when the tunnel stops, everything except the VPN endpoints is blocked again. Older filters report no flag, so the app never confirms direct routes against them.
+- **Suggestions.** With *Suggest related domains* on, Xray writes its info log into a FIFO read only by the provider; `taking detour [tag] for [tcp:host:port]` lines (verified on core 26.11.9) become in-memory events. The app correlates them with the active browser tab (Apple Events, Safari and Chromium browsers) and proposes domains loaded within 20 seconds that travel a different way than the site. Domains seen next to 3+ unrelated sites are marked shared and not preselected.
+- **Stability.** While protection is on, the app checks `captive.apple.com` through the VPN every 30 seconds and records tunnel issues and restarts. Three failures in a row mark the server as not responding; a 25% failure rate or a median over 1.5 s marks it unstable. Loss of the Mac's own network is recorded separately and never triggers a switch.
+- **Failover.** Off by default. When on, the app switches to the fastest recently healthy server, at most once per 5 minutes and three times per 30 minutes; otherwise it shows a suggestion and a notification.
+
+On-device checks still required: direct sites with the lock confirmed, lock closing after a tunnel crash with direct rules active, suggestions with each supported browser, automatic switching on a real outage. Per-app routing needs a transparent-proxy system extension and a separate provisioning capability; it is not part of this change.
+
+## Tunnel recovery (0.3.14, unreleased)
+
+Field report on 0.3.13: after a night of lid-closed sleep the tunnel showed "connected" but passed no traffic.
+System logs for 28.11 show DNS through the tunnel answered until 13:03, then 0 answers to thousands of queries
+until the user reconnected at 21:00; about 150 in-place core restarts (one per dark wake / path change) did not help,
+a full reconnect did. Wi-Fi and DHCP recovered within a second of every wake. The app's monitoring did not react
+because its path monitor excluded tunnel interfaces and therefore reported "no network" for as long as the VPN was on,
+so no 30 s check ever ran. The exact cause of the stall is not proven (the provider logged almost nothing).
+Candidates: a refused network-lock binding renewal (not logged before); a changed server address (bootstrap addresses
+are cached); a hung provider. Ruled out: the core closing the system's utun descriptor — the pinned core
+(xray-core 676eaf66f8f0) duplicates it with `F_DUPFD_CLOEXEC` and closes only its copy.
+
+Changes:
+
+- **End-to-end probe in the provider.** The core gets a loopback-only HTTP inbound (`127.0.0.1`, random free port,
+  random per-start credentials) routed to the proxy outbound ahead of all user rules. Every 20 s, 2 s after wake and
+  3 s after a core start the provider sends `HEAD https://1.1.1.1/cdn-cgi/trace` through it (HTTP CONNECT, system TLS
+  validation, no redirects). It passes only when a TLS session validating for 1.1.1.1 answers, so neither the core nor
+  the path can fake it. Verified against the pinned core with a stand-in outbound: reachable → pass; unreachable →
+  fail; redirected to another TLS host → fail (certificate); wrong proxy password → fail.
+- **Escalation** (`VPNTunnelRecovery`, `VPNReconnectPolicy`): one failure is retried after 5 s; two in a row restart the
+  core in place, at most twice; then the provider reports `needsReconnect` and the app restarts the whole tunnel
+  (stop + start: new provider process and utun; the lock policy stays protected throughout — not yet leak-tested). App-side reconnects also follow
+  two consecutive failed app checks, are spaced ≥ 90 s and limited to 3 per 30 min per server; then server failover
+  (if enabled) or the stability warning takes over. Nothing is blamed while the provider sees no physical network.
+- **Hung provider.** If macOS reports the tunnel up but the provider does not answer 5 status polls in a row (~20 s),
+  the app reconnects under the same limits; macOS kills the old provider after its stop timeout. A provider report
+  older than 10 s is ignored for network availability.
+- **Fewer restarts.** Wake no longer restarts a running core. Path changes are debounced and ignored while unusable.
+- **Network availability.** The app uses the provider's physical-path report while the tunnel answers, else a full
+  path monitor that requires Wi-Fi, Ethernet or cellular underneath. Checks run ~6 s after wake.
+- **Requested but stopped.** If protection is requested, the lock is confirmed for the selected server and the tunnel
+  is disconnected (reboot, crash, failed start), the app starts it again under the same limits.
+- **Server probes.** TCP probes are no longer written to history while our VPN is requested: through the tunnel they
+  end at the local stack (1–2 ms) and prove nothing.
+- **Logs** (`dev.vibemonitoring.app.tunnel` category `health`, `dev.vibemonitoring.app` category `recovery`): core
+  start/restart reasons, probe failures and escalation, lock binding refused/renewed transitions. No sites, server
+  names or addresses. Diagnostics counters: wakes, probes passed/failed, lock rejections.
+- **Lock refused the binding.** If the provider answers but the lock does not confirm its interface for 15 s
+  (`network-lock-unconfirmed`, missing filter health or an interface mismatch), the app re-applies the same protected
+  policy under a new revision (mode stays `protected`; nothing opens), at most every 2 min. If that does not confirm
+  within 15 s, the tunnel is reconnected under the reconnect limits. Not done when the filter was disabled in macOS
+  by the user; that still needs an explicit retry.
+- **Stale server address.** Before a reconnect for lost traffic or failed checks, the app asks the provider to
+  re-resolve the server over DNS-over-HTTPS (`https://1.1.1.1/dns-query`, then `1.0.0.1`, A and AAAA, system TLS
+  validation; A and AAAA in parallel, 4 s per request, 10 s hard deadline, the app waits 15 s). If none of the cached
+  `bootstrapAddresses` is still published (round-robin overlap counts as fresh), it is applied as an in-place server change
+  (new lock endpoints on the live interface, new provider configuration) instead of a reconnect. To make this possible
+  the lock allows TCP 443 to 1.1.1.1 and 1.0.0.1 on physical interfaces **only while a tunnel binding is live**; with
+  `includeAllNetworks` only the provider (and Apple-exempted system traffic) can send outside the tunnel then. Plain DNS
+  stays blocked. At most one address update per server per 5 min; updates and lock rebinds are recorded as lighter
+  steps and do not consume the reconnect budget (each attempt writes exactly one history entry). Without a binding (tunnel down, crashed, lease expired) the exception is closed. Residual exposure:
+  the local network sees TLS connections to 1.1.1.1/1.0.0.1 during a refresh. An older installed filter does not
+  have this exception; the lookup then fails and the app falls back to a reconnect. Not covered: a stale address while
+  the tunnel is not running at all (the next start uses the cache; the refresh runs once it is up and failing).
+- Manual **Reconnect** button in the VPN controls.
+
+On-device checks before trusting this build: overnight lid-closed sleep with dark wakes; Wi-Fi off/on; block the
+server (e.g. firewall on the router) and confirm restart → reconnect → failover/warning without leaks; reboot with
+protection requested.

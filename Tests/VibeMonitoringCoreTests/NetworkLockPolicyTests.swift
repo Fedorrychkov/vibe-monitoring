@@ -31,6 +31,23 @@ final class NetworkLockPolicyTests: XCTestCase {
         XCTAssertFalse(permits(rules, packet(ip: [1, 1, 1, 1], port: 53, proto: 17), interface: "utun8"))
         XCTAssertTrue(permits(rules, Data(), interface: "lo0"))
     }
+    func testResolverEgressOnlyWhileTunnelIsBoundAndOnlyHTTPS() throws {
+        let endpoint = try NetworkLockEndpoint(ip: "192.0.2.1", port: 443)
+        let bound = NetworkLockRules(try NetworkLockPolicy(mode: .protected, endpoints: [endpoint], tunnelInterface: "utun7"))
+        XCTAssertTrue(permits(bound, packet(ip: [1, 1, 1, 1])))
+        XCTAssertTrue(permits(bound, packet(ip: [1, 0, 0, 1])))
+        XCTAssertTrue(permits(bound, packet(ip: [1, 1, 1, 1], inbound: true), outbound: false))
+        XCTAssertFalse(permits(bound, packet(ip: [1, 1, 1, 1], port: 53, proto: 17)))
+        XCTAssertFalse(permits(bound, packet(ip: [1, 1, 1, 1], port: 853)))
+        XCTAssertFalse(permits(bound, packet(ip: [1, 1, 1, 1], proto: 17)))
+        XCTAssertFalse(permits(bound, packet(ip: [8, 8, 8, 8])))
+        // No live binding (tunnel down, crashed or lease expired): the kill switch blocks the resolvers too.
+        let unbound = NetworkLockRules(try NetworkLockPolicy(mode: .protected, endpoints: [endpoint]))
+        XCTAssertFalse(permits(unbound, packet(ip: [1, 1, 1, 1])))
+        XCTAssertTrue(permits(unbound, packet()))
+        let paused = NetworkLockRules(try NetworkLockPolicy(mode: .paused, endpoints: [endpoint], tunnelInterface: "utun7"))
+        XCTAssertFalse(permits(paused, packet(ip: [1, 1, 1, 1])))
+    }
     func testPauseDropsOldEndpointTunnelDNSAndQUIC() throws {
         let rules = NetworkLockRules(try NetworkLockPolicy(mode: .paused, endpoints: [.init(ip: "192.0.2.1", port: 443)], tunnelInterface: "utun7"))
         for interface in ["en0", "utun7"] {

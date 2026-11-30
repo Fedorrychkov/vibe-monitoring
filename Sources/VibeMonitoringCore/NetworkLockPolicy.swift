@@ -23,9 +23,15 @@ public struct NetworkLockPolicy: Codable, Sendable {
     public let endpoints: [NetworkLockEndpoint]
     public let tunnelInterface: String?
     public let nodeID: String?
+    /// Split routing sends some sites directly. While our tunnel is bound (its lease is live), the physical
+    /// interface is open: with includeAllNetworks only the provider itself can reach it. Without a live
+    /// binding everything except the VPN endpoints is blocked again, exactly as without this flag.
+    public let directEgress: Bool
+
+    private enum CodingKeys: String, CodingKey { case revision, mode, endpoints, tunnelInterface, nodeID, directEgress }
 
     public init(mode: NetworkLockMode, endpoints: [NetworkLockEndpoint] = [], tunnelInterface: String? = nil,
-                revision: UUID = UUID(), nodeID: String? = nil) throws {
+                revision: UUID = UUID(), nodeID: String? = nil, directEgress: Bool = false) throws {
         guard endpoints.count <= 32 else { throw VPNError.invalidConfiguration }
         for endpoint in endpoints { _ = try NetworkLockEndpoint(ip: endpoint.ip, port: endpoint.port) }
         if let name = tunnelInterface {
@@ -36,14 +42,35 @@ public struct NetworkLockPolicy: Codable, Sendable {
         self.revision = revision; self.mode = mode
         self.endpoints = mode == .protected ? endpoints : []
         self.tunnelInterface = mode == .protected ? tunnelInterface : nil
+        self.directEgress = mode == .protected && directEgress
     }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(mode: values.decode(NetworkLockMode.self, forKey: .mode),
+                      endpoints: values.decode([NetworkLockEndpoint].self, forKey: .endpoints),
+                      tunnelInterface: values.decodeIfPresent(String.self, forKey: .tunnelInterface),
+                      revision: values.decode(UUID.self, forKey: .revision),
+                      nodeID: values.decodeIfPresent(String.self, forKey: .nodeID),
+                      directEgress: values.decodeIfPresent(Bool.self, forKey: .directEgress) ?? false)
+    }
+
+    /// Same policy with a different interface binding.
+    public func binding(_ interface: String?) throws -> NetworkLockPolicy {
+        try NetworkLockPolicy(mode: mode, endpoints: endpoints, tunnelInterface: interface, revision: revision,
+                              nodeID: nodeID, directEgress: directEgress)
+    }
+
+    /// DNS-over-HTTPS resolvers the bound tunnel provider may reach directly to re-resolve its server when the
+    /// cached address went stale. Only while a tunnel binding is live: with includeAllNetworks only the provider
+    /// itself sends on the physical interface then. TCP 443 only; plain DNS stays blocked.
+    public static let resolverEndpoints: [(ip: String, port: Int)] = [("1.1.1.1", 443), ("1.0.0.1", 443)]
 
     public func encoded() throws -> Data { try JSONEncoder().encode(self) }
 
     public static func decode(_ data: Data) throws -> Self {
         guard data.count <= 16_384 else { throw VPNError.invalidConfiguration }
-        let value = try JSONDecoder().decode(Self.self, from: data)
-        return try Self(mode: value.mode, endpoints: value.endpoints, tunnelInterface: value.tunnelInterface, revision: value.revision, nodeID: value.nodeID)
+        return try JSONDecoder().decode(Self.self, from: data)
     }
 }
 
@@ -51,21 +78,26 @@ public struct NetworkLockPolicy: Codable, Sendable {
 public struct NetworkLockRules: Sendable {
     public let policy: NetworkLockPolicy
     private let endpoints: [([UInt8], Int)]
+    private let resolvers: [([UInt8], Int)]
 
     public init(_ policy: NetworkLockPolicy) {
         self.policy = policy
-        endpoints = policy.endpoints.map { endpoint in
-            var storage = [UInt8](repeating: 0, count: endpoint.ip.contains(":") ? 16 : 4)
+        func compile(_ ip: String, _ port: Int) -> ([UInt8], Int) {
+            var storage = [UInt8](repeating: 0, count: ip.contains(":") ? 16 : 4)
             let family = storage.count == 4 ? AF_INET : AF_INET6
-            _ = storage.withUnsafeMutableBytes { target in endpoint.ip.withCString { inet_pton(family, $0, target.baseAddress) } }
-            return (storage, endpoint.port)
+            _ = storage.withUnsafeMutableBytes { target in ip.withCString { inet_pton(family, $0, target.baseAddress) } }
+            return (storage, port)
         }
+        endpoints = policy.endpoints.map { compile($0.ip, $0.port) }
+        resolvers = policy.mode == .protected && policy.tunnelInterface != nil
+            ? NetworkLockPolicy.resolverEndpoints.map { compile($0.ip, $0.port) } : []
     }
 
     public func allows(interface: String, outbound: Bool, bytes: UnsafeRawBufferPointer,
                        linkLayer: NetworkLockLinkLayer = .ip) -> Bool {
         if policy.mode == .directAllowed || interface == "lo0" { return true }
         if policy.mode == .protected, interface == policy.tunnelInterface { return true }
+        if policy.mode == .protected, policy.directEgress, policy.tunnelInterface != nil { return true }
         if linkLayer == .ethernet {
             guard bytes.count >= 14 else { return false }
             var offset = 14
@@ -164,10 +196,13 @@ public struct NetworkLockRules: Sendable {
         guard policy.mode == .protected, protocolID == 6 else { return false }
         let offset = outbound ? destination : source
         let port = outbound ? destinationPort : sourcePort
-        return endpoints.contains { address, expectedPort in
-            guard address.count == size, expectedPort == port else { return false }
-            return address.indices.allSatisfy { address[$0] == bytes[offset + $0] }
+        func matches(_ list: [([UInt8], Int)]) -> Bool {
+            list.contains { address, expectedPort in
+                guard address.count == size, expectedPort == port else { return false }
+                return address.indices.allSatisfy { address[$0] == bytes[offset + $0] }
+            }
         }
+        return matches(endpoints) || matches(resolvers)
     }
 }
 
@@ -178,15 +213,19 @@ public struct NetworkLockHealth: Codable, Sendable {
     public let validPolicy: Bool
     public let tunnelInterface: String?
     public let nodeID: String?
+    /// nil from filters built before split routing; they never open direct egress.
+    public var directEgress: Bool? = nil
     public var preservedPolicyReloads: Int? = nil
     /// Process-lifetime count of tunnel bindings dropped because the provider stopped renewing them.
     public var expiredBindings: Int? = nil
     public func confirms(_ policy: NetworkLockPolicy) -> Bool {
         active && validPolicy && revision == policy.revision && mode == policy.mode && nodeID == policy.nodeID
+            && (directEgress ?? false) == policy.directEgress
     }
     public init(active: Bool, policy: NetworkLockPolicy?, validPolicy: Bool) {
         self.active = active; revision = policy?.revision; mode = policy?.mode; self.validPolicy = validPolicy
         tunnelInterface = policy?.tunnelInterface; nodeID = policy?.nodeID
+        directEgress = policy?.directEgress
     }
 }
 
@@ -202,7 +241,6 @@ public struct NetworkLockBinding: Codable, Sendable {
     public func applying(to policy: NetworkLockPolicy) throws -> NetworkLockPolicy {
         _ = try Self(nodeID: nodeID, interface: interface, interfaceIndex: interfaceIndex)
         guard policy.mode == .protected, policy.nodeID == nodeID else { throw VPNError.invalidConfiguration }
-        return try .init(mode: .protected, endpoints: policy.endpoints, tunnelInterface: interface,
-                         revision: policy.revision, nodeID: nodeID)
+        return try policy.binding(interface)
     }
 }

@@ -12,7 +12,13 @@ The current binary architecture is **Apple silicon (arm64)**, requiring macOS 13
 
 Before replacing an existing experimental VPN build, choose **Allow direct Internet** and verify that your network works through your chosen connection. Wait for the app to finish before enabling Happ or another VPN. Updating the app/components can interrupt an active tunnel; do not update while relying on it.
 
-**0.3.12 is an experimental candidate.** It adds agent worktrees, recovery branches before pruning unreferenced worktree commits, Codex usage reports and an optional Claude Code status line bridge. Cursor usage remains unavailable without reading its sign-in token, which the app does not do. The VPN/lock implementation is unchanged from 0.3.11; bundle versions advance to build 17 for distribution. Earlier versions experienced intermittent TLS stalls and a recovery failure requiring a reboot. Crash, handoff and explicit filter disablement still need device validation. Signing/notarization does not certify VPN privacy, absence of leaks or successful recovery.
+**0.3.14 (build 19) is an experimental pre-release.** It adds per-site/network routing, related-domain suggestions, connection history, optional server failover and recovery for stalled tunnels after sleep or network changes. Monitoring Codex, Claude Code and Cursor does not require enabling VPN or Network Lock.
+
+The app and DMG are Developer ID signed and notarized. The ready-made binary is arm64, macOS 13+. Bundle versions match across the app, tunnel and lock. Upgrade both optional components before testing the new recovery logic; the previous filter does not implement the new resolver exception.
+
+Device sleep/wake, Wi-Fi-change, blocked-server, restart, leak and handoff checks remain outstanding. A stale endpoint before the provider starts is not covered by the address-refresh path. Signing/notarization does not certify VPN privacy, absence of leaks or successful recovery. Keep an alternative connection available when testing the experimental VPN.
+
+With explicit direct-routing rules, matching destinations see the real network address while the tunnel binding is live. Related-domain suggestions are heuristic and require review; they are not a browser-only network trace. See [routing and recovery details](vpn.md).
 
 ## Build the monitoring app yourself
 
@@ -21,7 +27,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.12
+git checkout v0.3.14
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

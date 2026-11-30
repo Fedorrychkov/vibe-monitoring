@@ -57,6 +57,12 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
+        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory)] {
+            if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
+                do { try render(CommandLine.arguments[index + 1]); exit(0) }
+                catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
+            }
+        }
         let monitor = MonitorStore(demo: CommandLine.arguments.contains("--demo"))
         _store = StateObject(wrappedValue: monitor)
         _vpn = ObservedObject(wrappedValue: monitor.vpn)
@@ -80,6 +86,14 @@ struct VibeMonitoringApp: App {
         Window("Agent worktrees", id: "worktrees") {
             WorktreesView(store: store.worktrees, monitor: store)
         }.defaultSize(width: 700, height: 760)
+
+        Window("VPN routing", id: "vpn-routing") {
+            VPNRoutingView(store: store.vpn)
+        }.defaultSize(width: 620, height: 760)
+
+        Window("VPN connection history", id: "vpn-history") {
+            VPNHistoryView(store: store.vpn)
+        }.defaultSize(width: 680, height: 720)
 
         Window("VibeMonitoring Settings", id: "preferences") {
             PreferencesView(store: store, worktrees: store.worktrees)

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// The interface binding is runtime-only. Saved utun names cannot be trusted after a reboot or provider restart.
 /// A binding is also a lease: the live provider renews it every few seconds. If our provider stops or crashes while
@@ -17,11 +18,14 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     private var boundIndex: UInt32?
     private let lease: UInt64
     private let clock: @Sendable () -> UInt64
+    private let lookupInterfaceIndex: @Sendable (String) -> UInt32
 
     public init(lease: UInt64 = NetworkLockRuntime.defaultLease,
-                clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
+                clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
+                interfaceIndex: @escaping @Sendable (String) -> UInt32 = { if_nametoindex($0) }) {
         self.lease = lease
         self.clock = clock
+        self.lookupInterfaceIndex = interfaceIndex
     }
 
     public func install(_ policy: NetworkLockPolicy?, active: Bool) {
@@ -30,15 +34,12 @@ public final class NetworkLockRuntime: @unchecked Sendable {
         let previous = rules.policy
         let sameSavedPolicy = policy?.tunnelInterface == nil && policy?.revision == previous.revision
             && policy?.nodeID == previous.nodeID && policy?.endpoints == previous.endpoints
+            && policy?.directEgress == previous.directEgress
         // A repeated saved policy has no interface; keep its already authenticated runtime binding.
         let preserve = active && self.active && valid && policy?.mode == .protected && previous.mode == .protected
             && (policy?.tunnelInterface == previous.tunnelInterface || sameSavedPolicy)
         if preserve && sameSavedPolicy && previous.tunnelInterface != nil { preservedPolicyReloads += 1 }
-        let current = policy.flatMap {
-            try? NetworkLockPolicy(mode: $0.mode, endpoints: $0.endpoints,
-                                   tunnelInterface: preserve ? rules.policy.tunnelInterface : nil,
-                                   revision: $0.revision, nodeID: $0.nodeID)
-        }
+        let current = policy.flatMap { try? $0.binding(preserve ? rules.policy.tunnelInterface : nil) }
         rules = NetworkLockRules(current ?? (try! NetworkLockPolicy(mode: .paused)))
         if rules.policy.tunnelInterface == nil { boundUntil = 0; boundIndex = nil }
         self.active = active; valid = current != nil
@@ -47,10 +48,11 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     public func allows(interface: String, interfaceIndex: UInt32, outbound: Bool, packet: UnsafeRawBufferPointer,
                        linkLayer: NetworkLockLinkLayer) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        // Physical traffic must close on expiry even if no utun packet or health poll follows a crash.
+        expireBindingIfNeeded()
         if interface == rules.policy.tunnelInterface {
             // A reused utun name must not inherit permission before its lease expires.
             if boundIndex != interfaceIndex { discardBinding() }
-            else { expireBindingIfNeeded() }
         }
         return rules.allows(interface: interface, outbound: outbound, bytes: packet, linkLayer: linkLayer)
     }
@@ -78,6 +80,10 @@ public final class NetworkLockRuntime: @unchecked Sendable {
     /// Caller holds `lock`.
     private func expireBindingIfNeeded() {
         let policy = rules.policy
+        if policy.directEgress, let name = policy.tunnelInterface, lookupInterfaceIndex(name) != boundIndex {
+            discardBinding()
+            return
+        }
         guard policy.tunnelInterface != nil, clock() >= boundUntil else { return }
         discardBinding()
         expiredBindings += 1
@@ -85,8 +91,7 @@ public final class NetworkLockRuntime: @unchecked Sendable {
 
     private func discardBinding() {
         let policy = rules.policy
-        guard let unbound = try? NetworkLockPolicy(mode: policy.mode, endpoints: policy.endpoints,
-                                                   revision: policy.revision, nodeID: policy.nodeID) else { return }
+        guard let unbound = try? policy.binding(nil) else { return }
         rules = NetworkLockRules(unbound)
         boundUntil = 0
         boundIndex = nil

@@ -110,10 +110,15 @@ public struct VPNSubscription: Codable, Sendable {
 }
 
 public struct VPNProviderDiagnostics: Codable, Sendable {
-    public enum RestartReason: String, Codable, Sendable { case pathChanged, wake, coreStopped, serverSwitch }
+    public enum RestartReason: String, Codable, Sendable { case pathChanged, wake, coreStopped, serverSwitch, routingChange, probeFailed }
     public var coreStarts = 0
     public var pathChanges = 0
     public var lastRestart: RestartReason?
+    public var wakes: Int? = nil
+    public var probesPassed: Int? = nil
+    public var probesFailed: Int? = nil
+    /// Renewals the network lock refused; each one closes the tunnel's interface in the filter.
+    public var lockRejections: Int? = nil
     public init() {}
 }
 
@@ -124,6 +129,18 @@ public struct VPNProviderHealth: Codable, Sendable {
     public let issue: String?
     public var interfaceName: String? = nil
     public var diagnostics: VPNProviderDiagnostics? = nil
+    public var routingFingerprint: String? = nil
+    /// The provider's view of the physical network (its own path, outside the tunnel).
+    public var physicalNetwork: Bool? = nil
+    /// Last end-to-end probe through the server, if any ran since the core started.
+    public var lastProbePassed: Bool? = nil
+    public var lastProbeMilliseconds: Int? = nil
+    /// The provider could not recover in place and asks the app to restart the tunnel.
+    public var needsReconnect: Bool? = nil
+
+    public func confirmsRouting(_ update: VPNRoutingUpdate) -> Bool {
+        running && !reasserting && issue == nil && routingFingerprint == update.fingerprint
+    }
 
     public init(nodeID: String, running: Bool, reasserting: Bool, issue: String?) {
         self.nodeID = nodeID

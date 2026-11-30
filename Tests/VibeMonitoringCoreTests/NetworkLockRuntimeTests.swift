@@ -130,6 +130,23 @@ final class NetworkLockRuntimeTests: XCTestCase {
         XCTAssertTrue(permits(runtime))
     }
 
+    func testResolverEgressClosesWhenTheLeaseExpires() throws {
+        let clock = TestClock()
+        let runtime = NetworkLockRuntime(lease: 10, clock: { clock.now })
+        runtime.install(try NetworkLockPolicy(mode: .protected, endpoints: [.init(ip: "192.0.2.1", port: 443)], nodeID: node), active: true)
+        var https = [UInt8](repeating: 0, count: 40)
+        https[0] = 0x45; https[3] = 40; https[9] = 6; https[32] = 0x50
+        https.replaceSubrange(16..<20, with: [1, 1, 1, 1]); https[22] = 1; https[23] = 187 // port 443
+        func resolver() -> Bool {
+            https.withUnsafeBytes { runtime.allows(interface: "en0", interfaceIndex: 4, outbound: true, packet: $0, linkLayer: .ip) }
+        }
+        XCTAssertFalse(resolver())
+        XCTAssertTrue(runtime.bind(try .init(nodeID: node, interface: "utun7", interfaceIndex: 7)))
+        XCTAssertTrue(resolver())
+        clock.now = 11
+        XCTAssertFalse(resolver())
+    }
+
     func testPreservedInterfaceDuringServerChangeKeepsExistingLease() throws {
         let clock = TestClock()
         let runtime = NetworkLockRuntime(lease: 10, clock: { clock.now })
@@ -170,6 +187,40 @@ final class NetworkLockRuntimeTests: XCTestCase {
         XCTAssertTrue(permits(runtime))
         XCTAssertFalse(permits(runtime, index: 8))
     }
+
+    func testDirectEgressOpensPhysicalInterfaceOnlyWhileTunnelLeaseIsLive() throws {
+        final class Clock: @unchecked Sendable { var now: UInt64 = 1 }
+        let clock = Clock()
+        let runtime = NetworkLockRuntime(lease: 10, clock: { clock.now }, interfaceIndex: { _ in 7 })
+        let policy = try NetworkLockPolicy(mode: .protected, endpoints: [.init(ip: "192.0.2.1", port: 443)],
+                                           nodeID: node, directEgress: true)
+        runtime.install(policy, active: true)
+        XCTAssertTrue(runtime.health().confirms(policy))
+        XCTAssertFalse(permits(runtime, interface: "en0"), "no live tunnel: kill switch stays closed")
+        XCTAssertTrue(runtime.bind(try .init(nodeID: node, interface: "utun7", interfaceIndex: 7)))
+        XCTAssertTrue(permits(runtime, interface: "en0"))
+        clock.now += 11
+        XCTAssertFalse(permits(runtime, interface: "en0"), "physical packets alone must expire the lease, without a health poll or utun packet")
+        XCTAssertFalse(permits(runtime, interface: "utun7"))
+        XCTAssertFalse(permits(runtime, interface: "en0"), "expired lease closes direct egress")
+        // The flag survives a binding and is part of confirmation.
+        XCTAssertTrue(runtime.bind(try .init(nodeID: node, interface: "utun7", interfaceIndex: 7)))
+        XCTAssertEqual(runtime.health().directEgress, true)
+        XCTAssertFalse(runtime.health().confirms(try policy.binding(nil).withoutEgress()))
+        // Older filters report no flag and never confirm a policy that needs direct egress.
+        var old = runtime.health(); old.directEgress = nil
+        XCTAssertFalse(old.confirms(policy))
+        XCTAssertFalse(try NetworkLockPolicy(mode: .paused, directEgress: true).directEgress)
+        let decoded = try NetworkLockPolicy.decode(Data(#"{"revision":"\#(UUID().uuidString)","mode":"protected","endpoints":[]}"#.utf8))
+        XCTAssertFalse(decoded.directEgress)
+        XCTAssertTrue(try NetworkLockPolicy.decode(policy.encoded()).directEgress)
+    }
 }
 
-private final class TestClock: @unchecked Sendable { var now: UInt64 = 0 }
+private final class TestClock: @unchecked Sendable { var now: UInt64 = 0}
+
+private extension NetworkLockPolicy {
+    func withoutEgress() throws -> NetworkLockPolicy {
+        try NetworkLockPolicy(mode: mode, endpoints: endpoints, tunnelInterface: tunnelInterface, revision: revision, nodeID: nodeID)
+    }
+}

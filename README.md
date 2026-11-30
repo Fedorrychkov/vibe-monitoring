@@ -23,6 +23,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 - Custom Codex home directory, refresh controls and a separate dashboard window.
 - A demo mode using fictional data for screenshots and development.
 - VPN candidate: expandable protection controls, menu status shield, passive receive/send rates, manual TCP availability and phased DNS/HTTPS checks. The independent network lock is experimental; device crash/startup/leak checks remain outstanding. In-place server switching is experimental and can interrupt existing connections.
+- VPN routing (experimental): sites, IP addresses and networks can go direct or through the VPN, edited in a window instead of configuration files. Optional suggestions find API/CDN domains a site needs from the active browser tab and connection site names (memory only). Connection history with stability checks, warnings and optional automatic server switching.
 - Optional Quickping sign-in through the system browser, with PKCE, explicit read-only consent and credentials in macOS Keychain.
 - Quickping service status, last check results, latency and open incident counts. Failed requests preserve previous results and mark them stale.
 - Optional Brave download/privacy-help links. No browser or personal browser profile is bundled or imported.
@@ -126,6 +127,7 @@ Dollar costs are intentionally not inferred from a model name or subscription pl
 - Agent folders are only written on explicit request: *Prune* (git worktree metadata) and the Claude status line bridge (`~/.claude/settings.json`).
 - Conversation text, command arguments and tool outputs are not displayed, persisted or uploaded. The JSONL files themselves contain these fields; the parser extracts only the metadata it needs.
 - Preferences store the selected Codex directory, notification toggle and non-secret Quickping server origin in macOS UserDefaults.
+- VPN routing suggestions are off by default. When on, the app reads the active browser tab's address via Apple Events and the tunnel reads site names from Xray's log through a FIFO; both stay in memory for 30 minutes and are never written or sent. Connection history (`~/Library/Application Support/VibeMonitoring/vpn-history.json`) holds check results and server names only.
 - The VPN candidate stores the subscription in the user's Keychain. Before enabling a VPN configuration, the app resolves the selected server and sends its credentials to the system extension over XPC with signing requirements on both peers. The system extension writes credentials to the file-based System Keychain, accessible to its own signed code. VPN preferences contain a persistent Keychain reference, a non-secret node ID and validated server IP addresses; no subscription URLs or credential UUIDs are written there.
 - Project folder names appear locally in the UI and, if enabled, finish notifications. Use `--demo` for public screenshots.
 
