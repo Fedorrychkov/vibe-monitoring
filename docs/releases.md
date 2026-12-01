@@ -2,6 +2,10 @@
 
 Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). A release has a version tag, the matching source archives, a signed/notarized DMG and a SHA-256 checksum. Experimental builds are marked **Pre-release**. Drafts are visible only to repository maintainers until published.
 
+## Development candidate
+
+The `dev` branch targets **0.3.15 (build 20)**: XHTTP subscriptions and experimental Gemini CLI, Qwen Code, OpenCode, Cline/Roo readers. It does not import arbitrary JSON profiles. XHTTP has synthetic checks against the pinned engine; new readers have fixture tests but still need real-installation validation. The network lock's outstanding device checks below remain applicable. Development builds are not the published 0.3.14 release.
+
 ## Install a downloaded build
 
 The current binary architecture is **Apple silicon (arm64)**, requiring macOS 13 or later. Intel binaries are not supplied by this candidate.

@@ -62,6 +62,32 @@ final class VPNTests: XCTestCase {
         XCTAssertNoThrow(try VPNNode(outbound: xhttp(tls: ["serverName": "vpn.example", "alpn": ["h2", "http/1.1"]]), index: 0))
     }
 
+    func testXHTTPDownloadValidationMatchesCorePrecedenceAndTransport() throws {
+        let same: [String: Any] = ["address": "vpn.example", "port": 443, "network": "xhttp", "security": "tls"]
+        XCTAssertNoThrow(try VPNNode(outbound: xhttp(["downloadSettings": same]), index: 0))
+        var other = same; other["address"] = "other.example"
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["downloadSettings": other]), index: 0))
+        XCTAssertNoThrow(try VPNNode(outbound: xhttp(["downloadSettings": other, "extra": [:]]), index: 0),
+                         "extra replaces direct downloadSettings in the pinned core")
+        for change: [String: Any] in [["network": "kcp"], ["network": "tcp"], ["method": "kcp"],
+                                      ["port": 0], ["tlsSettings": ["alpn": ["h3"]]],
+                                      ["finalmask": [:]], ["sockopt": ["dialerProxy": "other"]],
+                                      ["xhttpSettings": ["downloadSettings": same]]] {
+            let download = same.merging(change) { _, value in value }
+            for settings in [["downloadSettings": download], ["extra": ["downloadSettings": download]]] {
+                XCTAssertThrowsError(try VPNNode(outbound: xhttp(settings), index: 0))
+            }
+        }
+        var noPort = same; noPort.removeValue(forKey: "port")
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["downloadSettings": noPort]), index: 0))
+        var override = xhttp()
+        var stream = override["streamSettings"] as! [String: Any]
+        stream["method"] = "kcp"; override["streamSettings"] = stream
+        XCTAssertThrowsError(try VPNNode(outbound: override, index: 0))
+        stream.removeValue(forKey: "method"); stream["address"] = "other.example"; override["streamSettings"] = stream
+        XCTAssertThrowsError(try VPNNode(outbound: override, index: 0))
+    }
+
     func testCurrentCoreFlatSettingsAreAccepted() throws {
         var current = outbound()
         current["settings"] = ["address": "vpn.example", "port": 443,

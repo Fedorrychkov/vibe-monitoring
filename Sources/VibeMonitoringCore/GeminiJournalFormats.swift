@@ -120,7 +120,11 @@ public struct GeminiJournalFormat: JournalFormat, @unchecked Sendable {
                            total: total.total + next.total)
             }
             session.usageObservedAt = session.lastActivity
+        } else {
+            session.usage = nil
+            session.usageObservedAt = nil
         }
+        session.activeTurnID = state.order.last { state.messages[$0]?.kind == .prompt }
         // Info and warning lines (other than a cancellation) do not change the turn state.
         guard let last = state.order.reversed().compactMap({ state.messages[$0] }).first(where: { $0.kind != .other }) else {
             session.phase = .unknown

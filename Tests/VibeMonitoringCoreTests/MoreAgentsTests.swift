@@ -97,6 +97,27 @@ final class MoreAgentsTests: XCTestCase {
         let rewound = try await first(scanner)
         XCTAssertEqual(rewound.phase, .completed, "rewinding drops the cancelled prompt")
         XCTAssertEqual(rewound.usage?.input, 300)
+        XCTAssertEqual(rewound.activeTurnID, "u1")
+    }
+
+    func testGeminiRewindAndPatchClearRemovedUsageAndPrompt() async throws {
+        try write([
+            ["id": "u1", "type": "user", "content": "Hi"], geminiReply("g1", at: 1),
+        ], to: geminiChat)
+        let scanner = GeminiScanner(format: GeminiJournalFormat())
+        let original = try await first(scanner)
+        XCTAssertNotNil(original.usage)
+        try append([["$rewindTo": "g1"]], to: geminiChat)
+        let promptOnly = try await first(scanner)
+        XCTAssertNil(promptOnly.usage)
+        XCTAssertNil(promptOnly.usageObservedAt)
+        XCTAssertEqual(promptOnly.activeTurnID, "u1")
+        XCTAssertEqual(promptOnly.phase, .running)
+        try append([["$patch": ["removeIds": ["u1"]]]], to: geminiChat)
+        let empty = try await first(scanner)
+        XCTAssertNil(empty.usage)
+        XCTAssertNil(empty.activeTurnID)
+        XCTAssertEqual(empty.phase, .unknown)
     }
 
     func testGeminiIgnoresSubagentChatsAndMissingDirectory() async throws {

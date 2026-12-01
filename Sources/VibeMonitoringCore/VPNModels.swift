@@ -45,23 +45,16 @@ public struct VPNNode: Codable, Sendable, Identifiable, Equatable {
         let security = stream["security"] as? String ?? "none"
         let sockopt = stream["sockopt"] as? [String: Any] ?? [:]
         guard sockopt["dialerProxy"] == nil else { throw VPNError.unsupportedNode }
-        let network = stream["network"] as? String ?? "tcp"
+        let network = stream["method"] as? String ?? stream["network"] as? String ?? "tcp"
         guard Self.transports.contains(network) else { throw VPNError.unsupportedNode }
         if kind == "vless" || kind == "trojan" {
             guard ["tls", "reality"].contains(security) else { throw VPNError.insecureNode }
         }
         try Self.checkSecurity(stream)
+        if let address = stream["address"], (address as? String)?.lowercased() != host.lowercased() { throw VPNError.unsupportedNode }
+        if let streamPort = stream["port"], streamPort as? Int != port { throw VPNError.unsupportedNode }
         if network == "xhttp" || network == "splithttp" {
-            let settings = stream["xhttpSettings"] as? [String: Any] ?? stream["splithttpSettings"] as? [String: Any] ?? [:]
-            let extra = settings["extra"] as? [String: Any] ?? [:]
-            // A separate download connection must reach the same server: the network lock and the
-            // tunnel's route exclusion only know this node's address and port.
-            if let download = extra["downloadSettings"] as? [String: Any] {
-                guard (download["address"] as? String)?.lowercased() == host.lowercased(),
-                      download["port"] as? Int ?? port == port,
-                      ["tls", "reality"].contains(download["security"] as? String ?? "none") else { throw VPNError.unsupportedNode }
-                try Self.checkSecurity(download)
-            }
+            try Self.checkXHTTP(stream, host: host, port: port)
         }
         var clean = outbound
         let title = (clean.removeValue(forKey: "tag") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,10 +70,31 @@ public struct VPNNode: Codable, Sendable, Identifiable, Equatable {
     /// Stream transports the tunnel can run. All use TCP to the server.
     public static let transports: Set<String> = ["tcp", "raw", "ws", "grpc", "httpupgrade", "xhttp", "splithttp"]
 
+    private static func checkXHTTP(_ stream: [String: Any], host: String, port: Int, allowsDownload: Bool = true) throws {
+        let settings = stream["xhttpSettings"] as? [String: Any] ?? stream["splithttpSettings"] as? [String: Any] ?? [:]
+        // Xray replaces settings with extra (except host/path/mode); without extra it uses settings directly.
+        let effective: [String: Any]
+        if let extra = settings["extra"] {
+            if extra is NSNull { effective = [:] }
+            else if let object = extra as? [String: Any] { effective = object }
+            else { throw VPNError.unsupportedNode }
+        } else { effective = settings }
+        guard let value = effective["downloadSettings"], !(value is NSNull) else { return }
+        // The lock knows one TCP destination. Require a complete XHTTP stream: Xray does not
+        // inherit a missing port/network here and assumes the download transport is XHTTP.
+        guard allowsDownload, let download = value as? [String: Any],
+              (download["address"] as? String)?.lowercased() == host.lowercased(),
+              download["port"] as? Int == port,
+              ["xhttp", "splithttp"].contains(download["method"] as? String ?? download["network"] as? String ?? "tcp"),
+              ["tls", "reality"].contains(download["security"] as? String ?? "none") else { throw VPNError.unsupportedNode }
+        try checkSecurity(download)
+        try checkXHTTP(download, host: host, port: port, allowsDownload: false)
+    }
+
     /// TLS and REALITY options that weaken verification, read local files, or need UDP to the server.
     private static func checkSecurity(_ stream: [String: Any]) throws {
         let sockopt = stream["sockopt"] as? [String: Any] ?? [:]
-        guard sockopt["dialerProxy"] == nil else { throw VPNError.unsupportedNode }
+        guard sockopt["dialerProxy"] == nil, stream["finalmask"] == nil else { throw VPNError.unsupportedNode }
         for key in ["tlsSettings", "realitySettings"] {
             let options = stream[key] as? [String: Any] ?? [:]
             if options["allowInsecure"] as? Bool == true { throw VPNError.insecureNode }

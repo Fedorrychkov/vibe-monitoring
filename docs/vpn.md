@@ -1,6 +1,6 @@
 # Experimental built-in VPN
 
-**Status: experimental 0.3.14 pre-release (build 19). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
+**Status: experimental 0.3.15 development candidate (build 20). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
 
 A separate packet-filter system extension implements the experimental persistent network lock. Its contract, recovery steps and outstanding enforcement checks are in [network-lock.md](network-lock.md). Closing the app preserves protection intent. An explicitly permitted direct-access transition retires our VPN profile and disables our filter.
 
@@ -10,6 +10,7 @@ The candidate uses pinned XTLS/libXray v26.11.9 inside a macOS packet-tunnel sys
 
 - HTTPS subscription import, plain/Base64 share-link lists, up to 4 MiB and 200 nodes. Cookies and redirects are not used. Failed imports keep the last saved subscription.
 - VLESS TLS/Reality, VMessAEAD and Trojan with compatible TCP/RAW, WebSocket, gRPC or HTTPUpgrade settings. Four fictional native-core fixtures cover VLESS/TLS, Reality/TCP, VMessAEAD/WS and Trojan/TLS.
+- XHTTP validation follows the pinned core: `extra` replaces the direct settings; separate download streams require an explicit matching address/port, XHTTP transport, TLS or REALITY, and no further download stream. Stream address/port overrides must match the node.
 - XHTTP is supported when every connection goes to the node itself over TCP: a separate `downloadSettings` connection must use the same host and port with TLS or REALITY, and HTTP/3 (`alpn` h3, UDP) is not supported because the network lock only allows TCP to the server. Legacy VMess QR JSON, arbitrary Xray JSON, Clash/YAML, FinalMask and advanced chained configurations are **not supported by this first candidate**. Unsupported nodes are omitted; an empty result fails. TLS verification cannot be disabled. Confirm your provider's exported format before depending on import.
 - Subscription URL and nodes live in the app's private user Keychain item. Authenticated XPC passes the selected node to the system extension before a VPN configuration is enabled. Both peers require the exact bundle ID and signing team. The extension, rather than the unprivileged menu app, writes to the file-based System Keychain with an access list for its own signed code. The OS VPN profile holds the reference, node hash and validated numeric server IP addresses. A system extension cannot read the user's Data Protection Keychain. [Apple keychain contexts](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 - Full IPv4/IPv6 routes, tunnel DNS, `includeAllNetworks`, enforced routes. OS On Demand is disabled to avoid repeatedly replacing a different VPN such as Happ. Additional optional exclusions are disabled. By default the core gets only the selected proxy outbound. Explicit split-routing rules add a direct outbound for the selected destinations; they expose the real network address while the tunnel binding is live.
@@ -194,7 +195,11 @@ Unit tests cover transition order and failures. Compile, signing and notarizatio
 
 On-device checks still required: direct sites with the lock confirmed, lock closing after a tunnel crash with direct rules active, suggestions with each supported browser, automatic switching on a real outage. Per-app routing needs a transparent-proxy system extension and a separate provisioning capability; it is not part of this change.
 
-## Tunnel recovery (0.3.14, unreleased)
+## JSON subscriptions (planned)
+
+JSON subscription/profile import is not implemented in 0.3.15. See the [planned import boundary and acceptance checks](json-subscriptions.md). Existing plain/Base64 share-link subscriptions remain supported.
+
+## Tunnel recovery (0.3.14)
 
 Field report on 0.3.13: after a night of lid-closed sleep the tunnel showed "connected" but passed no traffic.
 System logs for 28.11 show DNS through the tunnel answered until 13:03, then 0 answers to thousands of queries
