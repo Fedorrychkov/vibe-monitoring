@@ -18,7 +18,7 @@ let package = Package(
         .executable(name: "vibe-vpn-check", targets: ["vibe-vpn-check"]),
     ] : []),
     targets: [
-        .target(name: "VibeMonitoringCore"),
+        .target(name: "VibeMonitoringCore", linkerSettings: [.linkedLibrary("sqlite3")]),
         .executableTarget(name: "VibeMonitoring", dependencies: appDependencies,
                           swiftSettings: vpn ? [.define("VIBE_VPN")] : []),
         .executableTarget(name: "VibeMonitoringScan", dependencies: ["VibeMonitoringCore"]),

@@ -58,7 +58,7 @@ public struct UsageWindow: Equatable, Sendable {
 }
 
 public enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case codex, claude, cursor
+    case codex, claude, cursor, gemini, qwen, opencode, cline
 
     public var id: String { rawValue }
 
@@ -66,7 +66,21 @@ public enum AgentKind: String, Codable, Sendable, CaseIterable, Identifiable {
         switch self {
         case .codex: return "Codex"
         case .claude: return "Claude Code"
-        case .cursor: return "Cursor"
+        // Renamed Grok Build on 2026-11-30; transcripts stay where Cursor wrote them.
+        case .cursor: return "Grok Build (Cursor)"
+        case .gemini: return "Gemini CLI"
+        case .qwen: return "Qwen Code"
+        case .opencode: return "OpenCode"
+        case .cline: return "Cline / Roo Code"
+        }
+    }
+
+    /// Readers written from each agent's public source and fictional samples, not yet confirmed
+    /// against a real installation.
+    public var isExperimental: Bool {
+        switch self {
+        case .codex, .claude, .cursor: return false
+        case .gemini, .qwen, .opencode, .cline: return true
         }
     }
 }
@@ -144,6 +158,8 @@ public struct ScanSnapshot: Sendable {
             if part.unavailable.isDisjoint(with: reportMissing) && !part.unavailable.isEmpty { continue }
             if !issues.contains(issue) { issues.append(issue) }
         }
+        // An agent with two stores (Cline) is available when either one is.
+        result.unavailable.subtract(result.sessions.map(\.agent))
         result.issue = issues.isEmpty ? nil : issues.joined(separator: " ")
         return result
     }
