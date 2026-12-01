@@ -230,7 +230,7 @@ final class AgentScannerTests: XCTestCase {
 
     func testSessionIdentitySeparatesAgentsWithoutChangingRawIDs() {
         let sessions = AgentKind.allCases.map { CodexSession(id: "same-session", agent: $0) }
-        XCTAssertEqual(Set(sessions.map(\.identity)).count, 3)
+        XCTAssertEqual(Set(sessions.map(\.identity)).count, AgentKind.allCases.count)
         XCTAssertTrue(sessions.allSatisfy { $0.id == "same-session" && $0.shortID == "same-ses" })
     }
 

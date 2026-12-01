@@ -53,7 +53,8 @@ struct LimitsCard: View {
     @State private var expanded = false
 
     var body: some View {
-        let agents = AgentKind.allCases.filter { store.enabledAgents.contains($0) }
+        // Only these agents have plan limits; the others report tokens per session.
+        let agents = [AgentKind.codex, .claude, .cursor].filter { store.enabledAgents.contains($0) }
         if !agents.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -117,7 +118,9 @@ struct LimitsCard: View {
                 }
             }
         case .cursor:
-            note("Cursor does not store usage locally. Live limits would require reading its sign-in token, which is not done.")
+            note("Grok Build (Cursor) does not store usage locally. Live limits would require reading its sign-in token, which is not done.")
+        case .gemini, .qwen, .opencode, .cline:
+            note("No plan limits are stored locally. Token totals are shown per session.")
         }
     }
 
@@ -129,7 +132,7 @@ struct LimitsCard: View {
         switch agent {
         case .codex: return store.codexLimits
         case .claude: return store.claudeLimits
-        case .cursor: return nil
+        case .cursor, .gemini, .qwen, .opencode, .cline: return nil
         }
     }
 
@@ -148,7 +151,7 @@ struct LimitsCard: View {
                 Button { store.connectClaudeLimits() } label: { Text("Connect…").foregroundStyle(.tint) }
                     .buttonStyle(.plain)
             } else {
-                Text(agent == .cursor ? "Not available locally" : "No report yet").foregroundStyle(.secondary)
+                Text(agent == .codex ? "No report yet" : "Not available locally").foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
         }.font(.system(size: 10))

@@ -24,6 +24,11 @@ final class MonitorStore: ObservableObject {
     private let scanner = CodexScanner()
     private let claudeScanner = ClaudeScanner(format: ClaudeJournalFormat())
     private let cursorScanner = CursorScanner(format: CursorJournalFormat())
+    private let geminiScanner = GeminiScanner(format: GeminiJournalFormat())
+    private let qwenScanner = QwenScanner(format: QwenJournalFormat())
+    private let openCodeScanner = OpenCodeScanner()
+    private let clineTasks = ClineTaskScanner(format: ClineTaskFormat())
+    private let clineSessions = ClineSessionScanner()
     private var polling: Task<Void, Never>?
 
     init(demo: Bool = false, startPolling: Bool = true) {
@@ -80,6 +85,14 @@ final class MonitorStore: ObservableObject {
         if enabledAgents.contains(.codex) { parts.append(await scanner.scan(home: home)) }
         if enabledAgents.contains(.claude) { parts.append(await claudeScanner.scan(home: ClaudeJournalFormat.defaultHome())) }
         if enabledAgents.contains(.cursor) { parts.append(await cursorScanner.scan(home: CursorJournalFormat.defaultHome())) }
+        if enabledAgents.contains(.gemini) { parts.append(await geminiScanner.scan(home: GeminiJournalFormat.defaultHome())) }
+        if enabledAgents.contains(.qwen) { parts.append(await qwenScanner.scan(home: QwenJournalFormat.defaultHome())) }
+        if enabledAgents.contains(.opencode) { parts.append(await openCodeScanner.scan(home: OpenCodeScanner.defaultHome())) }
+        if enabledAgents.contains(.cline) {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            parts.append(await clineTasks.scan(home: home))
+            parts.append(await clineSessions.scan(home: home))
+        }
         // A missing directory only matters for a Codex home the user chose explicitly.
         let customHome = UserDefaults.standard.string(forKey: "codexHome") != nil
         let next = ScanSnapshot.merged(parts, reportMissing: customHome ? [.codex] : [])

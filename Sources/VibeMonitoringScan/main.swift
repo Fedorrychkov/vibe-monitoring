@@ -6,9 +6,9 @@ struct ScanCommand {
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.contains("--help") {
-            print("Usage: vibe-monitoring-scan [--home CODEX_HOME] [--claude-home DIR] [--cursor-home DIR] [--worktrees] [--demo]")
+            print("Usage: vibe-monitoring-scan [--home CODEX_HOME] [--claude-home DIR] [--cursor-home DIR] [--gemini-home DIR] [--qwen-home DIR] [--opencode-home DIR] [--worktrees] [--demo]")
             print("--worktrees adds aggregate git worktree counts by owner (read-only).")
-            print("Prints aggregate local status counts for Codex, Claude Code and Cursor. No prompts, paths, IDs or credentials are printed.")
+            print("Prints aggregate local status counts for Codex, Claude Code, Grok Build (Cursor), Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. No prompts, paths, IDs or credentials are printed.")
             return
         }
         func directory(_ flag: String, _ fallback: URL) -> URL {
@@ -28,6 +28,11 @@ struct ScanCommand {
                 await CodexScanner().scan(home: codexHome),
                 await ClaudeScanner(format: ClaudeJournalFormat()).scan(home: directory("--claude-home", ClaudeJournalFormat.defaultHome())),
                 await CursorScanner(format: CursorJournalFormat()).scan(home: directory("--cursor-home", CursorJournalFormat.defaultHome())),
+                await GeminiScanner(format: GeminiJournalFormat()).scan(home: directory("--gemini-home", GeminiJournalFormat.defaultHome())),
+                await QwenScanner(format: QwenJournalFormat()).scan(home: directory("--qwen-home", QwenJournalFormat.defaultHome())),
+                await OpenCodeScanner().scan(home: directory("--opencode-home", OpenCodeScanner.defaultHome())),
+                await ClineTaskScanner(format: ClineTaskFormat()).scan(home: FileManager.default.homeDirectoryForCurrentUser),
+                await ClineSessionScanner().scan(home: FileManager.default.homeDirectoryForCurrentUser),
             ]
             // An explicit --home keeps reporting a missing Codex directory as an issue.
             snapshot = ScanSnapshot.merged(parts, reportMissing: arguments.contains("--home") ? [.codex] : [])

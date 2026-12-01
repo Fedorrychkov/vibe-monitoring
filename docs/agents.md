@@ -1,0 +1,39 @@
+# Agent formats
+
+VibeMonitoring reads what each agent already writes to disk. It never starts, signs in to or talks to an agent, and it reads no credentials. An agent that is not installed is skipped without an issue. Each one can be turned off in Settings → Agents.
+
+Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model used through any agent below shows up under that agent with its model name.
+
+| Agent | Status | Where | How it is read |
+| --- | --- | --- | --- |
+| Codex | Stable | `~/.codex/sessions` (`$CODEX_HOME`) | Appended JSONL |
+| Claude Code | Stable | `~/.claude/projects` (`$CLAUDE_CONFIG_DIR`) | Appended JSONL |
+| Grok Build (Cursor) | Stable | `~/.cursor/projects/*/agent-transcripts` | Appended JSONL, no timestamps or tokens |
+| Gemini CLI | Experimental | `~/.gemini/tmp/<project>/chats/session-*.jsonl` (`$GEMINI_CLI_HOME`) | Appended JSONL; the last copy of a message wins |
+| Qwen Code | Experimental | `~/.qwen/projects/<cwd>/chats/<id>.jsonl` (`$QWEN_HOME`, `$QWEN_RUNTIME_DIR`) | Appended JSONL |
+| OpenCode | Experimental | `~/.local/share/opencode/opencode*.db` (`$XDG_DATA_HOME`, `$OPENCODE_DB`) | SQLite, read-only |
+| Cline, Roo Code | Experimental | `<editor>/User/globalStorage/{saoudrizwan.claude-dev,rooveterinaryinc.roo-cline}/tasks/<id>/ui_messages.json` for VS Code, Insiders, Cursor, Windsurf, VSCodium, Antigravity, Trae and Kiro; `~/.cline/data` | JSON rewritten per change |
+| Cline 4.x SDK engine and CLI | Experimental | `~/.cline/data/db/sessions.db` (`$CLINE_DATA_DIR`, `$CLINE_DB_DATA_DIR`) | SQLite, read-only |
+
+"Experimental" means the reader was written from the agent's public source (December 2026 versions: gemini-cli 0.73, qwen-code 0.29, opencode main, Cline 4.0.12/4.1.28, Roo Code 3.53) and tested on fictional samples, not confirmed on a real installation. If you use one of these agents and something looks wrong, an issue with `vibe-monitoring-scan` output (aggregate counts only, no paths or prompts) helps.
+
+## What each agent records
+
+- **Waiting for approval.** Only Cline and Roo Code write that a task stopped to ask for approval or an answer; those tasks show as *Needs attention*. Gemini CLI, Qwen Code, OpenCode and the Cline SDK engine keep approval prompts in memory, so a turn waiting for approval looks like an active turn.
+- **Crashes.** No agent marks a crash. A turn that stops producing writes is shown as *No recent signal* after three minutes, as for Codex and Claude Code.
+- **Tokens.** Gemini CLI and Qwen Code record usage per response; totals cover the part of the chat that was read (the last 2 MiB of a long chat). OpenCode and Cline keep running totals. Roo Code records the provider profile name instead of a model ID.
+- **Limits.** None of these agents store plan limits locally, so they are not in the Usage limits card.
+
+## SQLite databases
+
+OpenCode and the Cline SDK engine keep sessions in SQLite with write-ahead logging. VibeMonitoring opens them read-only with a 200 ms busy timeout, runs one bounded query and closes the connection. It queries again only when the database or its WAL file changes. An unknown schema is reported as an issue instead of being guessed at.
+
+## Grok Build
+
+Cursor was renamed Grok Build on 2026-11-30. Its transcripts are still read from `~/.cursor`. If a later version moves them, the agent will show as not found rather than with wrong data.
+
+## Not supported yet
+
+- **Antigravity** agent conversations. Cline or Roo Code running inside Antigravity are read.
+- **Aider** keeps a Markdown history in each project, which does not record turn state reliably.
+- **Ollama and LM Studio** are model servers, not agents, and have no sessions.

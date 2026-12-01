@@ -232,7 +232,9 @@ extension CodexSession {
         case .codex: return "Recorded thread totals"
         // Claude Code records per-message usage; a bounded tail sums only the recent part.
         case .claude: return isPartialHistory ? "Totals from the recent transcript tail" : "Recorded session totals"
-        case .cursor: return "Recorded totals"
+        case .cursor, .opencode, .cline: return "Recorded totals"
+        // Per-response usage summed over the part of the chat that was read.
+        case .gemini, .qwen: return isPartialHistory ? "Totals from the recent chat tail" : "Recorded session totals"
         }
     }
 }

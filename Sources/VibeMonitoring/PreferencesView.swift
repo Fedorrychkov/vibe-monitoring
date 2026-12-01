@@ -13,12 +13,23 @@ struct PreferencesView: View {
             VPNPreferencesView(store: store.vpn, activeTurns: store.snapshot.activeCount())
             Section("Agents") {
                 ForEach(AgentKind.allCases) { agent in
-                    Toggle("Monitor \(agent.title)", isOn: Binding(
+                    Toggle(isOn: Binding(
                         get: { store.enabledAgents.contains(agent) }, set: { store.setAgent(agent, enabled: $0) }
-                    ))
+                    )) {
+                        HStack(spacing: 6) {
+                            Text("Monitor \(agent.title)")
+                            if agent.isExperimental {
+                                Text("Experimental").font(.caption2).foregroundStyle(.secondary)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .overlay(Capsule().strokeBorder(.secondary.opacity(0.4)))
+                            }
+                        }
+                    }
                 }
                 Toggle("Show agent git worktrees", isOn: $worktrees.enabled)
-                Text("Claude Code: ~/.claude/projects (or $CLAUDE_CONFIG_DIR). Cursor: ~/.cursor/projects/*/agent-transcripts. Cursor transcripts have no timestamps or token counts, so its status is inferred from file writes.")
+                Text("Claude Code: ~/.claude/projects (or $CLAUDE_CONFIG_DIR). Grok Build (Cursor): ~/.cursor/projects/*/agent-transcripts. Cursor transcripts have no timestamps or token counts, so its status is inferred from file writes.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Experimental: Gemini CLI (~/.gemini/tmp), Qwen Code (~/.qwen/projects), OpenCode (~/.local/share/opencode, read-only), Cline and Roo Code (editor storage and ~/.cline/data). These readers follow each agent's public source and have not been confirmed on a real installation. Models used through them, such as DeepSeek, Llama or local Ollama models, are shown by name. Agents that are not installed are skipped silently.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Worktrees: repositories are found from session folders and ~/.codex, ~/.claude, ~/.cursor and ~/.t3 worktree folders. Git is run read-only once a minute; Prune is the only action that changes git metadata.")
                     .font(.caption).foregroundStyle(.secondary)

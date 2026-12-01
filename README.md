@@ -2,7 +2,7 @@
 
 **Your agents. One glance.**
 
-A native macOS menu bar app for observing local Codex, Claude Code and Cursor agent sessions. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
+A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
 ![VibeMonitoring components rendered with fictional demo data](docs/demo-preview.png)
 
@@ -14,6 +14,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 
 - Menu bar indicator with the number of recently observed active turns.
 - Session list grouped by project, with active, finished, interrupted and stale states.
+- Experimental readers for Gemini CLI, Qwen Code, OpenCode (read-only SQLite), Cline and Roo Code. Any model used through a supported agent, such as DeepSeek, Llama or a local Ollama model, is shown by name. Cline and Roo Code tasks that stop for approval or an answer are shown as needing attention. These readers follow each agent's public source and are not yet confirmed on real installations; see [agent formats](docs/agents.md).
 - Explicit relative timestamps; completed turns keep their completion time. Recorded turn duration is shown in details when available.
 - Cumulative input, cached input and output token snapshots from Codex.
 - Last reported short and long usage windows, when present in the journals.
