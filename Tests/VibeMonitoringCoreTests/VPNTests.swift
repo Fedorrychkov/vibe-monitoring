@@ -36,6 +36,32 @@ final class VPNTests: XCTestCase {
         XCTAssertThrowsError(try VPNNode.parse(outbounds: [direct]))
     }
 
+    func xhttp(_ settings: [String: Any] = ["path": "/x", "mode": "auto"], tls: [String: Any] = ["serverName": "vpn.example"]) -> [String: Any] {
+        var value = outbound()
+        value["streamSettings"] = ["network": "xhttp", "security": "tls", "tlsSettings": tls, "xhttpSettings": settings]
+        return value
+    }
+
+    func testXHTTPIsAcceptedOnlyWhenEveryConnectionGoesToTheNodeOverTCP() throws {
+        XCTAssertEqual(try VPNNode(outbound: xhttp(), index: 0).kind, "vless")
+        let sameServer: [String: Any] = ["address": "VPN.example", "port": 443, "network": "xhttp", "security": "tls",
+                                         "tlsSettings": ["serverName": "vpn.example"]]
+        XCTAssertNoThrow(try VPNNode(outbound: xhttp(["path": "/x", "extra": ["xmux": ["maxConcurrency": "16-32"],
+                                                                               "downloadSettings": sameServer]]), index: 0))
+        var elsewhere = sameServer; elsewhere["address"] = "download.example"
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["extra": ["downloadSettings": elsewhere]]), index: 0),
+                             "a download path to another host would bypass the network lock")
+        var otherPort = sameServer; otherPort["port"] = 8443
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["extra": ["downloadSettings": otherPort]]), index: 0))
+        var plain = sameServer; plain["security"] = "none"
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["extra": ["downloadSettings": plain]]), index: 0))
+        var insecure = sameServer; insecure["tlsSettings"] = ["allowInsecure": true]
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(["extra": ["downloadSettings": insecure]]), index: 0))
+        XCTAssertThrowsError(try VPNNode(outbound: xhttp(tls: ["serverName": "vpn.example", "alpn": ["h3"]]), index: 0),
+                             "HTTP/3 needs UDP to the server, which the network lock blocks")
+        XCTAssertNoThrow(try VPNNode(outbound: xhttp(tls: ["serverName": "vpn.example", "alpn": ["h2", "http/1.1"]]), index: 0))
+    }
+
     func testCurrentCoreFlatSettingsAreAccepted() throws {
         var current = outbound()
         current["settings"] = ["address": "vpn.example", "port": 443,
@@ -51,7 +77,10 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(try VPNSubscriptionText.normalize(Data(Data(uri.utf8).base64EncodedString().utf8)), uri)
         XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data("{\"outbounds\":[]}".utf8)))
         XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data("<html>not a subscription</html>".utf8)))
-        XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data(uri.replacingOccurrences(of: "type=tcp", with: "type=xhttp&extra=unsafe").utf8)))
+        XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data(uri.replacingOccurrences(of: "type=tcp", with: "type=ws&extra=unsafe").utf8)))
+        XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data(uri.replacingOccurrences(of: "type=tcp", with: "type=kcp").utf8)))
+        let xhttp = uri.replacingOccurrences(of: "type=tcp", with: "type=xhttp&extra=%7B%7D")
+        XCTAssertEqual(try VPNSubscriptionText.normalize(Data(xhttp.utf8)), xhttp, "XHTTP settings are checked after conversion")
         XCTAssertThrowsError(try VPNSubscriptionText.normalize(Data(repeating: 65, count: 4 * 1024 * 1024 + 1)))
     }
 

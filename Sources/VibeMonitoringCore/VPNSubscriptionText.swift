@@ -15,9 +15,11 @@ public enum VPNSubscriptionText {
         let supported = lines.filter { line in
             guard let url = URLComponents(string: line), let scheme = url.scheme, ["vless", "vmess", "trojan"].contains(scheme) else { return false }
             let items = url.queryItems ?? []
-            if items.contains(where: { ["extra", "fm", "certificatefile", "keyfile", "keylog"].contains($0.name.lowercased()) }) { return false }
+            if items.contains(where: { ["fm", "certificatefile", "keyfile", "keylog"].contains($0.name.lowercased()) }) { return false }
             let transport = items.first(where: { $0.name == "type" })?.value ?? "tcp"
-            return ["tcp", "raw", "ws", "grpc", "httpupgrade"].contains(transport)
+            // XHTTP `extra` settings are checked after conversion, in VPNNode.
+            if transport != "xhttp", transport != "splithttp", items.contains(where: { $0.name.lowercased() == "extra" }) { return false }
+            return VPNNode.transports.contains(transport)
         }
         guard !supported.isEmpty else { throw VPNError.invalidSubscription }
         return supported.joined(separator: "\n")

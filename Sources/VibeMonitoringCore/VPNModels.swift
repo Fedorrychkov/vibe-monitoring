@@ -46,14 +46,22 @@ public struct VPNNode: Codable, Sendable, Identifiable, Equatable {
         let sockopt = stream["sockopt"] as? [String: Any] ?? [:]
         guard sockopt["dialerProxy"] == nil else { throw VPNError.unsupportedNode }
         let network = stream["network"] as? String ?? "tcp"
-        guard ["tcp", "raw", "ws", "grpc", "httpupgrade"].contains(network) else { throw VPNError.unsupportedNode }
+        guard Self.transports.contains(network) else { throw VPNError.unsupportedNode }
         if kind == "vless" || kind == "trojan" {
             guard ["tls", "reality"].contains(security) else { throw VPNError.insecureNode }
         }
-        for key in ["tlsSettings", "realitySettings"] {
-            let options = stream[key] as? [String: Any] ?? [:]
-            if options["allowInsecure"] as? Bool == true { throw VPNError.insecureNode }
-            guard options["certificates"] == nil, options["keyLog"] == nil, options["masterKeyLog"] == nil else { throw VPNError.unsupportedNode }
+        try Self.checkSecurity(stream)
+        if network == "xhttp" || network == "splithttp" {
+            let settings = stream["xhttpSettings"] as? [String: Any] ?? stream["splithttpSettings"] as? [String: Any] ?? [:]
+            let extra = settings["extra"] as? [String: Any] ?? [:]
+            // A separate download connection must reach the same server: the network lock and the
+            // tunnel's route exclusion only know this node's address and port.
+            if let download = extra["downloadSettings"] as? [String: Any] {
+                guard (download["address"] as? String)?.lowercased() == host.lowercased(),
+                      download["port"] as? Int ?? port == port,
+                      ["tls", "reality"].contains(download["security"] as? String ?? "none") else { throw VPNError.unsupportedNode }
+                try Self.checkSecurity(download)
+            }
         }
         var clean = outbound
         let title = (clean.removeValue(forKey: "tag") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -64,6 +72,23 @@ public struct VPNNode: Codable, Sendable, Identifiable, Equatable {
         self.host = host
         self.port = port
         outboundJSON = data
+    }
+
+    /// Stream transports the tunnel can run. All use TCP to the server.
+    public static let transports: Set<String> = ["tcp", "raw", "ws", "grpc", "httpupgrade", "xhttp", "splithttp"]
+
+    /// TLS and REALITY options that weaken verification, read local files, or need UDP to the server.
+    private static func checkSecurity(_ stream: [String: Any]) throws {
+        let sockopt = stream["sockopt"] as? [String: Any] ?? [:]
+        guard sockopt["dialerProxy"] == nil else { throw VPNError.unsupportedNode }
+        for key in ["tlsSettings", "realitySettings"] {
+            let options = stream[key] as? [String: Any] ?? [:]
+            if options["allowInsecure"] as? Bool == true { throw VPNError.insecureNode }
+            guard options["certificates"] == nil, options["keyLog"] == nil, options["masterKeyLog"] == nil else { throw VPNError.unsupportedNode }
+            // HTTP/3 runs over UDP, which the network lock does not allow to the server.
+            let alpn = options["alpn"] as? [String] ?? (options["alpn"] as? String).map { [$0] } ?? []
+            guard !alpn.contains(where: { $0.lowercased().hasPrefix("h3") }) else { throw VPNError.unsupportedNode }
+        }
     }
 
     public static func parse(outbounds: [[String: Any]]) throws -> [VPNNode] {
