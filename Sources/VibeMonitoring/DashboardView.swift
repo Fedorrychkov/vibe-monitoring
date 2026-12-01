@@ -93,7 +93,7 @@ struct DashboardView: View {
             }.padding(.top, 16)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Activity comes from local Codex, Claude Code and Cursor transcripts. A quiet or crashed process may leave a stale signal; Cursor status is inferred from transcript writes.")
+                Text("Activity comes from local agent transcripts and databases. Some statuses are inferred; a quiet or crashed process may leave a stale signal.")
                     .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Label("Agents read only", systemImage: "lock.shield").font(.caption2).foregroundStyle(.secondary)
