@@ -146,7 +146,7 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
     static func isBackgroundAgentOpen(meta: URL) -> Bool {
         guard let data = try? Data(contentsOf: meta),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return object["requestShape"] as? String != "foreground"
+        return object["requestShape"] as? String == "background"
             && object["finished"] as? Bool != true && object["stoppedByUser"] as? Bool != true
     }
 

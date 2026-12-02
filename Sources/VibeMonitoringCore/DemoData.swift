@@ -45,6 +45,7 @@ public enum DemoData {
         claude.origin = "Claude Code · cli"
         claude.model = "example-model"
         claude.phase = .running
+        claude.backgroundAgents = 1
         claude.lastActivity = now.addingTimeInterval(-4)
         claude.usage = TokenUsage(input: 210_000, cachedInput: 180_000, cacheWriteInput: 20_000, output: 9_600, total: 219_600)
         claude.isPartialHistory = false

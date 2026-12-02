@@ -57,7 +57,7 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory)] {
+        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
                 do { try render(CommandLine.arguments[index + 1]); exit(0) }
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }

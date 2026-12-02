@@ -29,6 +29,12 @@ struct DashboardView: View {
     @Environment(\.openWindow) private var openWindow
     var popover = false
 
+    private var versionLabel: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return build.map { "v\(version) (\($0))" } ?? "v\(version)"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -97,6 +103,8 @@ struct DashboardView: View {
                     .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Label("Agents read only", systemImage: "lock.shield").font(.caption2).foregroundStyle(.secondary)
+                    Text(versionLabel).font(.caption2).foregroundStyle(.secondary)
+                        .help("Application version and build")
                     Spacer()
                     Button { Task { await store.refresh(); await store.quickping.refresh() } } label: {
                         Image(systemName: "arrow.clockwise")
@@ -246,6 +254,11 @@ extension CodexSession {
 
 @MainActor
 enum DemoPreview {
+    static func writeDashboard(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 650), to: path)
+    }
+
     static func write(to path: String) throws {
         let snapshot = DemoData.snapshot()
         let monitor = MonitorStore(demo: true, startPolling: false)

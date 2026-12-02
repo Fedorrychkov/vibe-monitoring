@@ -4,6 +4,8 @@ Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-mon
 
 ## Development candidate
 
+The local `release/0.3.17` candidate targets **0.3.17 (build 22)**. It includes the 0.3.16 packet-flow bridge, Claude Code background-agent activity, and the app version/build in the dashboard footer. Only metadata explicitly identifying a background agent is counted; missing/unknown request shapes are not treated as active background work. The original background-agent change is `3ece23f`. This candidate is not a published release and does not establish that device VPN recovery or leak checks have passed.
+
 The `fix/packet-flow-bridge` branch targets **0.3.16 (build 21)**. It replaces direct system-utun FD I/O with the public packet-flow API and exposes aggregate packet counters. Local tests and offline loopback fixtures do not establish that the real-device outage is fixed. See [packet-flow investigation](packet-flow.md).
 
 The `dev` branch targets **0.3.15 (build 20)**: XHTTP subscriptions and experimental Gemini CLI, Qwen Code, OpenCode, Cline/Roo readers. It does not import arbitrary JSON profiles. XHTTP has synthetic checks against the pinned engine; new readers have fixture tests but still need real-installation validation. The network lock's outstanding device checks below remain applicable. Development builds are not the published 0.3.14 release.

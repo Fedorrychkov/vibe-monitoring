@@ -138,6 +138,8 @@ final class AgentScannerTests: XCTestCase {
         try agent("done", meta: background.merging(["finished": true]) { $1 }, writtenAt: 300)
         try agent("stopped", meta: background.merging(["stoppedByUser": true]) { $1 }, writtenAt: 300)
         try agent("inline", meta: ["requestShape": "foreground"], writtenAt: 300)
+        try agent("unknown", meta: [:], writtenAt: 300)
+        try agent("unsupported", meta: ["requestShape": "other"], writtenAt: 300)
         try agent("gone", meta: background, writtenAt: 300 - ClaudeJournalFormat.backgroundAgentWindow - 600)
         try agent("notified", meta: background, writtenAt: 2)
 
