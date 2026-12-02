@@ -14,6 +14,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var running = false
     private var issue: String?
     private var interfaceName: String?
+    private var packets: VPNPacketBridge?
     private var watchdog: DispatchSourceTimer?
     private var previousPath: NWPath?
     private var diagnostics = VPNProviderDiagnostics()
@@ -75,6 +76,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                         }
                         do {
                             guard !self.stopping else { throw VPNError.providerUnavailable }
+                            self.interfaceName = try self.tunnelInterface()
+                            let flow = self.packetFlow
+                            self.packets = try VPNPacketBridge(read: { flow.readPackets(completionHandler: $0) },
+                                                               write: { flow.writePackets($0, withProtocols: $1) })
+                            self.packets?.start()
                             try self.startCore(node, addresses: addresses)
                             self.installWatchdog()
                             self.previousPath = self.defaultPath
@@ -97,12 +103,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let code = (error as? VPNCredentialFailure)?.status ?? Int32(clamping: (error as NSError).code)
         Logger(subsystem: "dev.vibemonitoring.app.tunnel", category: "startup")
             .error("Tunnel startup failed at \(stage, privacy: .public); code \(code, privacy: .public)")
+        _ = try? XrayCore.invoke("stopXray")
+        packets?.stop(); packets = nil
+        running = false
         completionHandler(VPNError.invalidConfiguration)
     }
 
     private func startCore(_ node: VPNNode, addresses: [String]) throws {
-        // The pinned core duplicates this descriptor itself and closes only its copy on stop.
-        let fd = try tunnelDescriptor()
+        // Xray reads only our local socket; NEPacketTunnelFlow owns the system's packet channel.
+        guard let packets else { throw VPNError.providerUnavailable }
+        let fd = packets.descriptor
         let observing = routing.observes
         if !observing { closeTrafficLog() }
         traffic.setObserving(observing)
@@ -164,6 +174,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let network = defaultPath?.status == .satisfied
         lastProbePassed = passed
         lastProbeMilliseconds = milliseconds
+        if let counts = packets?.counters() {
+            healthLog.notice("Packet path; server probe \(passed ? "passed" : "failed", privacy: .public); system-to-core \(counts.toCore, privacy: .public)/\(counts.fromSystem, privacy: .public); core-to-system \(counts.toSystem, privacy: .public)/\(counts.fromCore, privacy: .public); dropped \(counts.dropped, privacy: .public)")
+        }
         if passed { diagnostics.probesPassed = (diagnostics.probesPassed ?? 0) + 1 }
         else { diagnostics.probesFailed = (diagnostics.probesFailed ?? 0) + 1 }
         let wasStuck = recovery.needsReconnect
@@ -284,6 +297,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             self.pathObservation = nil
             _ = try? XrayCore.invoke("stopXray")
             self.running = false
+            self.packets?.stop(); self.packets = nil
+            self.interfaceName = nil
             self.traffic.setObserving(false)
             self.closeTrafficLog()
             completionHandler()
@@ -350,7 +365,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             var health = VPNProviderHealth(nodeID: self.node?.id ?? "", running: self.running,
                                            reasserting: self.reasserting, issue: self.issue)
             health.interfaceName = self.interfaceName
-            health.diagnostics = self.diagnostics
+            var diagnostics = self.diagnostics
+            diagnostics.packetFlow = self.packets?.counters()
+            health.diagnostics = diagnostics
             health.routingFingerprint = self.routing.fingerprint
             health.physicalNetwork = self.defaultPath.map { $0.status == .satisfied }
             health.lastProbePassed = self.lastProbePassed
@@ -407,18 +424,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         if let path = trafficLogPath { unlink(path) }
     }
 
-    private func tunnelDescriptor() throws -> Int32 {
-        // Identify our process's utun socket through public Darwin socket APIs, not KVC on packetFlow.
+    private func tunnelInterface() throws -> String {
+        // Socket metadata is used only to identify the interface for the lock, never to read/write packets.
+        var names = Set<String>()
         for fd: Int32 in 0..<min(getdtablesize(), 4_096) {
             var name = [CChar](repeating: 0, count: Int(IFNAMSIZ))
             var length = socklen_t(name.count)
             if getsockopt(fd, SYSPROTO_CONTROL, 2, &name, &length) == 0,
-               String(cString: name).hasPrefix("utun") {
-                interfaceName = String(cString: name)
-                return fd
-            }
+               String(cString: name).hasPrefix("utun") { names.insert(String(cString: name)) }
         }
-        throw VPNError.providerUnavailable
+        guard names.count == 1, let name = names.first else { throw VPNError.providerUnavailable }
+        return name
     }
 }
 

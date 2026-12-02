@@ -295,6 +295,10 @@ private struct VPNDiagnosticsView: View {
                  + (diagnostics.lastRestart.map { " · last restart: \($0.rawValue)" } ?? ""))
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        if let counts = store.providerDiagnostics?.packetFlow {
+            Text("Packets · system → Xray \(counts.toCore)/\(counts.fromSystem) · Xray → system \(counts.toSystem)/\(counts.fromCore) · dropped \(counts.dropped)")
+                .font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         HStack {
             Button("Test DNS / HTTPS latency") { store.checkNetwork() }.disabled(store.checkingNetwork)
             if store.checkingNetwork { ProgressView().controlSize(.small) }

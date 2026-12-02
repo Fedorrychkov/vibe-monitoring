@@ -7,6 +7,7 @@ VIBE_BUILD_VPN=1 swift build -c release --product VibeMonitoring
 VIBE_BUILD_VPN=1 swift build -c release --product VibeTunnel
 VIBE_BUILD_VPN=1 swift build -c release --product VibeLock
 VIBE_BUILD_VPN=1 swift run -c release vibe-vpn-check
+python3 scripts/check-packet-path.py
 VPN_BIN_DIR="$(VIBE_BUILD_VPN=1 swift build -c release --show-bin-path)"
 VPN_APP_DIR="$PWD/dist/VibeMonitoring-VPN.app"
 VPN_EXTENSION_DIR="$VPN_APP_DIR/Contents/Library/SystemExtensions/dev.vibemonitoring.app.tunnel.systemextension"
@@ -27,7 +28,7 @@ app=Path(sys.argv[1])
 base={
     'CFBundleIdentifier':'dev.vibemonitoring.app', 'CFBundleName':'VibeMonitoring',
     'CFBundleDisplayName':'VibeMonitoring', 'CFBundleExecutable':'VibeMonitoring', 'CFBundleIconFile':'AppIcon',
-    'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':'0.3.15', 'CFBundleVersion':'20',
+    'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':'0.3.16', 'CFBundleVersion':'21',
     'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSHighResolutionCapable':True,
     'NSPrincipalClass':'NSApplication','NSAppTransportSecurity':{'NSAllowsLocalNetworking':True},
     'NSSystemExtensionUsageDescription':'VibeMonitoring uses a separate VPN component to tunnel network traffic independently of the menu app.',
@@ -38,10 +39,10 @@ extension=app/'Contents/Library/SystemExtensions/dev.vibemonitoring.app.tunnel.s
 extension.write_bytes(plistlib.dumps({
     'CFBundleIdentifier':'dev.vibemonitoring.app.tunnel','CFBundleName':'VibeMonitoring Tunnel',
     'CFBundleExecutable':'VibeTunnel','CFBundlePackageType':'SYSX',
-    'CFBundleShortVersionString':'0.3.15','CFBundleVersion':'20','LSMinimumSystemVersion':'13.0',
+    'CFBundleShortVersionString':'0.3.16','CFBundleVersion':'21','LSMinimumSystemVersion':'13.0',
     'NSSystemExtensionUsageDescription':'VibeMonitoring tunnels network traffic through the VPN server you select.',
     'NetworkExtension':{
-        'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.tunnel.20',
+        'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.tunnel.21',
         'NEProviderClasses':{'com.apple.networkextension.packet-tunnel':'VibePacketTunnelProvider'},
     },
 }))
@@ -49,10 +50,10 @@ lock=app/'Contents/Library/SystemExtensions/dev.vibemonitoring.app.lock.systemex
 lock.write_bytes(plistlib.dumps({
     'CFBundleIdentifier':'dev.vibemonitoring.app.lock','CFBundleName':'VibeMonitoring Network Lock',
     'CFBundleExecutable':'VibeLock','CFBundlePackageType':'SYSX',
-    'CFBundleShortVersionString':'0.3.15','CFBundleVersion':'20','LSMinimumSystemVersion':'13.0',
+    'CFBundleShortVersionString':'0.3.16','CFBundleVersion':'21','LSMinimumSystemVersion':'13.0',
     'NSSystemExtensionUsageDescription':'VibeMonitoring blocks direct network traffic until you explicitly allow it.',
     'NetworkExtension':{
-        'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.lock.20',
+        'NEMachServiceName':'$(TeamIdentifierPrefix)dev.vibemonitoring.app.lock.21',
         'NEProviderClasses':{'com.apple.networkextension.filter-packet':'VibePacketLockProvider'},
     },
 }))

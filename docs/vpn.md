@@ -1,6 +1,6 @@
 # Experimental built-in VPN
 
-**Status: experimental 0.3.15 development candidate (build 20). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
+**Status: experimental 0.3.16 development candidate (build 21). Earlier builds connected on one Mac but had intermittent HTTPS stalls and a network-recovery failure requiring a reboot. The new recovery path and crash/leak behavior still need device checks.** A successful compile, signature or green unit test is not a protection guarantee.
 
 A separate packet-filter system extension implements the experimental persistent network lock. Its contract, recovery steps and outstanding enforcement checks are in [network-lock.md](network-lock.md). Closing the app preserves protection intent. An explicitly permitted direct-access transition retires our VPN profile and disables our filter.
 
@@ -9,7 +9,7 @@ The candidate uses pinned XTLS/libXray v26.11.9 inside a macOS packet-tunnel sys
 ## Implemented paths
 
 - HTTPS subscription import, plain/Base64 share-link lists, up to 4 MiB and 200 nodes. Cookies and redirects are not used. Failed imports keep the last saved subscription.
-- VLESS TLS/Reality, VMessAEAD and Trojan with compatible TCP/RAW, WebSocket, gRPC or HTTPUpgrade settings. Four fictional native-core fixtures cover VLESS/TLS, Reality/TCP, VMessAEAD/WS and Trojan/TLS.
+- VLESS TLS/Reality, VMessAEAD and Trojan with compatible TCP/RAW, WebSocket, gRPC or HTTPUpgrade settings. Six fictional constructor fixtures cover VLESS/TLS, Reality/TCP, VMessAEAD/WS, Trojan/TLS and two XHTTP variants in three routing modes. Offline packet fixtures additionally exercise IPv4/IPv6 DNS and IPv4 TCP/HTTP against loopback servers.
 - XHTTP validation follows the pinned core: `extra` replaces the direct settings; separate download streams require an explicit matching address/port, XHTTP transport, TLS or REALITY, and no further download stream. Stream address/port overrides must match the node.
 - XHTTP is supported when every connection goes to the node itself over TCP: a separate `downloadSettings` connection must use the same host and port with TLS or REALITY, and HTTP/3 (`alpn` h3, UDP) is not supported because the network lock only allows TCP to the server. Legacy VMess QR JSON, arbitrary Xray JSON, Clash/YAML, FinalMask and advanced chained configurations are **not supported by this first candidate**. Unsupported nodes are omitted; an empty result fails. TLS verification cannot be disabled. Confirm your provider's exported format before depending on import.
 - Subscription URL and nodes live in the app's private user Keychain item. Authenticated XPC passes the selected node to the system extension before a VPN configuration is enabled. Both peers require the exact bundle ID and signing team. The extension, rather than the unprivileged menu app, writes to the file-based System Keychain with an access list for its own signed code. The OS VPN profile holds the reference, node hash and validated numeric server IP addresses. A system extension cannot read the user's Data Protection Keychain. [Apple keychain contexts](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
@@ -194,6 +194,10 @@ Unit tests cover transition order and failures. Compile, signing and notarizatio
 - **Failover.** Off by default. When on, the app switches to the fastest recently healthy server, at most once per 5 minutes and three times per 30 minutes; otherwise it shows a suggestion and a notification.
 
 On-device checks still required: direct sites with the lock confirmed, lock closing after a tunnel crash with direct rules active, suggestions with each supported browser, automatic switching on a real outage. Per-app routing needs a transparent-proxy system extension and a separate provisioning capability; it is not part of this change.
+
+## Packet-flow transport (0.3.16 candidate)
+
+The tunnel now exchanges IP packets through `NEPacketTunnelFlow.readPackets` / `writePackets`. A bounded local datagram pair carries Darwin-framed packets to Xray; the system utun descriptor is used only to identify the interface for the lock. The old direct utun-FD path is no longer used for packet I/O. See [evidence, tests and remaining device checks](packet-flow.md). This candidate has not yet been validated on the affected Mac.
 
 ## JSON subscriptions (planned)
 

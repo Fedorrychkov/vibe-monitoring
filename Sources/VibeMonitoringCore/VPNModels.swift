@@ -158,6 +158,7 @@ public struct VPNProviderDiagnostics: Codable, Sendable {
     public var probesFailed: Int? = nil
     /// Renewals the network lock refused; each one closes the tunnel's interface in the filter.
     public var lockRejections: Int? = nil
+    public var packetFlow: VPNPacketBridge.Counters? = nil
     public init() {}
 }
 

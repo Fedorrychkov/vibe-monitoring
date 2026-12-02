@@ -4,6 +4,8 @@ Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-mon
 
 ## Development candidate
 
+The `fix/packet-flow-bridge` branch targets **0.3.16 (build 21)**. It replaces direct system-utun FD I/O with the public packet-flow API and exposes aggregate packet counters. Local tests and offline loopback fixtures do not establish that the real-device outage is fixed. See [packet-flow investigation](packet-flow.md).
+
 The `dev` branch targets **0.3.15 (build 20)**: XHTTP subscriptions and experimental Gemini CLI, Qwen Code, OpenCode, Cline/Roo readers. It does not import arbitrary JSON profiles. XHTTP has synthetic checks against the pinned engine; new readers have fixture tests but still need real-installation validation. The network lock's outstanding device checks below remain applicable. Development builds are not the published 0.3.14 release.
 
 ## Install a downloaded build
