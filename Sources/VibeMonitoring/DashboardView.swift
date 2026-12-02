@@ -172,9 +172,9 @@ struct SessionCard: View {
                         Text(session.agent.title).foregroundStyle(.secondary)
                         Text("·").foregroundStyle(.tertiary)
                         Text(phase.title).foregroundStyle(phase.color)
-                        if session.backgroundAgents > 0 {
+                        if session.activeSubagentCount > 0 {
                             Text("·").foregroundStyle(.tertiary)
-                            Text(session.backgroundAgents == 1 ? "1 background agent" : "\(session.backgroundAgents) background agents")
+                            Text(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
                                 .foregroundStyle(.secondary)
                         }
                         if let date = session.statusTimestamp {

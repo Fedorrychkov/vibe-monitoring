@@ -167,6 +167,50 @@ final class AgentScannerTests: XCTestCase {
         XCTAssertEqual(finished.backgroundAgents, 0)
     }
 
+    func testClaudeForegroundAndBackgroundSubagentsUseTranscriptCompletion() async throws {
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-01T12:00:00Z"))
+        let subagents = directory.appendingPathComponent("projects/-demo-billing/session-1/subagents")
+        func agent(_ id: String, kind: String, finished: Bool = false, stop: String) throws -> URL {
+            let transcript = subagents.appendingPathComponent("agent-\(id).jsonl")
+            try write([
+                user("Work", at: "00"),
+                assistant("step", stop: stop, at: "02").merging(["isSidechain": true]) { $1 },
+            ], to: transcript)
+            try JSONSerialization.data(withJSONObject: ["requestShape": kind, "finished": finished])
+                .write(to: transcript.deletingPathExtension().appendingPathExtension("meta.json"))
+            try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(300)], ofItemAtPath: transcript.path)
+            return transcript
+        }
+        try write([user("Start", at: "00"), assistant("parent", stop: "end_turn", at: "05")], to: claudeJournal)
+        let liveForeground = try agent("foreground-live", kind: "foreground", stop: "tool_use")
+        let liveBackground = try agent("background-live", kind: "background", stop: "tool_use")
+        _ = try agent("foreground-completed", kind: "foreground", stop: "end_turn")
+        _ = try agent("background-completed", kind: "background", stop: "end_turn")
+        _ = try agent("metadata-finished", kind: "foreground", finished: true, stop: "tool_use")
+
+        let scanner = ClaudeScanner(format: ClaudeJournalFormat())
+        let now = start.addingTimeInterval(360)
+        let first = await scanner.scan(home: directory, now: now)
+        let running = try XCTUnwrap(first.sessions.first)
+        XCTAssertEqual(first.sessions.count, 1, "Subagents stay attached to their parent")
+        XCTAssertEqual(running.foregroundAgents, 1)
+        XCTAssertEqual(running.backgroundAgents, 1)
+        XCTAssertEqual(running.activeSubagentCount, 2)
+        XCTAssertEqual(running.phase, .running)
+
+        // The parent file does not change; ending a child must still be noticed on the next scan.
+        try append([assistant("done", stop: "end_turn", at: "08")], to: liveForeground)
+        try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(320)], ofItemAtPath: liveForeground.path)
+        let second = await scanner.scan(home: directory, now: now)
+        XCTAssertEqual(second.sessions.first?.foregroundAgents, 0)
+        XCTAssertEqual(second.sessions.first?.activeSubagentCount, 1)
+        try append([assistant("done", stop: "end_turn", at: "09")], to: liveBackground)
+        try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(330)], ofItemAtPath: liveBackground.path)
+        let third = await scanner.scan(home: directory, now: now)
+        XCTAssertEqual(third.sessions.first?.activeSubagentCount, 0)
+        XCTAssertEqual(third.sessions.first?.phase, .completed)
+    }
+
     func testClaudeLongTurnBeforeTailIsRecoveredWithoutDoubleCountingUsage() async throws {
         try write([
             user("Long task", at: "00"),

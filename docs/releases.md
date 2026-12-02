@@ -4,6 +4,8 @@ Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-mon
 
 ## Development candidate
 
+The local `release/0.3.18` candidate targets **0.3.18 (build 23)**. It fixes a missed case in 0.3.17: active Claude Code `foreground` subagents are now counted alongside background subagents. A terminal response in the child transcript also closes its activity when metadata is not updated. The footer badge is now “subagents”, with separate foreground/background counters in the CLI.
+
 The local `release/0.3.17` candidate targets **0.3.17 (build 22)**. It includes the 0.3.16 packet-flow bridge, Claude Code background-agent activity, and the app version/build in the dashboard footer. Only metadata explicitly identifying a background agent is counted; missing/unknown request shapes are not treated as active background work. The original background-agent change is `3ece23f`. This candidate is not a published release and does not establish that device VPN recovery or leak checks have passed.
 
 The `fix/packet-flow-bridge` branch targets **0.3.16 (build 21)**. It replaces direct system-utun FD I/O with the public packet-flow API and exposes aggregate packet counters. Local tests and offline loopback fixtures do not establish that the real-device outage is fixed. See [packet-flow investigation](packet-flow.md).

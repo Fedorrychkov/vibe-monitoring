@@ -110,11 +110,12 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         }
     }
 
-    /// The main turn can end while agents started with `run_in_background` keep working. Their transcripts are
+    /// Foreground and background subagents are shown on their parent session. Their transcripts are
     /// `<session id>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` gaining `finished` or
     /// `stoppedByUser` when they stop. Background shell commands are not counted: dev servers run for hours.
     public func refresh(_ session: inout CodexSession, file: URL, state: State, modified: Date, now: Date) {
         session.backgroundAgents = 0
+        session.foregroundAgents = 0
         let quietSince = session.stateChangedAt ?? modified
         guard now.timeIntervalSince(quietSince) < 12 * 3600 else { return }
         let directory = file.deletingPathExtension().appendingPathComponent("subagents", isDirectory: true)
@@ -130,9 +131,11 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
                   values.isRegularFile == true, let written = values.contentModificationDate,
                   now.timeIntervalSince(written) < Self.backgroundAgentWindow,
                   written > state.notified[String(name.dropFirst("agent-".count))] ?? .distantPast,
-                  Self.isBackgroundAgentOpen(meta: entry.deletingPathExtension().appendingPathExtension("meta.json"))
+                  let kind = Self.openSubagentKind(meta: entry.deletingPathExtension().appendingPathExtension("meta.json")),
+                  hasOpenSubagentTurn(in: entry)
             else { continue }
-            session.backgroundAgents += 1
+            if kind == "background" { session.backgroundAgents += 1 }
+            else { session.foregroundAgents += 1 }
             newest = max(newest ?? written, written)
         }
         guard let newest else { return }
@@ -143,11 +146,35 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         }
     }
 
-    static func isBackgroundAgentOpen(meta: URL) -> Bool {
+    static func openSubagentKind(meta: URL) -> String? {
         guard let data = try? Data(contentsOf: meta),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-        return object["requestShape"] as? String == "background"
-            && object["finished"] as? Bool != true && object["stoppedByUser"] as? Bool != true
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let kind = object["requestShape"] as? String,
+              kind == "background" || kind == "foreground",
+              object["finished"] as? Bool != true, object["stoppedByUser"] as? Bool != true else { return nil }
+        return kind
+    }
+
+    private func hasOpenSubagentTurn(in file: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        guard let size = try? handle.seekToEnd() else { return false }
+        let offset = size > 64 * 1024 ? size - 64 * 1024 : 0
+        guard (try? handle.seek(toOffset: offset)) != nil,
+              let data = try? handle.readToEnd() else { return false }
+        var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
+        if offset > 0, !lines.isEmpty { lines.removeFirst() }
+        // Missing terminal metadata is common; a final answer in the transcript still closes the agent.
+        var open = true
+        for line in lines {
+            guard let record = try? decoder.decode(ClaudeRecord.self, from: Data(line)) else { continue }
+            switch classify(record) {
+            case .finished, .interrupted: open = false
+            case .prompt, .activity, .needsAttention: open = true
+            case .ignored: break
+            }
+        }
+        return open
     }
 
     static func notifiedTask(_ text: String?) -> String? {

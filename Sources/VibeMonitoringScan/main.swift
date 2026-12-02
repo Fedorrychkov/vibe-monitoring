@@ -38,11 +38,15 @@ struct ScanCommand {
             snapshot = ScanSnapshot.merged(parts, reportMissing: arguments.contains("--home") ? [.codex] : [])
         }
         let byAgent = Dictionary(grouping: snapshot.sessions, by: \.agent.rawValue).mapValues { sessions -> [String: Any] in
-            [
+            let backgroundAgents = sessions.reduce(0) { $0 + $1.backgroundAgents }
+            let foregroundAgents = sessions.reduce(0) { $0 + $1.foregroundAgents }
+            return [
                 "sessions": sessions.count,
                 "phaseCounts": Dictionary(grouping: sessions, by: { $0.displayPhase().rawValue }).mapValues(\.count),
                 "tokenSnapshots": sessions.filter { $0.usage != nil }.count,
-                "backgroundAgents": sessions.reduce(0) { $0 + $1.backgroundAgents },
+                "backgroundAgents": backgroundAgents,
+                "foregroundAgents": foregroundAgents,
+                "activeSubagents": backgroundAgents + foregroundAgents,
             ]
         }
         var worktrees: Any = NSNull()
