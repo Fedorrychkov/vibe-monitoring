@@ -21,6 +21,7 @@ Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model u
 
 - **Waiting for approval.** Only Cline and Roo Code write that a task stopped to ask for approval or an answer; those tasks show as *Needs attention*. Gemini CLI, Qwen Code, OpenCode and the Cline SDK engine keep approval prompts in memory, so a turn waiting for approval looks like an active turn.
 - **Crashes.** No agent marks a crash. A turn that stops producing writes is shown as *No recent signal* after three minutes, as for Codex and Claude Code.
+- **Claude Code background agents.** Agents started with `run_in_background` keep working after the main turn ends. Their transcripts are `<session id>/subagents/agent-<id>.jsonl`. The session stays *Running* while one of them has written in the last 20 minutes, its `agent-<id>.meta.json` has neither `finished` nor `stoppedByUser`, and the main transcript has no `<task-notification>` for it after that write. Background shell commands are not counted: they are often dev servers that run for hours.
 - **Tokens.** Gemini CLI and Qwen Code record usage per response; totals cover the part of the chat that was read (the last 2 MiB of a long chat). OpenCode and Cline keep running totals. Roo Code records the provider profile name instead of a model ID.
 - **Limits.** None of these agents store plan limits locally, so they are not in the Usage limits card.
 

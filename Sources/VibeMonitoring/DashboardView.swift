@@ -164,6 +164,11 @@ struct SessionCard: View {
                         Text(session.agent.title).foregroundStyle(.secondary)
                         Text("·").foregroundStyle(.tertiary)
                         Text(phase.title).foregroundStyle(phase.color)
+                        if session.backgroundAgents > 0 {
+                            Text("·").foregroundStyle(.tertiary)
+                            Text(session.backgroundAgents == 1 ? "1 background agent" : "\(session.backgroundAgents) background agents")
+                                .foregroundStyle(.secondary)
+                        }
                         if let date = session.statusTimestamp {
                             Text("·").foregroundStyle(.tertiary)
                             if phase != .completed && phase != .interrupted {

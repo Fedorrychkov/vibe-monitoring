@@ -120,6 +120,51 @@ final class AgentScannerTests: XCTestCase {
         XCTAssertEqual(snapshot.sessions.first?.phase, .completed)
     }
 
+    func testClaudeBackgroundAgentKeepsFinishedSessionRunning() async throws {
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-01-01T12:00:00Z"))
+        let subagents = directory.appendingPathComponent("projects/-demo-billing/session-1/subagents")
+        func agent(_ id: String, meta: [String: Any], writtenAt offset: TimeInterval) throws {
+            let transcript = subagents.appendingPathComponent("agent-\(id).jsonl")
+            try write([user("Build the app", at: "00")], to: transcript)
+            try JSONSerialization.data(withJSONObject: meta).write(to: subagents.appendingPathComponent("agent-\(id).meta.json"))
+            try FileManager.default.setAttributes([.modificationDate: start.addingTimeInterval(offset)], ofItemAtPath: transcript.path)
+        }
+        try write([
+            user("Ship it", at: "00"),
+            assistant("main", stop: "end_turn", at: "05"),
+        ], to: claudeJournal)
+        let background: [String: Any] = ["agentType": "general-purpose", "requestShape": "background"]
+        try agent("live", meta: background, writtenAt: 300)
+        try agent("done", meta: background.merging(["finished": true]) { $1 }, writtenAt: 300)
+        try agent("stopped", meta: background.merging(["stoppedByUser": true]) { $1 }, writtenAt: 300)
+        try agent("inline", meta: ["requestShape": "foreground"], writtenAt: 300)
+        try agent("gone", meta: background, writtenAt: 300 - ClaudeJournalFormat.backgroundAgentWindow - 600)
+        try agent("notified", meta: background, writtenAt: 2)
+
+        let scanner = ClaudeScanner(format: ClaudeJournalFormat())
+        let now = start.addingTimeInterval(360)
+        let runningScan = await scanner.scan(home: directory, now: now).sessions.first
+        let running = try XCTUnwrap(runningScan)
+        XCTAssertEqual(running.phase, .running)
+        XCTAssertEqual(running.backgroundAgents, 2, "live and notified (not yet notified in the transcript)")
+        XCTAssertEqual(running.lastActivity, start.addingTimeInterval(300))
+        XCTAssertEqual(running.displayPhase(at: now), .running)
+
+        // The notification for "notified" arrives after its last write; "live" goes quiet past the window.
+        try append([
+            user("<task-notification>\n<task-id>notified</task-id>\n<status>completed</status>\n</task-notification>", at: "10"),
+            assistant("main-2", stop: "end_turn", at: "12"),
+        ], to: claudeJournal)
+        let oneScan = await scanner.scan(home: directory, now: now).sessions.first
+        let one = try XCTUnwrap(oneScan)
+        XCTAssertEqual(one.backgroundAgents, 1)
+        let later = start.addingTimeInterval(300 + ClaudeJournalFormat.backgroundAgentWindow + 1)
+        let finishedScan = await scanner.scan(home: directory, now: later).sessions.first
+        let finished = try XCTUnwrap(finishedScan)
+        XCTAssertEqual(finished.phase, .completed)
+        XCTAssertEqual(finished.backgroundAgents, 0)
+    }
+
     func testClaudeLongTurnBeforeTailIsRecoveredWithoutDoubleCountingUsage() async throws {
         try write([
             user("Long task", at: "00"),

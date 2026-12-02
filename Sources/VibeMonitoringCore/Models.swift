@@ -107,6 +107,8 @@ public struct CodexSession: Identifiable, Sendable {
     public var limitsObservedAt: Date?
     public var plan: String?
     public var isPartialHistory = true
+    /// Background subagents still working after the main turn ended (Claude Code).
+    public var backgroundAgents = 0
 
     public init(id: String, agent: AgentKind = .codex) {
         self.id = id

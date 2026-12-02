@@ -22,6 +22,8 @@ public protocol JournalFormat: Sendable {
     func turnEvent(in line: Data) -> Bool?
     /// Called on every scan, also for unchanged files, so time-derived state stays current.
     func refresh(_ session: inout CodexSession, state: State, modified: Date, now: Date)
+    /// Same as `refresh`, for formats that also look at files next to the journal.
+    func refresh(_ session: inout CodexSession, file: URL, state: State, modified: Date, now: Date)
 }
 
 public extension JournalFormat {
@@ -30,6 +32,9 @@ public extension JournalFormat {
     var recoversTurnStart: Bool { false }
     func turnEvent(in line: Data) -> Bool? { nil }
     func refresh(_ session: inout CodexSession, state: State, modified: Date, now: Date) {}
+    func refresh(_ session: inout CodexSession, file: URL, state: State, modified: Date, now: Date) {
+        refresh(&session, state: state, modified: modified, now: now)
+    }
 }
 
 public actor JournalScanner<Format: JournalFormat> {
@@ -100,7 +105,7 @@ public actor JournalScanner<Format: JournalFormat> {
         let sessions = selected.compactMap { entry -> CodexSession? in
             guard let cursor = cursors[entry.0] else { return nil }
             var session = cursor.session
-            format.refresh(&session, state: cursor.state, modified: cursor.modified, now: now)
+            format.refresh(&session, file: entry.0, state: cursor.state, modified: cursor.modified, now: now)
             return session
         }
         let issue = errors == 0 ? nil : "Some local \(format.agent.title) journals could not be read. Their last known data may be stale."

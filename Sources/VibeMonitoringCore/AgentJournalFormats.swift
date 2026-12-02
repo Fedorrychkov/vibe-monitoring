@@ -14,7 +14,12 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         var messageUsage = TokenUsage()
         var totals = TokenUsage()
         var turnStartedAt: Date?
+        /// Last `<task-notification>` per background task id, seen in the main transcript.
+        var notified: [String: Date] = [:]
     }
+
+    /// A background subagent that has not written for this long is treated as gone (killed with its session).
+    public static let backgroundAgentWindow: TimeInterval = 20 * 60
 
     private let decoder = JSONDecoder()
     private let fractional = ISO8601DateFormatter()
@@ -72,6 +77,9 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
                 }
             }
         }
+        if record.type == "user", let id = Self.notifiedTask(record.message?.content?.firstText) {
+            state.notified[id] = max(state.notified[id] ?? .distantPast, date ?? .distantPast)
+        }
         guard (date ?? .distantPast) >= (session.stateChangedAt ?? .distantPast) else { return }
         switch classify(record) {
         case .prompt:
@@ -100,6 +108,54 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         case .ignored:
             break
         }
+    }
+
+    /// The main turn can end while agents started with `run_in_background` keep working. Their transcripts are
+    /// `<session id>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` gaining `finished` or
+    /// `stoppedByUser` when they stop. Background shell commands are not counted: dev servers run for hours.
+    public func refresh(_ session: inout CodexSession, file: URL, state: State, modified: Date, now: Date) {
+        session.backgroundAgents = 0
+        let quietSince = session.stateChangedAt ?? modified
+        guard now.timeIntervalSince(quietSince) < 12 * 3600 else { return }
+        let directory = file.deletingPathExtension().appendingPathComponent("subagents", isDirectory: true)
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        var newest: Date?
+        for entry in entries where entry.pathExtension == "jsonl" {
+            let name = entry.deletingPathExtension().lastPathComponent
+            guard name.hasPrefix("agent-"),
+                  let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]),
+                  values.isRegularFile == true, let written = values.contentModificationDate,
+                  now.timeIntervalSince(written) < Self.backgroundAgentWindow,
+                  written > state.notified[String(name.dropFirst("agent-".count))] ?? .distantPast,
+                  Self.isBackgroundAgentOpen(meta: entry.deletingPathExtension().appendingPathExtension("meta.json"))
+            else { continue }
+            session.backgroundAgents += 1
+            newest = max(newest ?? written, written)
+        }
+        guard let newest else { return }
+        if newest > session.lastActivity ?? .distantPast { session.lastActivity = newest }
+        if session.phase == .completed || session.phase == .interrupted || session.phase == .unknown {
+            session.phase = .running
+            session.turnDuration = nil
+        }
+    }
+
+    static func isBackgroundAgentOpen(meta: URL) -> Bool {
+        guard let data = try? Data(contentsOf: meta),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return object["requestShape"] as? String != "foreground"
+            && object["finished"] as? Bool != true && object["stoppedByUser"] as? Bool != true
+    }
+
+    static func notifiedTask(_ text: String?) -> String? {
+        guard let text, text.hasPrefix("<task-notification>"),
+              let open = text.range(of: "<task-id>"),
+              let close = text.range(of: "</task-id>", range: open.upperBound..<text.endIndex) else { return nil }
+        let id = text[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespaces)
+        return id.isEmpty ? nil : id
     }
 
     private enum Kind { case prompt, activity, finished, interrupted, needsAttention, ignored }

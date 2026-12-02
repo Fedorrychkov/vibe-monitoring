@@ -42,6 +42,7 @@ struct ScanCommand {
                 "sessions": sessions.count,
                 "phaseCounts": Dictionary(grouping: sessions, by: { $0.displayPhase().rawValue }).mapValues(\.count),
                 "tokenSnapshots": sessions.filter { $0.usage != nil }.count,
+                "backgroundAgents": sessions.reduce(0) { $0 + $1.backgroundAgents },
             ]
         }
         var worktrees: Any = NSNull()
