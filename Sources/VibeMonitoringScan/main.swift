@@ -6,8 +6,9 @@ struct ScanCommand {
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.contains("--help") {
-            print("Usage: vibe-monitoring-scan [--home CODEX_HOME] [--claude-home DIR] [--cursor-home DIR] [--gemini-home DIR] [--qwen-home DIR] [--opencode-home DIR] [--worktrees] [--demo]")
+            print("Usage: vibe-monitoring-scan [--home CODEX_HOME] [--claude-home DIR] [--cursor-home DIR] [--gemini-home DIR] [--qwen-home DIR] [--opencode-home DIR] [--worktrees] [--processes] [--benchmark N] [--demo]")
             print("--worktrees adds aggregate git worktree counts by owner (read-only).")
+            print("--processes adds CPU and memory of agent sessions, agent apps and heavy processes (names only, no arguments).")
             print("--benchmark N repeats each warm scanner N times and prints milliseconds per scan, as the app polls.")
             print("Prints aggregate local status counts for Codex, Claude Code, Grok Build (Cursor), Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. No prompts, paths, IDs or credentials are printed.")
             return
@@ -72,6 +73,37 @@ struct ScanCommand {
                 "scanSeconds": (Date().timeIntervalSince(started) * 10).rounded() / 10,
             ] as [String: Any]
         }
+        var load: Any = NSNull()
+        if arguments.contains("--processes"), !arguments.contains("--demo") {
+            let sampler = ProcessSampler(window: 3)
+            _ = await sampler.sample()
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let clock = ContinuousClock()
+            var sample: ProcessLoadSnapshot?
+            let elapsed = await clock.measure { sample = await sampler.sample() }
+            let report = ProcessLoadReport(snapshot: sample!, sessions: snapshot.sessions)
+            func describe(_ group: LoadGroup) -> [String: Any] {
+                var kind: String
+                switch group.kind {
+                case .session(let identity): kind = "session:" + (identity.split(separator: ":").first.map(String.init) ?? "")
+                case .agent(let agent): kind = "agent:" + agent.rawValue
+                case .agentApp: kind = "app:" + group.title
+                case .other: kind = "other:" + group.title
+                }
+                return ["kind": kind, "cpu": (group.cpu * 10).rounded() / 10, "memoryMB": group.memory >> 20,
+                        "processes": group.processCount, "busiest": group.busiest]
+            }
+            load = [
+                "readable": report.snapshot.processes.count,
+                "unreadable": report.snapshot.unreadable,
+                "systemCPU": report.snapshot.systemCPU.map { ($0 * 1000).rounded() / 10 } as Any? ?? NSNull(),
+                "memoryUsedGB": report.snapshot.memoryUsed.map { (Double($0) / 1e8).rounded() / 10 } as Any? ?? NSNull(),
+                "pressure": report.snapshot.pressure.map { "\($0)" } as Any? ?? NSNull(),
+                "sessions": report.sessions.values.sorted { $0.cpu > $1.cpu }.map(describe),
+                "listed": report.groups.map(describe),
+                "sampleMilliseconds": (Double(elapsed.components.attoseconds) / 1e14).rounded() / 10,
+            ] as [String: Any]
+        }
         let counts = Dictionary(grouping: snapshot.sessions, by: { $0.displayPhase().rawValue }).mapValues(\.count)
         let result: [String: Any] = [
             "sessions": snapshot.sessions.count,
@@ -83,6 +115,7 @@ struct ScanCommand {
             "issue": snapshot.issue as Any? ?? NSNull(),
             "demo": arguments.contains("--demo"),
             "worktrees": worktrees,
+            "processLoad": load,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]),
            let text = String(data: data, encoding: .utf8) { print(text) }

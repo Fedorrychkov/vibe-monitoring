@@ -93,7 +93,7 @@ struct VibeMonitoringApp: App {
         }.defaultSize(width: 680, height: 720)
 
         Window("VibeMonitoring Settings", id: "preferences") {
-            PreferencesView(store: store, worktrees: store.worktrees)
+            PreferencesView(store: store, worktrees: store.worktrees, load: store.load)
         }.windowResizability(.contentSize)
     }
 }

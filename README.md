@@ -20,6 +20,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 - Last reported short and long usage windows, when present in the journals.
 - **Usage limits** card: Codex limits from its journals and Claude Code 5-hour/weekly limits through an optional status line bridge. Cursor does not store usage locally and is shown as unavailable.
 - **Agent worktrees** window: linked git worktrees of repositories agents work in, grouped by repository and by the agent that likely created them, with uncommitted/unpushed/merged state, active-session links, on-demand disk usage, Finder/Terminal/editor shortcuts and `git worktree prune` for records whose folders are gone.
+- **Load** card: CPU and memory of agent sessions (including the builds and tools they start), agent apps such as T3 Code, Claude, Codex or Cursor, and any other process that is heavy (25% of a core for about 10 seconds, or 1.5 GB). The session card shows its agent's load, and a session whose journal is quiet but whose processes are busy stays *Running*. Can be turned off in Settings.
 - Optional notifications when a turn observed as active finishes.
 - Custom Codex home directory, refresh controls and a separate dashboard window.
 - A demo mode using fictional data for screenshots and development.
@@ -130,6 +131,7 @@ Dollar costs are intentionally not inferred from a model name or subscription pl
 - Preferences store the selected Codex directory, notification toggle and non-secret Quickping server origin in macOS UserDefaults.
 - VPN routing suggestions are off by default. When on, the app reads the active browser tab's address via Apple Events and the tunnel reads site names from Xray's log through a FIFO; both stay in memory for 30 minutes and are never written or sent. Connection history (`~/Library/Application Support/VibeMonitoring/vpn-history.json`) holds check results and server names only.
 - The VPN candidate stores the subscription in the user's Keychain. Before enabling a VPN configuration, the app resolves the selected server and sends its credentials to the system extension over XPC with signing requirements on both peers. The system extension writes credentials to the file-based System Keychain, accessible to its own signed code. VPN preferences contain a persistent Keychain reference, a non-secret node ID and validated server IP addresses; no subscription URLs or credential UUIDs are written there.
+- The Load card reads the current user's process table locally every 3 seconds (libproc, no privileges). Only program and app names, CPU and memory are shown; command arguments are read only for `node`/`bun` to recognise an agent package and are not displayed or kept. Other users' system processes are not readable and count only in the totals.
 - Project folder names appear locally in the UI and, if enabled, finish notifications. Use `--demo` for public screenshots.
 
 ## Next modules

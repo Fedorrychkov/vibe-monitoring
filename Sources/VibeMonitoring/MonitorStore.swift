@@ -21,6 +21,7 @@ final class MonitorStore: ObservableObject {
     let quickping: QuickpingStore
     let vpn: VPNStore
     let worktrees: WorktreeStore
+    let load: ProcessLoadStore
     private let scanner = CodexScanner()
     private let claudeScanner = ClaudeScanner(format: ClaudeJournalFormat())
     private let cursorScanner = CursorScanner(format: CursorJournalFormat())
@@ -36,12 +37,15 @@ final class MonitorStore: ObservableObject {
         quickping = QuickpingStore(demo: demo)
         vpn = VPNStore(demo: demo)
         worktrees = WorktreeStore(demo: demo)
+        load = ProcessLoadStore(demo: demo)
         codexHome = UserDefaults.standard.string(forKey: "codexHome") ?? CodexScanner.defaultHome().path
         notifyOnFinish = UserDefaults.standard.bool(forKey: "notifyOnFinish")
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
         enabledAgents = Set(AgentKind.allCases).subtracting(disabled)
         if demo { snapshot = DemoData.snapshot() }
         if startPolling {
+            load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
+            load.start()
             polling = Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refresh()

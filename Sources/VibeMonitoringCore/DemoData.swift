@@ -155,4 +155,23 @@ public enum DemoData {
         }
         return (rules, events, visits, history)
     }
+
+    /// Fictional process load matching the demo sessions.
+    public static func processLoad(at now: Date = Date()) -> ProcessLoadReport {
+        let gigabyte: UInt64 = 1 << 30, megabyte: UInt64 = 1 << 20
+        let processes = [
+            ProcessSample(pid: 100, parent: 1, name: "codex", directory: "/demo/projects/orbit-api", agent: .codex, cpu: 3, memory: 180 * megabyte),
+            ProcessSample(pid: 101, parent: 100, name: "xcodebuild", cpu: 96, memory: 1_200 * megabyte),
+            ProcessSample(pid: 102, parent: 101, name: "swift-frontend", cpu: 210, memory: 900 * megabyte),
+            ProcessSample(pid: 200, parent: 1, name: "claude", directory: "/demo/projects/billing-core", agent: .claude, cpu: 4, memory: 300 * megabyte),
+            ProcessSample(pid: 201, parent: 200, name: "node", cpu: 35, memory: 420 * megabyte),
+            ProcessSample(pid: 300, parent: 1, name: "Google Chrome", cpu: 31, memory: 2_400 * megabyte),
+            ProcessSample(pid: 400, parent: 1, name: "T3 Code", cpu: 6, memory: 700 * megabyte),
+            ProcessSample(pid: 500, parent: 1, name: "Virtual machine", cpu: 2, memory: 6 * gigabyte),
+            ProcessSample(pid: 600, parent: 1, name: "Finder", cpu: 1, memory: 90 * megabyte),
+        ]
+        let sample = ProcessLoadSnapshot(sampledAt: now, processes: processes, unreadable: 270, systemCPU: 0.41, cores: 10,
+                                         memoryUsed: 21 * gigabyte, memoryTotal: 32 * gigabyte, pressure: .normal)
+        return ProcessLoadReport(snapshot: sample, sessions: snapshot(at: now).sessions)
+    }
 }

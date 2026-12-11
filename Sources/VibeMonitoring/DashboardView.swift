@@ -26,8 +26,15 @@ extension SessionPhase {
 
 struct DashboardView: View {
     @ObservedObject var store: MonitorStore
+    @ObservedObject private var load: ProcessLoadStore
     @Environment(\.openWindow) private var openWindow
     var popover = false
+
+    init(store: MonitorStore, popover: Bool = false) {
+        self.store = store
+        self.popover = popover
+        load = store.load
+    }
 
     private var versionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -69,6 +76,7 @@ struct DashboardView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     VPNView(store: store.vpn, activeTurns: store.snapshot.activeCount())
+                    ProcessLoadCard(store: store.load)
                     LimitsCard(store: store)
                     QuickpingView(store: store.quickping)
                     WorktreeSummaryCard(store: store.worktrees)
@@ -93,7 +101,8 @@ struct DashboardView: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 36)
                     }
                     ForEach(store.visibleSessions, id: \.identity) { session in
-                        SessionCard(session: session, initiallyExpanded: store.isDemo && session.displayPhase() == .running)
+                        SessionCard(session: session, load: load.report?.sessions[session.identity],
+                                    initiallyExpanded: store.isDemo && session.displayPhase() == .running)
                     }
                 }.padding(.horizontal, 20).padding(.bottom, 16)
             }.padding(.top, 16)
@@ -153,14 +162,18 @@ private struct MetricCard: View {
 
 struct SessionCard: View {
     let session: CodexSession
+    var load: LoadGroup?
     @State private var expanded: Bool
 
-    init(session: CodexSession, initiallyExpanded: Bool = false) {
+    init(session: CodexSession, load: LoadGroup? = nil, initiallyExpanded: Bool = false) {
         self.session = session
+        self.load = load
         _expanded = State(initialValue: initiallyExpanded)
     }
 
-    private var phase: SessionPhase { session.displayPhase() }
+    /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
+    private var busyWithoutSignal: Bool { session.displayPhase() == .stale && (load?.cpu ?? 0) >= 10 }
+    private var phase: SessionPhase { busyWithoutSignal ? .running : session.displayPhase() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -191,6 +204,25 @@ struct SessionCard: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
                 }.buttonStyle(.plain).foregroundStyle(.secondary)
                     .accessibilityLabel(expanded ? "Hide session details" : "Show session details")
+            }
+
+            if let load {
+                HStack(spacing: 5) {
+                    Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary)
+                    Text("CPU \(load.cpuText)").foregroundStyle(load.cpu >= 100 ? .orange : .primary)
+                    Text("·").foregroundStyle(.tertiary)
+                    Text(load.memoryText)
+                    if !load.busiest.isEmpty {
+                        Text("·").foregroundStyle(.tertiary)
+                        Text(load.busiest.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    if busyWithoutSignal {
+                        Text("·").foregroundStyle(.tertiary)
+                        Text("no journal writes").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.system(size: 10)).monospacedDigit()
+                .help("Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
             }
 
             if let usage = session.usage {

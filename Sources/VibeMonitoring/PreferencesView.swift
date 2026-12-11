@@ -5,6 +5,7 @@ import VibeMonitoringCore
 struct PreferencesView: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var worktrees: WorktreeStore
+    @ObservedObject var load: ProcessLoadStore
     @State private var path = ""
     @State private var choosingDirectory = false
 
@@ -27,9 +28,12 @@ struct PreferencesView: View {
                     }
                 }
                 Toggle("Show agent git worktrees", isOn: $worktrees.enabled)
+                Toggle("Show CPU and memory load", isOn: $load.enabled)
                 Text("Claude Code: ~/.claude/projects (or $CLAUDE_CONFIG_DIR). Grok Build (Cursor): ~/.cursor/projects/*/agent-transcripts. Cursor transcripts have no timestamps or token counts, so its status is inferred from file writes.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Experimental: Gemini CLI (~/.gemini/tmp), Qwen Code (~/.qwen/projects), OpenCode (~/.local/share/opencode, read-only), Cline and Roo Code (editor storage and ~/.cline/data). These readers follow each agent's public source and have not been confirmed on a real installation. Models used through them, such as DeepSeek, Llama or local Ollama models, are shown by name. Agents that are not installed are skipped silently.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text("Load: CPU and memory of your own processes, read locally every 3 seconds. Agent processes are matched to sessions by project folder and include the builds and tools they start. Only program and app names are shown; command arguments are not displayed or kept. Other users' system processes cannot be read without administrator rights.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Worktrees: repositories are found from session folders and ~/.codex, ~/.claude, ~/.cursor and ~/.t3 worktree folders. Git is run read-only once a minute; Prune is the only action that changes git metadata.")
                     .font(.caption).foregroundStyle(.secondary)
