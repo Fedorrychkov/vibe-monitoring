@@ -81,6 +81,8 @@ public struct LoadGroup: Sendable, Identifiable, Equatable {
     public var processCount: Int
     /// The busiest processes inside the group other than the agent itself, by name.
     public var busiest: [String]
+    /// Multiple sessions or agent processes share this project; the session attribution is a guess.
+    public var isApproximate: Bool = false
 
     public var isAgent: Bool { if case .other = kind { return false } else { return true } }
 }
@@ -155,8 +157,15 @@ public struct ProcessLoadReport: Sendable {
                 $0.agent == agent && $0.projectPath.map(Self.normalized) == directory
             }) {
                 let session = available.remove(at: index)
-                let load = group(session.identity, "\(agent.title) · \(session.projectName)",
+                var load = group(session.identity, "\(agent.title) · \(session.projectName)",
                                  .session(session.identity), members, root: root.pid)
+                let candidates = sessions.filter {
+                    $0.agent == agent && $0.projectPath.map(Self.normalized) == directory
+                }
+                let activeCandidates = candidates.filter { $0.phase == .running || $0.phase == .attention }
+                load.isApproximate = (activeCandidates.isEmpty ? candidates : activeCandidates).count != 1 || roots.filter {
+                    $0.agent == agent && $0.directory.map(Self.normalized) == directory
+                }.count != 1
                 sessionLoads[session.identity] = load
                 listed.append(load)
                 continue
@@ -180,6 +189,15 @@ public struct ProcessLoadReport: Sendable {
         .sorted { $0.cpu != $1.cpu ? $0.cpu > $1.cpu : $0.memory > $1.memory }
         .prefix(Self.maximumGroups).map { $0 }
         self.sessions = sessionLoads
+    }
+
+    /// Only a fresh, unambiguous process match can extend a running turn's journal signal.
+    public func displayPhase(for session: CodexSession, at now: Date = Date()) -> SessionPhase {
+        let phase = session.displayPhase(at: now)
+        let age = now.timeIntervalSince(snapshot.sampledAt)
+        guard phase == .stale, session.phase == .running, (0...15).contains(age),
+              let load = sessions[session.identity], !load.isApproximate, load.cpu >= 10 else { return phase }
+        return .running
     }
 
     /// App bundles that host coding agents; their helpers are summed under the app name.

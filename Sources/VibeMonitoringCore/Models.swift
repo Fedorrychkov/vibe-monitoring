@@ -168,7 +168,7 @@ public struct ScanSnapshot: Sendable {
         return result
     }
 
-    public func activeCount(at now: Date = Date()) -> Int {
-        sessions.filter { $0.displayPhase(at: now) == .running }.count
+    public func activeCount(at now: Date = Date(), load: ProcessLoadReport? = nil) -> Int {
+        sessions.filter { (load?.displayPhase(for: $0, at: now) ?? $0.displayPhase(at: now)) == .running }.count
     }
 }

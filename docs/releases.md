@@ -1,5 +1,12 @@
 # Downloads and source builds
 
+
+## Local 0.3.19 candidate
+
+The `process-load` branch targets **0.3.19 (build 24)** in the monitoring app and both optional VPN components. It adds local CPU/memory sampling, marks ambiguous session attribution with `≈`, and uses the same process-aware status for session cards, sorting, active-turn counts and the menu bar. Only a fresh sample (at most 15 seconds old) with one eligible session and agent process in the project can extend a quiet running turn; completed, interrupted and attention states are not promoted by CPU activity.
+
+This is a local development candidate, not a published or notarized 0.3.19 release. No installed app or network configuration is changed by these source updates.
+
 Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). A release has a version tag, the matching source archives, a signed/notarized DMG and a SHA-256 checksum. Experimental builds are marked **Pre-release**. Drafts are visible only to repository maintainers until published.
 
 ## Development candidate

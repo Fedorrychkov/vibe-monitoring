@@ -52,8 +52,8 @@ final class ProcessLoadStore: ObservableObject {
 }
 
 extension LoadGroup {
-    var cpuText: String { "\(Int(cpu.rounded()))%" }
-    var memoryText: String { ByteCountFormatter.string(fromByteCount: Int64(clamping: memory), countStyle: .memory) }
+    var cpuText: String { "\(isApproximate ? "≈" : "")\(Int(cpu.rounded()))%" }
+    var memoryText: String { (isApproximate ? "≈" : "") + ByteCountFormatter.string(fromByteCount: Int64(clamping: memory), countStyle: .memory) }
 
     var symbol: String {
         switch kind {
@@ -147,6 +147,7 @@ struct ProcessLoadCard: View {
             Text(group.memoryText).foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
         }
         .font(.system(size: 11)).monospacedDigit()
+        .help(group.isApproximate ? "Estimated session attribution: multiple sessions or agents share this project." : "")
     }
 
     private func gigabytes(_ bytes: UInt64) -> String {

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 import VibeMonitoringCore
@@ -31,6 +32,7 @@ final class MonitorStore: ObservableObject {
     private let clineTasks = ClineTaskScanner(format: ClineTaskFormat())
     private let clineSessions = ClineSessionScanner()
     private var polling: Task<Void, Never>?
+    private var loadObservation: AnyCancellable?
 
     init(demo: Bool = false, startPolling: Bool = true) {
         isDemo = demo
@@ -43,6 +45,7 @@ final class MonitorStore: ObservableObject {
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
         enabledAgents = Set(AgentKind.allCases).subtracting(disabled)
         if demo { snapshot = DemoData.snapshot() }
+        loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if startPolling {
             load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
             load.start()
@@ -57,11 +60,17 @@ final class MonitorStore: ObservableObject {
 
     deinit { polling?.cancel() }
 
+    var activeCount: Int { snapshot.activeCount(load: load.report) }
+
+    func displayPhase(for session: CodexSession) -> SessionPhase {
+        load.report?.displayPhase(for: session) ?? session.displayPhase()
+    }
+
     var visibleSessions: [CodexSession] {
-        snapshot.sessions.filter { showFinished || $0.displayPhase() != .completed }
+        snapshot.sessions.filter { showFinished || displayPhase(for: $0) != .completed }
             .filter { agentFilter == nil || $0.agent == agentFilter }
             .sorted { lhs, rhs in
-                let left = rank(lhs.displayPhase()), right = rank(rhs.displayPhase())
+                let left = rank(displayPhase(for: lhs)), right = rank(displayPhase(for: rhs))
                 if left != right { return left < right }
                 return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
             }

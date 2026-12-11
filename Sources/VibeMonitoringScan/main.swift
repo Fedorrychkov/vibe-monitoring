@@ -90,7 +90,7 @@ struct ScanCommand {
                 case .agentApp: kind = "app:" + group.title
                 case .other: kind = "other:" + group.title
                 }
-                return ["kind": kind, "cpu": (group.cpu * 10).rounded() / 10, "memoryMB": group.memory >> 20,
+                return ["kind": kind, "approximate": group.isApproximate, "cpu": (group.cpu * 10).rounded() / 10, "memoryMB": group.memory >> 20,
                         "processes": group.processCount, "busiest": group.busiest]
             }
             load = [

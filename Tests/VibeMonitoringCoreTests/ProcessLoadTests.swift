@@ -99,4 +99,61 @@ final class ProcessLoadTests: XCTestCase {
         XCTAssertGreaterThan(cpu, 20)
         XCTAssertNotNil(second.systemCPU)
     }
+
+    func testFreshUnambiguousBuildUsesSamePhaseAndActiveCount() {
+        let now = Date(timeIntervalSince1970: 2_000)
+        let live = session("live", .claude, "/tmp/demo", .running)
+        let old = session("old", .claude, "/tmp/demo", .completed)
+        let report = ProcessLoadReport(snapshot: ProcessLoadSnapshot(sampledAt: now, processes: [
+            ProcessSample(pid: 10, parent: 1, name: "claude", directory: "/tmp/demo", agent: .claude, cpu: 1, memory: megabyte),
+            ProcessSample(pid: 11, parent: 10, name: "swift-frontend", cpu: 90, memory: megabyte),
+        ]), sessions: [old, live])
+        XCTAssertEqual(live.displayPhase(at: now), .stale)
+        XCTAssertEqual(report.sessions[live.identity]?.isApproximate, false, "historical finished sessions are not competing active turns")
+        XCTAssertEqual(report.displayPhase(for: live, at: now), .running)
+        let snapshot = ScanSnapshot(sessions: [live, old])
+        XCTAssertEqual(snapshot.activeCount(at: now), 0)
+        XCTAssertEqual(snapshot.activeCount(at: now, load: report), 1)
+        XCTAssertEqual(report.displayPhase(for: old, at: now), .completed)
+    }
+
+    func testCompetingLiveSessionsExposeEstimateAndDoNotInventRunningStatus() {
+        let now = Date(timeIntervalSince1970: 2_000)
+        let first = session("first", .claude, "/tmp/demo", .running, active: 10)
+        let second = session("second", .claude, "/tmp/demo", .running)
+        let report = ProcessLoadReport(snapshot: ProcessLoadSnapshot(sampledAt: now, processes: [
+            ProcessSample(pid: 10, parent: 1, name: "claude", directory: "/tmp/demo", agent: .claude, cpu: 100, memory: megabyte),
+        ]), sessions: [first, second])
+        XCTAssertEqual(report.sessions[first.identity]?.isApproximate, true)
+        XCTAssertNil(report.sessions[second.identity])
+        XCTAssertEqual(report.displayPhase(for: first, at: now), .stale)
+        XCTAssertEqual(ScanSnapshot(sessions: [first, second]).activeCount(at: now, load: report), 0)
+    }
+
+    func testCompetingAgentRootsAreApproximateWithoutDoubleCounting() {
+        let live = session("live", .claude, "/tmp/demo", .running)
+        let report = ProcessLoadReport(snapshot: ProcessLoadSnapshot(processes: [
+            ProcessSample(pid: 10, parent: 1, name: "claude", directory: "/tmp/demo", agent: .claude, cpu: 100, memory: megabyte),
+            ProcessSample(pid: 20, parent: 1, name: "claude", directory: "/tmp/demo", agent: .claude, cpu: 20, memory: megabyte),
+        ]), sessions: [live])
+        XCTAssertEqual(report.sessions[live.identity]?.isApproximate, true)
+        XCTAssertEqual(report.groups.reduce(0) { $0 + $1.cpu }, 120)
+        XCTAssertEqual(report.groups.reduce(0) { $0 + $1.processCount }, 2)
+    }
+
+    func testLoadCannotOverrideAttentionCompletionOrOldAndMissingSamples() {
+        let now = Date(timeIntervalSince1970: 2_000)
+        for phase in [SessionPhase.running, .attention, .completed, .interrupted] {
+            let value = session("live", .claude, "/tmp/demo", phase)
+            let processes = [ProcessSample(pid: 10, parent: 1, name: "claude", directory: "/tmp/demo", agent: .claude, cpu: 100, memory: megabyte)]
+            let fresh = ProcessLoadReport(snapshot: ProcessLoadSnapshot(sampledAt: now, processes: processes), sessions: [value])
+            XCTAssertEqual(fresh.displayPhase(for: value, at: now), phase == .running ? .running : value.displayPhase(at: now))
+            for timestamp in [now.addingTimeInterval(-16), now.addingTimeInterval(60)] {
+                let expired = ProcessLoadReport(snapshot: ProcessLoadSnapshot(sampledAt: timestamp, processes: processes), sessions: [value])
+                XCTAssertEqual(expired.displayPhase(for: value, at: now), value.displayPhase(at: now))
+            }
+            let missing = ProcessLoadReport(snapshot: ProcessLoadSnapshot(sampledAt: now, processes: []), sessions: [value])
+            XCTAssertEqual(missing.displayPhase(for: value, at: now), value.displayPhase(at: now))
+        }
+    }
 }

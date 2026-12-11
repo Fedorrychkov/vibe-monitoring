@@ -29,7 +29,7 @@ final class MenuBarLabelModel: ObservableObject {
     }
 
     private static func content(store: MonitorStore, vpn: VPNStore) -> Content {
-        let active = store.snapshot.activeCount()
+        let active = store.activeCount
         let text = [vpn.traffic?.title, active > 0 ? "\(active)" : nil].compactMap { $0 }.joined(separator: " · ")
         return Content(state: vpn.state, help: vpn.statusTitle, text: text)
     }

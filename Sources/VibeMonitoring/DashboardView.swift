@@ -26,15 +26,8 @@ extension SessionPhase {
 
 struct DashboardView: View {
     @ObservedObject var store: MonitorStore
-    @ObservedObject private var load: ProcessLoadStore
     @Environment(\.openWindow) private var openWindow
     var popover = false
-
-    init(store: MonitorStore, popover: Bool = false) {
-        self.store = store
-        self.popover = popover
-        load = store.load
-    }
 
     private var versionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -61,7 +54,7 @@ struct DashboardView: View {
             .padding(20)
 
             HStack(spacing: 10) {
-                MetricCard(value: "\(store.snapshot.activeCount())", title: "Active turns", symbol: "bolt.fill", color: .indigo)
+                MetricCard(value: "\(store.activeCount)", title: "Active turns", symbol: "bolt.fill", color: .indigo)
                 MetricCard(value: "\(store.snapshot.sessions.count)", title: "Recent sessions", symbol: "square.stack.3d.up", color: .teal)
             }.padding(.horizontal, 20)
 
@@ -75,7 +68,7 @@ struct DashboardView: View {
 
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    VPNView(store: store.vpn, activeTurns: store.snapshot.activeCount())
+                    VPNView(store: store.vpn, activeTurns: store.activeCount)
                     ProcessLoadCard(store: store.load)
                     LimitsCard(store: store)
                     QuickpingView(store: store.quickping)
@@ -101,8 +94,9 @@ struct DashboardView: View {
                         }.frame(maxWidth: .infinity).padding(.vertical, 36)
                     }
                     ForEach(store.visibleSessions, id: \.identity) { session in
-                        SessionCard(session: session, load: load.report?.sessions[session.identity],
-                                    initiallyExpanded: store.isDemo && session.displayPhase() == .running)
+                        SessionCard(session: session, load: store.load.report?.sessions[session.identity],
+                                    phase: store.displayPhase(for: session),
+                                    initiallyExpanded: store.isDemo && store.displayPhase(for: session) == .running)
                     }
                 }.padding(.horizontal, 20).padding(.bottom, 16)
             }.padding(.top, 16)
@@ -129,7 +123,7 @@ struct DashboardView: View {
                     Menu {
                         Button("Quit · keep current network mode") { NSApp.terminate(nil) }
                         Button("Quit and allow direct Internet…") {
-                            VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.snapshot.activeCount()) {
+                            VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
                                 store.vpn.allowDirect(quit: true)
                             }
                         }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
@@ -163,17 +157,18 @@ private struct MetricCard: View {
 struct SessionCard: View {
     let session: CodexSession
     var load: LoadGroup?
+    private let phase: SessionPhase
     @State private var expanded: Bool
 
-    init(session: CodexSession, load: LoadGroup? = nil, initiallyExpanded: Bool = false) {
+    init(session: CodexSession, load: LoadGroup? = nil, phase: SessionPhase? = nil, initiallyExpanded: Bool = false) {
         self.session = session
         self.load = load
+        self.phase = phase ?? session.displayPhase()
         _expanded = State(initialValue: initiallyExpanded)
     }
 
     /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
-    private var busyWithoutSignal: Bool { session.displayPhase() == .stale && (load?.cpu ?? 0) >= 10 }
-    private var phase: SessionPhase { busyWithoutSignal ? .running : session.displayPhase() }
+    private var busyWithoutSignal: Bool { phase == .running && session.displayPhase() == .stale }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -222,7 +217,9 @@ struct SessionCard: View {
                     }
                 }
                 .font(.system(size: 10)).monospacedDigit()
-                .help("Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
+                .help(load.isApproximate
+                      ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
+                      : "Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
             }
 
             if let usage = session.usage {

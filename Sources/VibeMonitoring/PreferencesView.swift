@@ -11,7 +11,7 @@ struct PreferencesView: View {
 
     var body: some View {
         Form {
-            VPNPreferencesView(store: store.vpn, activeTurns: store.snapshot.activeCount())
+            VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount)
             Section("Agents") {
                 ForEach(AgentKind.allCases) { agent in
                     Toggle(isOn: Binding(
