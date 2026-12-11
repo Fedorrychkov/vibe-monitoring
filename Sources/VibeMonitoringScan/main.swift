@@ -8,10 +8,11 @@ struct ScanCommand {
         if arguments.contains("--help") {
             print("Usage: vibe-monitoring-scan [--home CODEX_HOME] [--claude-home DIR] [--cursor-home DIR] [--gemini-home DIR] [--qwen-home DIR] [--opencode-home DIR] [--worktrees] [--demo]")
             print("--worktrees adds aggregate git worktree counts by owner (read-only).")
+            print("--benchmark N repeats each warm scanner N times and prints milliseconds per scan, as the app polls.")
             print("Prints aggregate local status counts for Codex, Claude Code, Grok Build (Cursor), Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. No prompts, paths, IDs or credentials are printed.")
             return
         }
-        func directory(_ flag: String, _ fallback: URL) -> URL {
+        let directory = { (flag: String, fallback: URL) -> URL in
             guard let index = arguments.firstIndex(of: flag) else { return fallback }
             guard arguments.indices.contains(index + 1) else {
                 fputs("\(flag) requires a directory\n", stderr)
@@ -20,6 +21,11 @@ struct ScanCommand {
             return URL(fileURLWithPath: NSString(string: arguments[index + 1]).expandingTildeInPath)
         }
         let codexHome = directory("--home", CodexScanner.defaultHome())
+        if let index = arguments.firstIndex(of: "--benchmark") {
+            let rounds = arguments.indices.contains(index + 1) ? max(1, Int(arguments[index + 1]) ?? 20) : 20
+            await benchmark(rounds: rounds, codexHome: codexHome, directory: directory)
+            return
+        }
         let snapshot: ScanSnapshot
         if arguments.contains("--demo") {
             snapshot = DemoData.snapshot()
@@ -81,5 +87,32 @@ struct ScanCommand {
         if let data = try? JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]),
            let text = String(data: data, encoding: .utf8) { print(text) }
         if snapshot.issue != nil { exit(1) }
+    }
+}
+
+/// Times warm rescans the way the app polls them: the first scan reads the journals, later ones mostly enumerate.
+func benchmark(rounds: Int, codexHome: URL, directory: @escaping (String, URL) -> URL) async {
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    let codex = CodexScanner(), claude = ClaudeScanner(format: ClaudeJournalFormat())
+    let cursor = CursorScanner(format: CursorJournalFormat()), gemini = GeminiScanner(format: GeminiJournalFormat())
+    let qwen = QwenScanner(format: QwenJournalFormat()), openCode = OpenCodeScanner()
+    let clineTasks = ClineTaskScanner(format: ClineTaskFormat()), clineSessions = ClineSessionScanner()
+    let scans: [(String, () async -> Void)] = [
+        ("codex", { _ = await codex.scan(home: codexHome) }),
+        ("claude", { _ = await claude.scan(home: directory("--claude-home", ClaudeJournalFormat.defaultHome())) }),
+        ("cursor", { _ = await cursor.scan(home: directory("--cursor-home", CursorJournalFormat.defaultHome())) }),
+        ("gemini", { _ = await gemini.scan(home: directory("--gemini-home", GeminiJournalFormat.defaultHome())) }),
+        ("qwen", { _ = await qwen.scan(home: directory("--qwen-home", QwenJournalFormat.defaultHome())) }),
+        ("opencode", { _ = await openCode.scan(home: directory("--opencode-home", OpenCodeScanner.defaultHome())) }),
+        ("cline-tasks", { _ = await clineTasks.scan(home: home) }),
+        ("cline-sessions", { _ = await clineSessions.scan(home: home) }),
+    ]
+    let clock = ContinuousClock()
+    for (name, scan) in scans {
+        let first = await clock.measure { await scan() }
+        let warm = await clock.measure { for _ in 0..<rounds { await scan() } }
+        let perScan = Double(warm.components.attoseconds) / 1e15 / Double(rounds) + Double(warm.components.seconds) * 1000 / Double(rounds)
+        print(String(format: "%-15@ first %7.1f ms  warm %7.2f ms", name as NSString,
+                     Double(first.components.seconds) * 1000 + Double(first.components.attoseconds) / 1e15, perScan))
     }
 }

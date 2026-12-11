@@ -35,6 +35,16 @@ extension VPNProtectionState {
 }
 
 enum VPNMenuIcon {
+    @MainActor private static var cache: [VPNProtectionState: NSImage] = [:]
+
+    /// One image per state, so an unchanged state does not make the status item draw a new image.
+    @MainActor static func image(_ state: VPNProtectionState) -> NSImage {
+        if let image = cache[state] { return image }
+        let image = make(state)
+        cache[state] = image
+        return image
+    }
+
     static func make(_ state: VPNProtectionState) -> NSImage {
         let icon = NSImage(size: NSSize(width: 34, height: 18), flipped: false) { _ in
             let pulse = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: nil)?

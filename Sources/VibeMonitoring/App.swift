@@ -5,7 +5,7 @@ import VibeMonitoringCore
 @main
 struct VibeMonitoringApp: App {
     @StateObject private var store: MonitorStore
-    @ObservedObject private var vpn: VPNStore
+    @StateObject private var menuBarLabel: MenuBarLabelModel
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -65,17 +65,14 @@ struct VibeMonitoringApp: App {
         }
         let monitor = MonitorStore(demo: CommandLine.arguments.contains("--demo"))
         _store = StateObject(wrappedValue: monitor)
-        _vpn = ObservedObject(wrappedValue: monitor.vpn)
+        _menuBarLabel = StateObject(wrappedValue: MenuBarLabelModel(store: monitor, vpn: monitor.vpn))
     }
 
     var body: some Scene {
         MenuBarExtra {
             DashboardView(store: store, popover: true)
         } label: {
-            Image(nsImage: VPNMenuIcon.make(vpn.state)).renderingMode(.original)
-                .accessibilityLabel(vpn.statusTitle).help(vpn.statusTitle)
-            Text([vpn.traffic?.title, store.snapshot.activeCount() > 0 ? "\(store.snapshot.activeCount())" : nil]
-                .compactMap { $0 }.joined(separator: " · ")).monospacedDigit()
+            MenuBarLabel(model: menuBarLabel)
         }
         .menuBarExtraStyle(.window)
 
