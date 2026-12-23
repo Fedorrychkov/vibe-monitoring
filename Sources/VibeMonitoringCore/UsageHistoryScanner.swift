@@ -10,7 +10,8 @@ public actor UsageHistoryScanner {
         var offset: UInt64 = 0
         var events: [String: UsageEvent] = [:]
         var legacy: [String: UsageEvent] = [:]
-        var context: (turn: String, model: String)?
+        var sessionFolder: String?
+        var context: (turn: String?, model: String?, folder: String?)?
         var skipped = 0
     }
 
@@ -18,12 +19,22 @@ public actor UsageHistoryScanner {
         struct Payload: Decodable {
             struct Info: Decodable { let last_token_usage, total_token_usage: Counters? }
             let model, turn_id, response_id, type: String?
+            let cwd: Folder?
             let thread_token_usage, usage: Counters?
             let info: Info?
         }
         let timestamp: String?
         let type: String
         let payload: Payload
+    }
+
+    // Bad path metadata must never discard otherwise usable token counters.
+    private struct Folder: Decodable {
+        let value: String?
+        init(from decoder: Decoder) throws {
+            let raw = try? decoder.singleValueContainer().decode(String.self)
+            value = raw.flatMap { $0.hasPrefix("/") && $0.utf8.count <= 4096 && !$0.contains("\0") ? $0 : nil }
+        }
     }
 
     private struct ClaudeLine: Decodable {
@@ -33,6 +44,7 @@ public actor UsageHistoryScanner {
         }
         let type: String
         let timestamp, requestId, sessionId: String?
+        let cwd: Folder?
         let isSidechain: Bool?
         let message: Message?
     }
@@ -41,15 +53,18 @@ public actor UsageHistoryScanner {
     private let decoder = JSONDecoder()
     private let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private let plain = Date.ISO8601FormatStyle()
-    private let codexMarkers = ["\"token_usage_record\"", "\"turn_context\"", "\"token_count\""].map { Data($0.utf8) }
+    private let codexMarkers = ["\"token_usage_record\"", "\"turn_context\"", "\"token_count\"", "\"session_meta\""].map { Data($0.utf8) }
     private let claudeMarker = Data("\"assistant\"".utf8)
 
     public init() {}
 
     public func scan(codexHome: URL?, claudeHome: URL?, teamEnabled: Bool, mapping: TeamClaudeClient.Mapping?,
                      now: Date = Date(), calendar: Calendar = .current,
+                     worktrees: WorktreeSnapshot? = nil,
                      progress: @Sendable (Int, Int) -> Void = { _, _ in }) throws -> UsageHistory {
         var result = UsageHistory(checked: now, calendar: calendar)
+        let locations = ProjectLocations(worktrees)
+        var resolved: [String: UsageProject] = [:]
         let starts = Dictionary(uniqueKeysWithValues: UsagePeriod.allCases.map { ($0, $0.start(at: now, calendar: calendar)) })
         let start = UsagePeriod.month.start(at: now, calendar: calendar)
         var files: [(url: URL, agent: AgentKind, date: Date)] = []
@@ -93,7 +108,15 @@ public actor UsageHistoryScanner {
                     if entry.agent == .codex { source = "Codex" }
                     else if teamEnabled { source = mapping?.usageSource(for: event.claudeSession ?? id) ?? "Claude · provider unknown" }
                     else { source = "Claude Code" }
-                    result.include(event, source: source, starts: starts)
+                    let project: UsageProject
+                    if let folder = event.folder {
+                        if let cached = resolved[folder] { project = cached }
+                        else {
+                            project = UsageProject(path: locations.match(folder)?.repository.mainPath ?? folder)
+                            resolved[folder] = project
+                        }
+                    } else { project = .unknown }
+                    result.include(event, source: source, project: project, starts: starts)
                 }
             } catch is CancellationError { throw CancellationError() }
             catch { result.skipped += 1 }
@@ -179,6 +202,7 @@ public actor UsageHistoryScanner {
     private func consume(_ data: Data, name: String, agent: AgentKind, since: Date, state: inout Journal) {
         guard candidate(data, agent: agent) else { return }
         var claudeSession: String?
+        let folder: String?
         let model: String?, time: Date?, tokens: TokenUsage?, key: String
         var hourWrites: Int64 = 0
         var fromTurn = false
@@ -186,9 +210,13 @@ public actor UsageHistoryScanner {
         if agent == .codex {
             guard let line = try? decoder.decode(CodexLine.self, from: data) else { return }
             let p = line.payload
+            if line.type == "session_meta" {
+                state.sessionFolder = p.cwd?.value
+                state.context = nil
+                return
+            }
             if line.type == "turn_context" {
-                if let turn = p.turn_id, let model = p.model { state.context = (turn, model) }
-                else { state.context = nil }
+                state.context = (p.turn_id, p.model, p.cwd?.value)
                 return
             }
             if line.type == "token_usage_record" {
@@ -203,7 +231,9 @@ public actor UsageHistoryScanner {
                 legacy = true
             } else { return }
             time = date(line.timestamp)
-            let context = state.context.flatMap { $0.turn == p.turn_id ? $0.model : nil }
+            let context = state.context.flatMap { $0.turn != nil && $0.turn == p.turn_id ? $0.model : nil }
+            let sameTurn = p.turn_id == nil || state.context?.turn == p.turn_id
+            folder = p.cwd?.value ?? (sameTurn ? state.context?.folder : nil) ?? state.sessionFolder
             model = p.model ?? context
             fromTurn = p.model == nil && context != nil
         } else {
@@ -211,6 +241,7 @@ public actor UsageHistoryScanner {
                   line.isSidechain != true, let message = line.message, message.model != "<synthetic>" else { return }
             guard let id = message.id ?? line.requestId, !id.isEmpty else { state.skipped += 1; return }
             claudeSession = line.sessionId
+            folder = line.cwd?.value
             key = "a:" + id
             model = message.model
             tokens = message.usage?.value
@@ -225,7 +256,7 @@ public actor UsageHistoryScanner {
         }
         let label = model.flatMap { $0.isEmpty ? nil : $0 } ?? "Unattributed"
         let price = TokenPrices.estimate(agent: agent, model: label, usage: tokens, hourWrites: hourWrites)
-        let event = UsageEvent(claudeSession: claudeSession, time: time, model: label, tokens: tokens, price: price, fromTurn: fromTurn)
+        let event = UsageEvent(claudeSession: claudeSession, folder: folder, time: time, model: label, tokens: tokens, price: price, fromTurn: fromTurn)
         if legacy { state.legacy[key] = event }
         else {
             if !state.legacy.isEmpty { state.legacy.removeAll() }

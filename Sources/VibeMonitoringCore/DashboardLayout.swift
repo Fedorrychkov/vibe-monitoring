@@ -11,7 +11,7 @@ public enum DashboardBlock: String, Codable, CaseIterable, Identifiable, Sendabl
         case .agents: return "Agents"
         case .vpn: return "VPN and protection"
         case .limits: return "Usage limits"
-        case .usageByModel: return "Usage by model"
+        case .usageByModel: return "Usage & costs"
         case .load: return "CPU and memory load"
         case .quickping: return "Quickping"
         case .worktrees: return "Agent worktrees"

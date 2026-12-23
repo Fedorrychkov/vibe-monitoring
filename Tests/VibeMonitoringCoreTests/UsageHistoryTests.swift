@@ -153,3 +153,60 @@ final class UsageHistoryTests: XCTestCase {
         XCTAssertNil(TokenPrices.estimate(agent: .codex, model: "gpt-6.3-astra", usage: TokenUsage(total: 100)))
     }
 }
+
+extension UsageHistoryTests {
+    func testProjectBreakdownReconcilesAcrossPeriodsProvidersAndWorktrees() async throws {
+        let session = #"{"type":"session_meta","payload":{"cwd":"/demo/projects/orbit-api"}}"#
+        let turn = #"{"type":"turn_context","payload":{"turn_id":"turn","cwd":"/demo/home/.codex/worktrees/invoices/orbit-api/src"}}"#
+        let today = record("id1", "2026-12-23T09:00:00Z")
+        let older = record("id2", "2026-12-19T10:00:00Z")
+        let unpriced = record("id3", "2026-12-01T10:00:00Z", model: "new")
+        try write("sessions/one.jsonl", [session, older, turn, today, today])
+        try write("sessions/unknown.jsonl", [unpriced])
+        let claude = #"{"type":"assistant","cwd":"/demo/projects/orbit-api/tools","timestamp":"2026-12-23T08:00:00Z","sessionId":"team","message":{"id":"m1","model":"claude-opus-5-6","usage":{"input_tokens":10,"output_tokens":20}}}"#
+        try write("projects/p/team.jsonl", [claude, claude])
+        let scanner = UsageHistoryScanner()
+        let first = try await read(scanner)
+        XCTAssertEqual(first.byProject(.today).count, 2)
+        let report = try await scanner.scan(codexHome: root, claudeHome: root, teamEnabled: true,
+            mapping: .init(team: ["team"], other: []), now: now, calendar: calendar, worktrees: DemoData.worktrees())
+        let orbit = UsageProject(path: "/demo/projects/orbit-api")
+        let project = try XCTUnwrap(report.byProject(.today)[orbit])
+        XCTAssertEqual(project.total.tokens.total, 150)
+        XCTAssertEqual(project.groups["TeamClaude"]?.models["claude-opus-5-6"]?.tokens.total, 30)
+        XCTAssertEqual(project.groups["Codex"]?.total.responses, 1)
+        XCTAssertEqual(report.byProject(.week)[orbit]?.daily.count, 2)
+        XCTAssertEqual(report.byProject(.month)[.unknown]?.total.unpriced, 120)
+        XCTAssertNil(report.byProject(.month)[.unknown]?.total.usd)
+        for period in UsagePeriod.allCases {
+            let groups = report.byProject(period).values
+            XCTAssertEqual(groups.reduce(Int64(0)) { $0 + $1.total.tokens.total }, report[period].total.tokens.total)
+            XCTAssertEqual(groups.reduce(0.0) { $0 + ($1.total.usd ?? 0) }, report[period].total.usd ?? -1, accuracy: 1e-10)
+            XCTAssertEqual(groups.reduce(0) { $0 + $1.total.responses }, first[period].total.responses)
+        }
+    }
+
+    func testNewTurnsAndMalformedPathsDoNotStealProjectUsage() async throws {
+        let context = #"{"type":"turn_context","payload":{"turn_id":"turn","cwd":"/one/api"}}"#
+        let next = context.replacingOccurrences(of: "/one", with: "/two")
+        let first = record("a", "2026-12-23T09:00:00Z")
+        let other = record("c", "2026-12-23T09:20:00Z").replacingOccurrences(of: #""turn""#, with: #""different""#)
+        let path = try write("sessions/a.jsonl", [context, first])
+        let scanner = UsageHistoryScanner()
+        _ = try await read(scanner)
+        let handle = try FileHandle(forWritingTo: path)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(([next, record("b", "2026-12-23T09:10:00Z"), other].joined(separator: "\n") + "\n").utf8))
+        try handle.close()
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: path.path)
+        try write("projects/p/regular.jsonl", [
+            #"{"type":"assistant","cwd":{},"timestamp":"2026-12-23T08:00:00Z","message":{"id":"m1","model":"new","usage":{"input_tokens":10,"output_tokens":20}}}"#
+        ])
+        let report = try await read(scanner)
+        let projects = report.byProject(.today)
+        XCTAssertEqual(projects.count, 3)
+        XCTAssertEqual(projects[UsageProject(path: "/one/api")]?.total.responses, 1)
+        XCTAssertEqual(projects[UsageProject(path: "/two/api")]?.total.responses, 1)
+        XCTAssertEqual(projects[.unknown]?.total.responses, 2)
+    }
+}

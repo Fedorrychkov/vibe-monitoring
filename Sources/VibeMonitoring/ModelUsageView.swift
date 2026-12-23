@@ -47,6 +47,15 @@ struct ModelUsageView: View {
 struct UsageByModel: View {
     @ObservedObject var store: MonitorStore
     @State private var showDays = false
+    @State private var selectedProject: UsageProject?
+    @State private var showProjects = false
+    @State private var projectQuery = ""
+    @State private var showAllProjects = false
+
+    init(store: MonitorStore, projects: Bool = false) {
+        self.store = store
+        _showProjects = State(initialValue: projects)
+    }
 
     var body: some View {
         let codex = store.enabledAgents.contains(.codex)
@@ -65,11 +74,19 @@ struct UsageByModel: View {
 
     private var report: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Period", selection: $store.period) {
-                Text("Today").tag(UsagePeriod.today)
-                Text("7 days").tag(UsagePeriod.week)
-                Text("30 days").tag(UsagePeriod.month)
-            }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            HStack(spacing: 8) {
+                Picker("Group usage by", selection: $showProjects) {
+                    Text("Models").tag(false)
+                    Text("Projects").tag(true)
+                }.pickerStyle(.menu).frame(width: 92)
+                    .onChange(of: showProjects) { _ in selectedProject = nil }
+                Picker("Period", selection: $store.period) {
+                    Text("Today").tag(UsagePeriod.today)
+                    Text("7 days").tag(UsagePeriod.week)
+                    Text("30 days").tag(UsagePeriod.month)
+                }.pickerStyle(.segmented)
+            }.labelsHidden().controlSize(.small)
+                .onChange(of: store.period) { _ in projectQuery = ""; showAllProjects = false }
             if let progress = store.historyProgress, store.history == nil {
                 HStack {
                     ProgressView().controlSize(.small)
@@ -97,7 +114,8 @@ struct UsageByModel: View {
     }
 
     private func periodView(_ report: UsageHistory) -> some View {
-        let summary = report[store.period]
+        let projects = report.byProject(store.period)
+        let summary = selectedProject.map { projects[$0] ?? PeriodSummary() } ?? report[store.period]
         let total = summary.total
         let first = store.period.start(at: report.checked, calendar: report.calendar)
         return VStack(alignment: .leading, spacing: 8) {
@@ -114,8 +132,15 @@ struct UsageByModel: View {
                 Button { store.refreshHistory(force: true) } label: { Image(systemName: "arrow.clockwise") }
                     .buttonStyle(.borderless).disabled(store.historyProgress != nil || store.isDemo).help("Refresh local usage")
             }.foregroundStyle(.secondary)
+            if let selectedProject {
+                Button { self.selectedProject = nil } label: {
+                    Label("All projects", systemImage: "chevron.left")
+                }.buttonStyle(.borderless)
+                Text(verbatim: selectedProject.path ?? "Unknown project").lineLimit(1)
+                    .truncationMode(.middle).help(selectedProject.path ?? "No local folder recorded")
+            }
             if total.responses > 0 {
-                row("All models", total, strong: true)
+                row(selectedProject?.name ?? (showProjects ? "All projects" : "All models"), total, strong: true)
                 let usage = total.tokens
                 HStack(spacing: 5) {
                     count("New input", max(0, usage.input - usage.cachedInput - usage.cacheWriteInput), total.cost?.input)
@@ -136,16 +161,10 @@ struct UsageByModel: View {
                         }
                     }
                 }
-                ForEach(summary.groups.keys.sorted(), id: \.self) { name in
-                    if let group = summary.groups[name] {
-                        Divider()
-                        row(name, group.total, strong: true)
-                        ForEach(group.models.keys.sorted {
-                            (group.models[$0]?.tokens.total ?? 0) > (group.models[$1]?.tokens.total ?? 0)
-                        }, id: \.self) { model in
-                            if let value = group.models[model] { row(model, value) }
-                        }
-                    }
+                if showProjects && selectedProject == nil {
+                    projectRows(projects)
+                } else {
+                    providerRows(summary)
                 }
                 if total.unpriced > 0 {
                     note("Partial estimate · \(total.unpriced.formatted()) tokens without a known rate are excluded from USD.")
@@ -161,6 +180,57 @@ struct UsageByModel: View {
                 note("No dated token records in this period.")
             }
             if report.skipped > 0 { note("Partial data · \(report.skipped) files or records skipped.") }
+        }
+    }
+
+    @ViewBuilder private func projectRows(_ projects: [UsageProject: PeriodSummary]) -> some View {
+        let names = Dictionary(grouping: projects.keys, by: \.name)
+        let ordered = projects.keys.filter {
+            projectQuery.isEmpty || ($0.path ?? $0.name).localizedCaseInsensitiveContains(projectQuery)
+        }.sorted { a, b in
+            let left = projects[a]?.total.usd ?? -1, right = projects[b]?.total.usd ?? -1
+            return left == right ? (a.path ?? "") < (b.path ?? "") : left > right
+        }
+        Divider()
+        if projects.count > 6 || !projectQuery.isEmpty {
+            HStack {
+                TextField("Filter projects", text: $projectQuery).textFieldStyle(.roundedBorder)
+                if !projectQuery.isEmpty {
+                    Button("Clear") { projectQuery = "" }.buttonStyle(.borderless)
+                }
+                Text("\(ordered.count) of \(projects.count)").foregroundStyle(.secondary)
+            }
+        }
+        let visible = showAllProjects ? ordered : Array(ordered.prefix(6))
+        ForEach(visible, id: \.self) { project in
+            if let value = projects[project] {
+                Button { selectedProject = project } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        let label = (names[project.name]?.count ?? 0) > 1 ? project.path ?? project.name : project.name
+                        row(label, value.total, strong: true)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).help(project.path ?? "No local folder recorded")
+            }
+        }
+        if ordered.count > 6 {
+            Button(showAllProjects ? "Show fewer" : "Show \(ordered.count - 6) more") { showAllProjects.toggle() }
+                .buttonStyle(.borderless)
+        }
+        note("Select a project for its models. Known worktrees share a total. Filtering only changes the list.")
+    }
+
+    private func providerRows(_ summary: PeriodSummary) -> some View {
+        ForEach(summary.groups.keys.sorted(), id: \.self) { name in
+            if let group = summary.groups[name] {
+                Divider()
+                row(name, group.total, strong: true)
+                ForEach(group.models.keys.sorted {
+                    (group.models[$0]?.tokens.total ?? 0) > (group.models[$1]?.tokens.total ?? 0)
+                }, id: \.self) { model in
+                    if let value = group.models[model] { row(model, value) }
+                }
+            }
         }
     }
 

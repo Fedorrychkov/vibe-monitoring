@@ -19,22 +19,12 @@ public extension SessionSections {
     /// Preserve the dashboard's filters and ordering. The first visible row
     /// determines the priority of its repository and checkout.
     func projects(in snapshot: WorktreeSnapshot?) -> [SessionProject] {
-        var locations: [String: (repository: WorktreeRepository, tree: AgentWorktree)] = [:]
-        for repository in snapshot?.repositories ?? [] {
-            for tree in repository.worktrees where !tree.entry.isBare && !tree.entry.isPrunable {
-                // A nested repository may also have been indexed by its parent.
-                for folder in tree.sessionFolders.union([tree.path]) {
-                    if let existing = locations[folder], existing.tree.path.count >= tree.path.count { continue }
-                    locations[folder] = (repository, tree)
-                }
-            }
-        }
-
+        let locations = ProjectLocations(snapshot)
         var projects: [SessionProject] = []
         var indices: [String: Int] = [:]
         for row in waiting + working + recent {
             let folder = row.session.projectPath.flatMap { $0.hasPrefix("/") ? $0 : nil }
-            let match = folder.flatMap { locations[$0] }
+            let match = folder.flatMap { locations.match($0) }
             let path = match?.repository.mainPath ?? folder
             let key = match.map { "git:" + $0.repository.id } ?? folder.map { "folder:" + $0 } ?? "unknown"
             let index = indices[key] ?? projects.count
@@ -50,5 +40,37 @@ public extension SessionSections {
             }
         }
         return projects
+    }
+}
+
+/// Match recorded paths without accessing the filesystem on the UI thread.
+/// Only use aliases for the exact folder recorded by the worktree scanner.
+struct ProjectLocations {
+    typealias Match = (repository: WorktreeRepository, tree: AgentWorktree)
+    private var folders: [String: Match] = [:]
+    private var roots: [String: Match] = [:]
+
+    init(_ snapshot: WorktreeSnapshot?) {
+        for repository in snapshot?.repositories ?? [] {
+            for tree in repository.worktrees where !tree.entry.isBare && !tree.entry.isPrunable {
+                roots[tree.path] = (repository, tree)
+                for folder in tree.sessionFolders {
+                    if let existing = folders[folder], existing.tree.path.count >= tree.path.count { continue }
+                    folders[folder] = (repository, tree)
+                }
+            }
+        }
+    }
+
+    func match(_ folder: String) -> Match? {
+        if let root = roots[folder] { return root }
+        if let exact = folders[folder] { return exact }
+        guard !roots.isEmpty, folder.hasPrefix("/"), !folder.split(separator: "/").contains("..") else { return nil }
+        var parent = folder
+        while let slash = parent.lastIndex(of: "/"), slash != parent.startIndex {
+            parent = String(parent[..<slash])
+            if let root = roots[parent] { return root }
+        }
+        return nil
     }
 }

@@ -73,6 +73,7 @@ public struct PeriodTotals: Sendable {
 }
 
 public struct PeriodSummary: Sendable {
+    public init() {}
     public struct Group: Sendable {
         public fileprivate(set) var total = PeriodTotals()
         public fileprivate(set) var models: [String: PeriodTotals] = [:]
@@ -95,11 +96,18 @@ public struct PeriodSummary: Sendable {
 
 struct UsageEvent: Sendable {
     var claudeSession: String?
+    var folder: String?
     let time: Date
     let model: String
     let tokens: TokenUsage
     let price: TokenCost?
     let fromTurn: Bool
+}
+
+public struct UsageProject: Hashable, Sendable {
+    public let path: String?
+    public var name: String { path.map { ($0 as NSString).lastPathComponent } ?? "Unknown project" }
+    public static let unknown = UsageProject(path: nil)
 }
 
 public struct UsageHistory: Sendable {
@@ -108,18 +116,25 @@ public struct UsageHistory: Sendable {
     public internal(set) var skipped = 0
     public internal(set) var files = 0
     private var periods: [UsagePeriod: PeriodSummary] = [:]
+    private var projects: [UsagePeriod: [UsageProject: PeriodSummary]] = [:]
     public subscript(_ period: UsagePeriod) -> PeriodSummary { periods[period] ?? PeriodSummary() }
+    public func byProject(_ period: UsagePeriod) -> [UsageProject: PeriodSummary] { projects[period] ?? [:] }
 
     init(checked: Date, calendar: Calendar) {
         self.checked = checked
         self.calendar = calendar
     }
 
-    mutating func include(_ event: UsageEvent, source: String, starts: [UsagePeriod: Date]) {
+    mutating func include(_ event: UsageEvent, source: String, project: UsageProject, starts: [UsagePeriod: Date]) {
         guard event.time <= checked, event.time >= (starts[.month] ?? .distantPast) else { return }
         let day = calendar.startOfDay(for: event.time)
         for (period, start) in starts where event.time >= start {
-            if !periods[period, default: PeriodSummary()].include(event, source: source, day: day) { skipped += 1 }
+            guard periods[period, default: PeriodSummary()].include(event, source: source, day: day) else {
+                skipped += 1
+                continue
+            }
+            // Same accepted response, price and calendar day as the all-project summary.
+            _ = projects[period, default: [:]][project, default: PeriodSummary()].include(event, source: source, day: day)
         }
     }
 
@@ -129,7 +144,8 @@ public struct UsageHistory: Sendable {
         for (source, model, input, price) in [("Codex", "gpt-example", 234000, 1.25), ("TeamClaude", "opus-example", 235000, 3.5), ("TeamClaude", "sonnet-example", 41000, 0.45)] {
             let count = Int64(input)
             let cost = TokenCost(input: price * 0.6, read: price * 0.1, write: 0, output: price * 0.3)
-            result.include(UsageEvent(time: now, model: model, tokens: TokenUsage(input: count, cachedInput: count / 2, output: 1000, total: count + 1000), price: cost, fromTurn: false), source: source, starts: starts)
+            let project = UsageProject(path: model == "sonnet-example" ? "/demo/projects/billing-core" : "/demo/projects/orbit-api")
+            result.include(UsageEvent(time: now, model: model, tokens: TokenUsage(input: count, cachedInput: count / 2, output: 1000, total: count + 1000), price: cost, fromTurn: false), source: source, project: project, starts: starts)
         }
         result.files = 3
         return result

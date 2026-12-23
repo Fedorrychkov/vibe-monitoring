@@ -179,9 +179,10 @@ final class MonitorStore: ObservableObject {
         let claude = enabledAgents.contains(.claude) ? ClaudeJournalFormat.defaultHome() : nil
         historyError = nil
         historyProgress = "Reading local journals…"
+        let projects = worktrees.enabled ? worktrees.snapshot : nil
         historyTask = Task(priority: .utility) { [weak self, historyScanner, monitoringTeam, teamMapping] in
             do {
-                let report = try await historyScanner.scan(codexHome: codex, claudeHome: claude, teamEnabled: monitoringTeam, mapping: teamMapping) { [weak self] i, count in
+                let report = try await historyScanner.scan(codexHome: codex, claudeHome: claude, teamEnabled: monitoringTeam, mapping: teamMapping, worktrees: projects) { [weak self] i, count in
                     guard i % max(1, count / 50) == 0 else { return }
                     Task { @MainActor [weak self] in
                         guard let self, self.historyScanner === historyScanner, self.historyTask != nil else { return }
