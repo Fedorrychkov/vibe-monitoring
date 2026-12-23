@@ -37,9 +37,11 @@ final class MenuBarLabelModel: ObservableObject {
 
 struct MenuBarLabel: View {
     @ObservedObject var model: MenuBarLabelModel
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Image(nsImage: VPNMenuIcon.image(model.content.state)).renderingMode(.original)
+            .onAppear { NotificationRouter.openDashboard = { openWindow(id: "dashboard") } }
             .accessibilityLabel(model.content.help).help(model.content.help)
         Text(model.content.text).monospacedDigit()
     }

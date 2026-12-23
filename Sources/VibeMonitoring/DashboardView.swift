@@ -27,6 +27,7 @@ extension SessionPhase {
 struct DashboardView: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject private var layout: DashboardLayoutStore
+    @ObservedObject private var control: AgentControlStore
     @Environment(\.openWindow) private var openWindow
     @State private var customizing = false
     var popover = false
@@ -35,6 +36,7 @@ struct DashboardView: View {
         self.store = store
         self.popover = popover
         layout = store.layout
+        control = store.control
     }
 
     private var versionLabel: String {
@@ -76,6 +78,7 @@ struct DashboardView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 10) {
+                        ForEach(control.pending) { PermissionCard(request: $0, control: control) }
                         if !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
                         ForEach(layout.layout.visible) { block in
                             view(block, sections: sections).contextMenu { blockMenu(block) }
@@ -115,7 +118,7 @@ struct DashboardView: View {
 
     private var footer: some View {
         HStack(spacing: 10) {
-            Label("Agents read only", systemImage: "lock.shield").font(.caption2).foregroundStyle(.secondary)
+            Label(control.isActive ? "Agent replies on" : "Agents read only", systemImage: control.isActive ? "bubble.left.and.bubble.right" : "lock.shield").font(.caption2).foregroundStyle(.secondary)
                 .help("Activity comes from local agent transcripts and databases. Some statuses are inferred; a quiet or crashed process may leave a stale signal.")
             Text(versionLabel).font(.caption2).foregroundStyle(.secondary).help("Application version and build")
             Spacer()
@@ -252,7 +255,7 @@ private struct AgentsBlock: View {
             Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.top, 2)
             LazyVStack(spacing: 0) {
                 ForEach(rows) { row in
-                    SessionRow(row: row, load: store.load.report?.sessions[row.id], layout: layout)
+                    SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control)
                 }
             }
         }
@@ -263,23 +266,35 @@ private struct AgentsBlock: View {
 private struct SessionRow: View {
     let row: SessionSections.Row
     let load: LoadGroup?
-    let layout: DashboardLayoutStore
-    @State private var expanded = false
+    let store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    @ObservedObject var control: AgentControlStore
 
     private var session: CodexSession { row.session }
+    private var expanded: Bool { layout.openSessions.contains(row.id) }
+    private var target: AgentControlStore.Target? { control.target(for: session, load: store.load.report) }
+
+    private func open() { control.open(session, load: store.load.report, codexHome: store.codexHome) }
     /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
     private var busyWithoutSignal: Bool { row.phase == .running && session.displayPhase() == .stale }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 4) {
-                Button { expanded.toggle() } label: { headline.contentShape(Rectangle()) }
+                Button { layout.openSessions.formSymmetricDifference([row.id]) } label: { headline.contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityHint(expanded ? "Hides session details" : "Shows session details")
+                if row.phase == .attention, let target {
+                    Button("Open", action: open).controlSize(.small).help(target.title)
+                }
                 Menu { actions } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
-                    .help("Pin or hide").accessibilityLabel("Actions for \(session.projectName)")
+                    .help("Open, pin or hide").accessibilityLabel("Actions for \(session.projectName)")
             }
             if expanded { details.padding(.leading, 26) }
+            if let note = control.notes[row.id] {
+                Text(note).font(.system(size: 10)).foregroundStyle(.secondary).padding(.leading, 26)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
         }
         .font(.caption).padding(.vertical, 6)
         .contextMenu { actions }
@@ -337,15 +352,30 @@ private struct SessionRow: View {
                 LabeledContent("Tokens", value: "in \(compact(usage.input)) · cache \(compact(usage.cachedInput)) · out \(compact(usage.output))")
                     .help("\(session.usageCaption): \(usage.total.formatted()) tokens. Cached input is part of input; reasoning is part of output. These counters are not a bill.")
             }
-            if let path = session.projectPath {
-                Button("Open project folder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                    .buttonStyle(.plain).foregroundStyle(.tint)
-                    .disabled(!FileManager.default.fileExists(atPath: path))
-            }
+            HStack(spacing: 14) {
+                if let target { Button(target.title, action: open).disabled(control.busy.contains(row.id)) }
+                if let path = session.projectPath {
+                    Button("Open project folder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                        .disabled(!FileManager.default.fileExists(atPath: path))
+                }
+            }.buttonStyle(.plain).foregroundStyle(.tint)
+            if control.codexMessages, session.agent == .codex { message }
         }.font(.system(size: 11))
     }
 
+    private var message: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            TextField(session.phase == .running ? "Message for the running turn" : "Message to continue this session",
+                      text: Binding(get: { control.drafts[row.id] ?? "" }, set: { control.drafts[row.id] = $0 }), axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(1...5)
+            Button("Send") { control.send(to: session, codexHome: store.codexHome) }
+                .disabled(control.busy.contains(row.id) || (control.drafts[row.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.controlSize(.small)
+    }
+
     @ViewBuilder private var actions: some View {
+        Button("Open session", action: open)
+        Divider()
         if let project = session.projectKey { toggles("project", project) }
         toggles("session", session.sessionKey)
     }
@@ -398,9 +428,17 @@ enum DemoPreview {
         try render(DashboardView(store: monitor), size: NSSize(width: 460, height: 1_360), to: path)
     }
 
+    static func writeControl(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        monitor.control.showDemoRequest()
+        monitor.control.codexMessages = true
+        monitor.layout.openSessions = ["codex:demo-active"]
+        try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 760), to: path)
+    }
+
     static func writeSettings(to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)
-        try render(PreferencesView(store: monitor, worktrees: monitor.worktrees, load: monitor.load), size: NSSize(width: 594, height: 634), to: path)
+        try render(PreferencesView(store: monitor, control: monitor.control, worktrees: monitor.worktrees, load: monitor.load), size: NSSize(width: 594, height: 634), to: path)
     }
 
     static func writeLayout(to path: String) throws {

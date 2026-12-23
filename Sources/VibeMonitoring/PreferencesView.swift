@@ -4,6 +4,7 @@ import VibeMonitoringCore
 
 struct PreferencesView: View {
     @ObservedObject var store: MonitorStore
+    @ObservedObject var control: AgentControlStore
     @ObservedObject var worktrees: WorktreeStore
     @ObservedObject var load: ProcessLoadStore
     @AppStorage(SettingsTab.key) private var tab = SettingsTab.panel
@@ -18,7 +19,10 @@ struct PreferencesView: View {
                 }
                 Section("Notifications") {
                     Toggle("Notify when an observed active turn finishes", isOn: Binding(
-                        get: { store.notifyOnFinish }, set: { store.setNotifications($0) }
+                        get: { store.notifyOnFinish }, set: { store.setNotifications(\.notifyOnFinish, key: "notifyOnFinish", $0) }
+                    ))
+                    Toggle("Notify when an agent needs you", isOn: Binding(
+                        get: { store.notifyOnAttention }, set: { store.setNotifications(\.notifyOnAttention, key: "notifyOnAttention", $0) }
                     ))
                     if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 }
@@ -49,6 +53,18 @@ struct PreferencesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("Worktrees: repositories are found from session folders and ~/.codex, ~/.claude, ~/.cursor and ~/.t3 worktree folders. Git is run read-only once a minute; Prune is the only action that changes git metadata.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Agent control · off by default") {
+                    LabeledContent("Answer Claude Code permission prompts") {
+                        if control.claudeConnected { Button("Disconnect") { control.disconnectClaude() } }
+                        else { Button("Connect…") { control.connectClaude() } }
+                    }
+                    Text("Adds one hook to Claude Code settings. The panel shows the whole command with Allow once and Deny. Without an answer in a minute, or while VibeMonitoring is closed, Claude Code asks as usual. Questions and plans are always answered in Claude Code.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Toggle("Send messages to Codex sessions", isOn: $control.codexMessages)
+                    Text("Shows a message field in the details of a Codex session and passes your text to `codex queue`. An idle session is asked to continue, which starts a new turn and uses your Codex limits.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let issue = control.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 }
                 Section("Limits") {
                     LabeledContent("Claude Code status line bridge") {

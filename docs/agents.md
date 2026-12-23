@@ -1,6 +1,6 @@
 # Agent formats
 
-VibeMonitoring reads what each agent already writes to disk. It never starts, signs in to or talks to an agent, and it reads no credentials. An agent that is not installed is skipped without an issue. Each one can be turned off in Settings → Agents.
+VibeMonitoring reads what each agent already writes to disk. Monitoring never starts, signs in to or talks to an agent, and it reads no credentials; the optional [agent control](#agent-control) acts only on your click. An agent that is not installed is skipped without an issue. Each one can be turned off in Settings → Agents.
 
 Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model used through any agent below shows up under that agent with its model name.
 
@@ -38,3 +38,15 @@ Cursor was renamed Grok Build on 2026-11-30. Its transcripts are still read from
 - **Antigravity** agent conversations. Cline or Roo Code running inside Antigravity are read.
 - **Aider** keeps a Markdown history in each project, which does not record turn state reliably.
 - **Ollama and LM Studio** are model servers, not agents, and have no sessions.
+
+## Agent control
+
+Everything here is off until enabled in Settings › Agents. Checked with unit tests, including the real hook script against the real socket, but not yet on live sessions.
+
+- **Claude Code permission prompts.** *Connect* adds one `PermissionRequest` hook to `~/.claude/settings.json` (other hooks stay, a backup is written). The hook hands the request to the app over `claude.sock` in the app's support folder and prints the app's answer.
+  - Only *allow this once* and *deny* exist. A timeout, a closed app, malformed input, or input longer than 6,000 characters gives no decision, and Claude Code asks as usual.
+  - Questions (`AskUserQuestion`) and plans (`ExitPlanMode`) are never answered here; the session is marked as waiting.
+  - Control and formatting characters in a command are spelled out, so it cannot be disguised.
+  - In sessions run by an SDK host, such as T3 Code, the documentation says the hook and the host run side by side and the first answer wins. For a plain terminal it does not say whether the prompt is visible while a hook runs, so it may appear only after the minute; *Answer in Claude Code* releases it at once.
+- **Codex messages.** `codex queue --thread <id> --message=<text>`; `--resume` is added for a session that is not running, which starts a turn and uses its limits. The text is briefly visible to your own processes as a command argument.
+- **Resume in a terminal.** `claude --resume`, `codex resume` or `cursor-agent --resume` in the project folder. For Claude Code, `claude agents --json` is checked first, because two processes in one session write to the same transcript. There is no such check for Codex and Cursor beyond the observed status.

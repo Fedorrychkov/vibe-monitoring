@@ -74,7 +74,7 @@ public struct ClaudeStatusLineBridge: Sendable {
     }
 
     /// Resolved so a symlinked settings.json (dotfiles) is updated in place rather than replaced.
-    public var settingsURL: URL { claudeHome.appendingPathComponent("settings.json").resolvingSymlinksInPath() }
+    public var settingsURL: URL { settingsFile.url }
     public var scriptURL: URL { supportDirectory.appendingPathComponent("claude-statusline.sh") }
     public var previousCommandURL: URL { supportDirectory.appendingPathComponent("claude-statusline-previous.sh") }
     public var reportURL: URL { supportDirectory.appendingPathComponent("claude-statusline.json") }
@@ -112,12 +112,7 @@ public struct ClaudeStatusLineBridge: Sendable {
         try script.write(to: scriptURL, atomically: true, encoding: .utf8)
         try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
 
-        if fileManager.fileExists(atPath: settingsURL.path) {
-            try? fileManager.removeItem(at: backupURL)
-            try fileManager.copyItem(at: settingsURL, to: backupURL)
-        } else {
-            try fileManager.createDirectory(at: claudeHome, withIntermediateDirectories: true)
-        }
+        try settingsFile.backUp(to: backupURL)
         line["type"] = "command"
         line["command"] = command
         settings["statusLine"] = line
@@ -175,22 +170,12 @@ public struct ClaudeStatusLineBridge: Sendable {
         """
     }
 
-    private func loadSettings() throws -> [String: Any] {
-        guard FileManager.default.fileExists(atPath: settingsURL.path) else { return [:] }
-        let data = try Data(contentsOf: settingsURL)
-        if data.allSatisfy({ $0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09 }) { return [:] }
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw BridgeError.unreadableSettings }
-        return object
-    }
+    private var settingsFile: ClaudeSettingsFile { ClaudeSettingsFile(claudeHome: claudeHome) }
+    private func loadSettings() throws -> [String: Any] { try settingsFile.load() }
+    private func save(_ settings: [String: Any]) throws { try settingsFile.save(settings) }
 
     private func statusLine(in settings: [String: Any]) -> [String: Any]? {
         settings["statusLine"] as? [String: Any]
-    }
-
-    private func save(_ settings: [String: Any]) throws {
-        var data = try JSONSerialization.data(withJSONObject: settings, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        data.append(0x0A)
-        try data.write(to: settingsURL, options: .atomic)
     }
 
     static func shellQuoted(_ value: String) -> String {

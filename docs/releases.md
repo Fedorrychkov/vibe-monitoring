@@ -3,7 +3,7 @@
 
 ## Unreleased: `calm-dashboard`
 
-Based on the 0.3.19 candidate; the version is not changed yet. Agent-first panel with a customizable layout, Settings split into tabs, no panel redraws while it is closed, and journal directory walks every 10 seconds instead of every 2. VPN, network lock and routing logic is unchanged; only their views were touched. Checked with unit tests and demo renders, not yet on the installed app.
+Based on the 0.3.19 candidate; the version is not changed yet. Agent-first panel with a customizable layout, Settings split into tabs, no panel redraws while it is closed, and journal directory walks every 10 seconds instead of every 2. Adds opening a session where it lives, *needs you* notifications, and opt-in agent control (Codex messages, Claude Code permission prompts); see [agent formats](agents.md#agent-control). VPN, network lock and routing logic is unchanged; only their views were touched. Checked with unit tests and demo renders, not yet on the installed app.
 
 ## Local 0.3.19 candidate
 

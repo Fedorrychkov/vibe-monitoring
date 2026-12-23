@@ -59,7 +59,7 @@ struct VibeMonitoringApp: App {
         }
         for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
                                ("--render-layout-demo", DemoPreview.writeLayout),
-                               ("--render-settings-demo", DemoPreview.writeSettings)] {
+                               ("--render-settings-demo", DemoPreview.writeSettings), ("--render-control-demo", DemoPreview.writeControl)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
                 do { try render(CommandLine.arguments[index + 1]); exit(0) }
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
@@ -95,7 +95,7 @@ struct VibeMonitoringApp: App {
         }.defaultSize(width: 680, height: 720)
 
         Window("VibeMonitoring Settings", id: "preferences") {
-            PreferencesView(store: store, worktrees: store.worktrees, load: store.load)
+            PreferencesView(store: store, control: store.control, worktrees: store.worktrees, load: store.load)
         }.windowResizability(.contentSize)
     }
 }

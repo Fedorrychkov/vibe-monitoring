@@ -11,6 +11,7 @@ final class MonitorStore: ObservableObject {
     @Published var showFinished = true
     @Published var codexHome: String
     @Published var notifyOnFinish: Bool
+    @Published var notifyOnAttention: Bool
     @Published var notificationIssue: String?
     @Published var agentFilter: AgentKind?
     @Published var claudeLimits: AgentLimitReport?
@@ -24,6 +25,7 @@ final class MonitorStore: ObservableObject {
     let worktrees: WorktreeStore
     let load: ProcessLoadStore
     let layout: DashboardLayoutStore
+    let control: AgentControlStore
     private let scanner = CodexScanner(listingInterval: JournalPolling.listingInterval)
     private let claudeScanner = ClaudeScanner(format: ClaudeJournalFormat(), listingInterval: JournalPolling.listingInterval)
     private let cursorScanner = CursorScanner(format: CursorJournalFormat(), listingInterval: JournalPolling.listingInterval)
@@ -42,8 +44,10 @@ final class MonitorStore: ObservableObject {
         worktrees = WorktreeStore(demo: demo)
         load = ProcessLoadStore(demo: demo)
         layout = DashboardLayoutStore(demo: demo)
+        control = AgentControlStore(demo: demo)
         codexHome = UserDefaults.standard.string(forKey: "codexHome") ?? CodexScanner.defaultHome().path
         notifyOnFinish = UserDefaults.standard.bool(forKey: "notifyOnFinish")
+        notifyOnAttention = UserDefaults.standard.bool(forKey: "notifyOnAttention")
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
         enabledAgents = Set(AgentKind.allCases).subtracting(disabled)
         if demo { snapshot = DemoData.snapshot() }
@@ -51,6 +55,11 @@ final class MonitorStore: ObservableObject {
         if startPolling {
             load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
             load.start()
+            if !demo {
+                control.onRequest = { [weak self] request in self?.permissionRequested(request) }
+                control.start()
+                if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }
+            }
             polling = Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refresh()
@@ -70,7 +79,7 @@ final class MonitorStore: ObservableObject {
 
     var sections: SessionSections {
         SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished,
-                        phase: displayPhase(for:))
+                        phase: { control.isWaiting($0) ? .attention : displayPhase(for: $0) })
     }
 
     /// `relist` also looks for new journals now instead of on the next periodic directory walk.
@@ -99,18 +108,36 @@ final class MonitorStore: ObservableObject {
         snapshot = next
         if enabledAgents.contains(.claude) { refreshClaudeLimits() }
         Task { [worktrees] in await worktrees.refreshIfDue(sessions: next.sessions) }
-        guard notifyOnFinish else { return }
-        for session in next.sessions where session.phase == .completed {
-            guard previous[session.identity]?.phase == .running,
-                  let finished = session.stateChangedAt, Date().timeIntervalSince(finished) < 60 else { continue }
-            let content = UNMutableNotificationContent()
-            content.title = "\(session.agent.title) turn finished"
-            content.body = session.projectName
-            content.sound = .default
-            let request = UNNotificationRequest(identifier: "\(session.identity)-\(session.activeTurnID ?? "turn")",
-                                                content: content, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(request)
+        for session in next.sessions {
+            guard let before = previous[session.identity]?.phase, before != session.phase,
+                  let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 else { continue }
+            if notifyOnFinish, session.phase == .completed, before == .running {
+                await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")")
+            } else if notifyOnAttention, session.phase == .attention {
+                await notify("\(session.agent.title) needs you", session.projectName, id: Self.attentionID(session.identity))
+            }
         }
+    }
+
+    /// One notification per waiting session: the hook and the journal can report the same question.
+    private static func attentionID(_ identity: String) -> String { "attention-\(identity)" }
+
+    /// The tool is named; its input stays out of Notification Center, which keeps history.
+    private func permissionRequested(_ request: ClaudePermissionRequest) {
+        guard notifyOnAttention else { return }
+        Task {
+            await notify(request.isDecidable ? "Claude Code asks for permission" : "Claude Code needs you",
+                         "\(request.projectName) · \(request.tool)", id: Self.attentionID(request.identity))
+        }
+    }
+
+    private func notify(_ title: String, _ body: String, id: String) async {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     func setAgent(_ agent: AgentKind, enabled: Bool) {
@@ -129,11 +156,11 @@ final class MonitorStore: ObservableObject {
         Task { await refresh() }
     }
 
-    func setNotifications(_ enabled: Bool) {
+    func setNotifications(_ path: ReferenceWritableKeyPath<MonitorStore, Bool>, key: String, _ enabled: Bool) {
         notificationIssue = nil
         if !enabled {
-            notifyOnFinish = false
-            UserDefaults.standard.set(false, forKey: "notifyOnFinish")
+            self[keyPath: path] = false
+            UserDefaults.standard.set(false, forKey: key)
             return
         }
         guard Bundle.main.bundleIdentifier != nil else {
@@ -143,8 +170,8 @@ final class MonitorStore: ObservableObject {
         Task {
             do {
                 let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                notifyOnFinish = granted
-                UserDefaults.standard.set(granted, forKey: "notifyOnFinish")
+                self[keyPath: path] = granted
+                UserDefaults.standard.set(granted, forKey: key)
                 if !granted { notificationIssue = "Notifications are disabled in macOS Settings." }
             } catch { notificationIssue = "Notification permission could not be requested." }
         }

@@ -14,6 +14,8 @@ final class DashboardLayoutStore: ObservableObject {
     }
     /// Blocks opened by a problem and closed by the user; the next problem opens them again.
     @Published private var dismissed: Set<DashboardBlock> = []
+    /// Sessions with open details; kept while a session moves between sections.
+    @Published var openSessions: Set<String> = []
     private let demo: Bool
 
     init(demo: Bool) {

@@ -176,7 +176,7 @@ public struct SessionSections: Sendable {
     }
 
     /// Nothing was written since the request, and the request is not from another day.
-    static func isWaiting(_ session: CodexSession, at now: Date) -> Bool {
+    public static func isWaiting(_ session: CodexSession, at now: Date) -> Bool {
         guard session.phase == .attention, let asked = session.stateChangedAt else { return false }
         return (session.lastActivity ?? asked) <= asked.addingTimeInterval(2) && now.timeIntervalSince(asked) < waitingWindow
     }
