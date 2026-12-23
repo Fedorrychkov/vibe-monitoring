@@ -75,6 +75,14 @@ struct DashboardView: View {
                 if customizing {
                     Button("Done") { customizing = false }.font(.caption)
                 } else {
+                    Button {
+                        store.diagnostics.select(selected?.session ?? sections.waiting.first?.session ?? sections.working.first?.session)
+                        NSApp.activate(ignoringOtherApps: true)
+                        openWindow(id: "agent-diagnostics")
+                    } label: {
+                        Image(systemName: "stethoscope").foregroundStyle(store.load.findings.isEmpty ? Color.secondary : .orange)
+                    }
+                    .buttonStyle(.borderless).help("Agent diagnostics and process review").accessibilityLabel("Agent diagnostics")
                     Button { customizing = true } label: { Image(systemName: "slider.horizontal.3") }
                         .buttonStyle(.borderless).help("Choose, hide and reorder blocks").accessibilityLabel("Customize panel")
                 }
@@ -338,6 +346,7 @@ private struct AgentsBlock: View {
 
 /// Two short lines; everything else opens on click.
 struct SessionRow: View {
+    @Environment(\.openWindow) private var openWindow
     let row: SessionSections.Row
     let load: LoadGroup?
     @ObservedObject var store: MonitorStore
@@ -352,6 +361,11 @@ struct SessionRow: View {
     private var target: AgentControlStore.Target? { control.target(for: session, load: store.load.report) }
 
     private func open() { control.open(session, load: store.load.report, codexHome: store.codexHome) }
+    private func diagnose() {
+        store.diagnostics.select(session)
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: "agent-diagnostics")
+    }
     /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
     private var busyWithoutSignal: Bool { row.phase == .running && session.displayPhase() == .stale }
 
@@ -430,6 +444,7 @@ struct SessionRow: View {
             }
             LabeledContent("Model", value: session.model ?? "Not in recent events")
             LabeledContent("Session", value: session.shortID)
+            Button("Diagnose session…", action: diagnose).buttonStyle(.plain).foregroundStyle(.tint)
             if let duration = session.turnDuration {
                 LabeledContent("Turn duration", value: Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
             }
@@ -482,6 +497,7 @@ struct SessionRow: View {
 
     @ViewBuilder private var actions: some View {
         Button("Open session", action: open).disabled(target == nil || control.busy.contains(row.id))
+        Button("Diagnose session…", action: diagnose)
         Divider()
         if let project = session.projectKey { toggles("project", project) }
         toggles("session", session.sessionKey)

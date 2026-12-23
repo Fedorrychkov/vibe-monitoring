@@ -53,6 +53,7 @@ final class MonitorStore: ObservableObject {
     let vpn: VPNStore
     let worktrees: WorktreeStore
     let github = GitHubStore()
+    let diagnostics = AgentDiagnosticStore()
     let load: ProcessLoadStore
     let layout: DashboardLayoutStore
     let control: AgentControlStore
@@ -87,6 +88,13 @@ final class MonitorStore: ObservableObject {
         loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         if startPolling {
             load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
+            load.monitoredAgents = { [weak self] in self?.enabledAgents ?? [] }
+            load.ignore = { [weak self] session in
+                guard let self, self.enabledAgents.contains(session.agent), !self.control.isWaiting(session) else { return true }
+                let layout = self.layout.layout
+                return !layout.pinned.contains(session.sessionKey) &&
+                    (layout.muted.contains(session.sessionKey) || session.projectKey.map(layout.muted.contains) == true)
+            }
             load.start()
             if !demo {
                 control.onRequest = { [weak self] request in self?.permissionRequested(request) }

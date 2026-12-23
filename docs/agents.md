@@ -57,6 +57,32 @@ Each read-only [commit query](https://docs.github.com/en/graphql/reference/commi
 
 While the project is expanded in the open dashboard, pending checks refresh after two minutes, other results after four, and failures to fetch after five. The refresh button requests an immediate update. The cache uses the repository and full SHA. Results older than five minutes or affected by a refresh error are marked stale. Local monitoring works without the CLI or a network connection.
 
+## Agent diagnostics
+
+Open the stethoscope in the panel or choose **Diagnose session…** from the session menu. The local view uses existing process and journal samples. A CLI may be invisible when an agent runs remotely or inside a desktop app. Session limits take priority for Codex when available. Other local reports may describe a different session. Reports older than 15 minutes, future timestamps and expired windows cannot establish current exhaustion. The TeamClaude pool uses its own freshness threshold of 150 seconds. A pool count does not identify the account handling a request.
+
+**Run check** is manual and works without the VPN extension. It runs a system DNS lookup and a separate HTTPS HEAD request over the Mac’s current route. The check uses a temporary session without stored credentials, cookies, cache or redirect following. It sends no prompt or inference request. The public endpoint is a reference. A custom proxy, TeamClaude gateway, streaming connection or authenticated call may take another route or behave differently. Change the target in the picker to compare services. Results stay in memory and are marked stale after five minutes.
+
+| Reference | HTTPS HEAD destination | Provider information |
+| --- | --- | --- |
+| Codex via ChatGPT | `chatgpt.com/` | [OpenAI](https://status.openai.com/api/v2/summary.json) · Codex API, Desktop and CLI |
+| OpenAI API | `api.openai.com/v1/models` | [OpenAI](https://status.openai.com/api/v2/summary.json) · Responses |
+| [Claude](https://code.claude.com/docs/en/network-config) | `api.anthropic.com/v1/models` | [Claude](https://status.claude.com/api/v2/summary.json) · Claude Code and Claude API |
+| [Grok Build / Cursor](https://cursor.com/docs/enterprise/network-configuration) | `api2.cursor.sh/` | [Manual status link](https://status.x.ai/) |
+| [Gemini API](https://ai.google.dev/api) | `generativelanguage.googleapis.com/v1beta/models` | [Manual Google Cloud status link](https://status.cloud.google.com/) |
+
+OpenAI and Claude checks also read a public summary with a GET request. Missing components or an unreadable feed leave status unknown. A response such as 401, 403, 404 or 405 confirms an HTTP reply. A 429 applies to this unauthenticated probe. None of these establishes the account’s quota. DNS has an eight-second deadline and HTTPS has a six-second deadline. Cancellation discards late results. The check never edits routing rules, changes VPN servers or recovers a session automatically.
+
+## Processes to review
+
+The **Load** sampler already runs every three seconds while enabled. The stethoscope turns orange when there is a finding. Review the PID, program, one-core CPU percentage, memory, reason and attribution in **Agent diagnostics**. The project link reveals the folder in Finder. Search for the PID in Activity Monitor.
+
+- A running turn needs at least ten minutes without a new journal signal and five continuous minutes with either less than 1% of one core across the measured tree or at least 90% of one core in an individual process.
+- After a recorded completion or interruption, an individual process needs at least two continuous minutes at 25% of a core or 1.5 GiB of physical footprint. A process started after the turn ended is excluded.
+- **Unassigned agent processes** shows agent processes running outside known project folders. Expand a row to compare each child PID, CPU use and memory. A process using at least 90% of a core for ten continuous minutes is flagged as sustained load with no session attribution. This can happen when a desktop application shares one server across multiple sessions.
+- For session-specific findings, ambiguous matches, hidden sessions, known input requests and active subagents are excluded. Process IDs are paired with launch timestamps. A child reparented to launchd can keep its prior attribution only while continuously observed after its parent exits. Sampling gaps over 15 seconds reset the observation.
+- Builds, language servers and long network waits can meet these thresholds. Review is advisory. It never changes the reported turn phase or sends signals to a process. Turning off Load clears the observations.
+
 ## SQLite databases
 
 OpenCode and the Cline SDK engine keep sessions in SQLite with write-ahead logging. VibeMonitoring opens them read-only with a 200 ms busy timeout, runs one bounded query and closes the connection. It queries again only when the database or its WAL file changes. An unknown schema is reported as an issue instead of being guessed at.

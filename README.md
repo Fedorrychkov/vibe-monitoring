@@ -22,6 +22,8 @@ In **Usage & costs** (called **Usage by model** in 0.3.24), choose **Projects** 
 
 In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. **Usage & costs** now reuses the journal index when T3 updates which provider handled a session.
 
+Use the stethoscope icon or **Diagnose session…** to review the local process, quota report and [network checks](docs/agents.md#agent-diagnostics). **Run check** tests the chosen public destination over the current route. The **Processes to review** list explains long periods without journal updates and resource use after a turn. It can open Finder or Activity Monitor.
+
 ## What works
 
 - Menu bar indicator with the number of recently observed active turns.
@@ -139,6 +141,7 @@ Open the separate **Usage & costs** card below **Usage limits** and select **Tod
 
 ## Privacy
 
+- **Run check** performs system DNS and unauthenticated HTTPS requests to the displayed destination and, where supported, its public status feed. These services can see the connection’s source IP. The check sends no session text, project paths, access tokens or account identifiers. The app does not switch routes or stop processes in response to a diagnostic.
 - GitHub checks are off by default. Enabling them for a project sends its GitHub repository name and commit IDs through the local GitHub CLI for the current app run. Session transcripts, local paths and costs stay local. The app does not request or store a GitHub token.
 - Journal scanning is local. Optional TeamClaude monitoring uses the installed client to contact its configured service. Saved Quickping connections resume polling every 30 seconds on launch.
 - Quickping authorization and monitoring contact only the selected server. API redirects are rejected, browser cookies are not copied into API requests, and the read-only token is stored in macOS Keychain. Disconnect removes local access and attempts server revocation; if offline, the app explains how to revoke it on the website.
@@ -150,7 +153,7 @@ Open the separate **Usage & costs** card below **Usage limits** and select **Tod
 - VPN routing suggestions are off by default. When on, the app reads the active browser tab's address via Apple Events and the tunnel reads site names from Xray's log through a FIFO; both stay in memory for 30 minutes and are never written or sent. Connection history (`~/Library/Application Support/VibeMonitoring/vpn-history.json`) holds check results and server names only.
 - The VPN candidate stores the subscription in the user's Keychain. Before enabling a VPN configuration, the app resolves the selected server and sends its credentials to the system extension over XPC with signing requirements on both peers. The system extension writes credentials to the file-based System Keychain, accessible to its own signed code. VPN preferences contain a persistent Keychain reference, a non-secret node ID and validated server IP addresses; no subscription URLs or credential UUIDs are written there.
 - Claude Code permission prompts, only after you connect them, are passed to the app over a Unix socket that only your user can open. The complete tool input is shown on screen, kept in memory until answered, and never written to disk, logs or notifications. Messages you type for Codex are handed to the local `codex` command and not stored by the app.
-- The Load card reads the current user's process table locally every 3 seconds (libproc, no privileges). Only program and app names, CPU and memory are shown; command arguments are read only for `node`/`bun` to recognise an agent package and are not displayed or kept. Other users' system processes are not readable and count only in the totals.
+- The Load card reads the current user's process table locally every 3 seconds (libproc, no privileges). Agent diagnostics also show process IDs and match confidence. Command arguments are read only for `node`/`bun` to recognise an agent package and are not displayed or kept. Other users' system processes are not readable and count only in the totals.
 - Project folder names appear locally in the UI and, if enabled, finish notifications. Use `--demo` for public screenshots.
 
 ## Next modules

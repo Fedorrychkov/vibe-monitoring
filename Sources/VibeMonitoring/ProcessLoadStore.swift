@@ -6,6 +6,10 @@ import VibeMonitoringCore
 @MainActor
 final class ProcessLoadStore: ObservableObject {
     @Published private(set) var report: ProcessLoadReport?
+    private(set) var findings: [ProcessFinding] = []
+    private var watch = ProcessWatch()
+    var ignore: (CodexSession) -> Bool = { _ in false }
+    var monitoredAgents: () -> Set<AgentKind> = { Set(AgentKind.allCases) }
     @Published var enabled: Bool {
         didSet {
             UserDefaults.standard.set(!enabled, forKey: "processLoadDisabled")
@@ -41,13 +45,19 @@ final class ProcessLoadStore: ObservableObject {
     private func stop() {
         polling?.cancel()
         polling = nil
+        watch = ProcessWatch()
+        findings = []
         report = nil
     }
 
     private func sample() async {
         let snapshot = await sampler.sample()
-        guard enabled else { return }
-        report = ProcessLoadReport(snapshot: snapshot, sessions: sessions())
+        guard enabled, !Task.isCancelled else { return }
+        let current = sessions()
+        let next = ProcessLoadReport(snapshot: snapshot, sessions: current)
+        findings = watch.update(next, sessions: current, ignoring: Set(current.filter(ignore).map(\.identity)),
+                                enabled: monitoredAgents())
+        report = next
     }
 }
 
@@ -91,6 +101,7 @@ extension MemoryPressure {
 
 struct ProcessLoadCard: View {
     @ObservedObject var store: ProcessLoadStore
+    @Environment(\.openWindow) private var openWindow
     let layout: DashboardLayoutStore
 
     var body: some View {
@@ -103,9 +114,17 @@ struct ProcessLoadCard: View {
             if let snapshot = store.report?.snapshot { summary(snapshot) } else { Text("Measuring…") }
         } content: {
             if let report = store.report {
-                if report.groups.isEmpty {
+                if !store.findings.isEmpty {
+                    Button {
+                        NSApp.activate(ignoringOtherApps: true)
+                        openWindow(id: "agent-diagnostics")
+                    } label: {
+                        Label("Review lingering processes (\(store.findings.count))", systemImage: "stethoscope")
+                    }.buttonStyle(.borderless).foregroundStyle(.orange)
+                }
+                if report.groups.isEmpty && store.findings.isEmpty {
                     Text("No agent work or heavy process right now.").font(.system(size: 10)).foregroundStyle(.secondary)
-                } else {
+                } else if !report.groups.isEmpty {
                     HStack(spacing: 8) {
                         Text("Process")
                         Spacer(minLength: 4)

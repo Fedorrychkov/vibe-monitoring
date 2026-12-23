@@ -73,7 +73,8 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-projects-demo", DemoPreview.writeProjects), ("--render-costs-demo", DemoPreview.writeCosts),
+        for (flag, render) in [("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
+                               ("--render-projects-demo", DemoPreview.writeProjects), ("--render-costs-demo", DemoPreview.writeCosts),
                                ("--render-return-demo", DemoPreview.writeReturn), ("--render-session-demo", DemoPreview.writeSelectedSession),
                                ("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
                                ("--render-usage-demo", DemoPreview.writeUsage), ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
@@ -101,6 +102,11 @@ struct VibeMonitoringApp: App {
         Window("VibeMonitoring", id: "dashboard") {
             WhileWindowOpen { DashboardView(store: store) }.frame(minWidth: 420, minHeight: 360)
         }.defaultSize(width: 520, height: 760)
+
+        Window("Agent diagnostics", id: "agent-diagnostics") {
+            WhileWindowOpen { AgentDiagnosticsView(store: store) }
+                .frame(minWidth: 500, minHeight: 420)
+        }.defaultSize(width: 560, height: 720)
 
         Window("Agent worktrees", id: "worktrees") {
             WorktreesView(store: store.worktrees, monitor: store)

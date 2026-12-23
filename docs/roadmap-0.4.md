@@ -27,10 +27,10 @@ Worktree discovery reuses the existing local Git scan. A new session can appear 
 
 ## 3. Understand interruptions and costs
 
-- Offer user-initiated network checks independent of VPN installation. Separate local process, DNS, HTTP, reported quota and provider status. Preserve unknown results. Never switch routes in response to a diagnostic.
+- [x] Offer user-initiated [network checks](agents.md#agent-diagnostics) independent of VPN installation. Separate local process, DNS, HTTP, reported quota and provider status. Preserve unknown results. Never switch routes in response to a diagnostic.
 - [x] Compare [usage by project](agents.md#usage-by-project) using the same calendar windows and token accounting as model totals. Keep unknown folders and unpriced tokens visible. Render with `swift run VibeMonitoring --render-costs-demo /tmp/vibe-costs.png`.
 - [ ] Consider forecasts only with enough history. Keep API estimates separate from reported charges.
-- Show lingering processes with attribution confidence. Start with navigation to the project or Activity Monitor. Avoid automatically killing processes.
+- [x] Show [processes to review](agents.md#processes-to-review) with match evidence and links to Finder and Activity Monitor. Render an example with `swift run VibeMonitoring --render-diagnostics-demo /tmp/vibe-diagnostics.png`.
 
 ## 4. Prepare one release
 

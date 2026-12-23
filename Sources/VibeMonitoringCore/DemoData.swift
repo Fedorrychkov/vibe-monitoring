@@ -174,6 +174,8 @@ public enum DemoData {
             ProcessSample(pid: 102, parent: 101, name: "swift-frontend", cpu: 210, memory: 900 * megabyte),
             ProcessSample(pid: 200, parent: 1, name: "claude", directory: "/demo/projects/billing-core", agent: .claude, cpu: 4, memory: 300 * megabyte),
             ProcessSample(pid: 201, parent: 200, name: "node", cpu: 35, memory: 420 * megabyte),
+            ProcessSample(pid: 250, parent: 1, name: "codex", directory: "/", agent: .codex, cpu: 1, memory: 120 * megabyte),
+            ProcessSample(pid: 251, parent: 250, name: "node", cpu: 0, memory: 60 * megabyte),
             ProcessSample(pid: 300, parent: 1, name: "Google Chrome", cpu: 31, memory: 2_400 * megabyte),
             ProcessSample(pid: 400, parent: 1, name: "T3 Code", cpu: 6, memory: 700 * megabyte),
             ProcessSample(pid: 500, parent: 1, name: "Virtual machine", cpu: 2, memory: 6 * gigabyte),

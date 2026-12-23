@@ -1,6 +1,6 @@
 import Foundation
 
-public struct VPNConnectivityResult: Identifiable {
+public struct VPNConnectivityResult: Identifiable, Sendable {
     public let id: String
     public let passed: Bool
     public let milliseconds: Int
@@ -31,15 +31,19 @@ public enum VPNConnectivityCheck {
                                      })
     }
 
-    public static func checkHTTPS(_ name: String, url: String, config: URLSessionConfiguration = .ephemeral) async -> VPNConnectivityResult {
+    static func probeSession(_ config: URLSessionConfiguration, metrics: ProbeMetrics) -> URLSession {
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForResource = 6
         config.waitsForConnectivity = false
+        return URLSession(configuration: config, delegate: metrics, delegateQueue: nil)
+    }
+
+    public static func checkHTTPS(_ name: String, url: String, config: URLSessionConfiguration = .ephemeral) async -> VPNConnectivityResult {
         let metrics = ProbeMetrics()
-        let session = URLSession(configuration: config, delegate: metrics, delegateQueue: nil)
+        let session = probeSession(config, metrics: metrics)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: URL(string: url)!)
         request.httpMethod = "HEAD"
@@ -94,7 +98,7 @@ struct VPNConnectionTiming {
     }
 }
 
-private final class ProbeMetrics: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class ProbeMetrics: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var timing = VPNConnectionTiming()
     func snapshot() -> VPNConnectionTiming { lock.lock(); defer { lock.unlock() }; return timing }

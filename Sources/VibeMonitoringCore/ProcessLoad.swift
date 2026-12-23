@@ -8,6 +8,8 @@ import Foundation
 public struct ProcessSample: Sendable, Equatable {
     public var pid: Int32
     public var parent: Int32
+    /// From proc_bsdinfo. A reused PID must start a new observation.
+    public var startedAt: Date?
     /// Outermost app bundle name (`Google Chrome` for its helpers) or the executable name.
     public var name: String
     /// Executable name, used to list what an agent is running (`xcodebuild`, `swift-frontend`).
@@ -20,9 +22,10 @@ public struct ProcessSample: Sendable, Equatable {
     public var memory: UInt64
 
     public init(pid: Int32, parent: Int32, name: String, executable: String? = nil, directory: String? = nil,
-                agent: AgentKind? = nil, cpu: Double?, memory: UInt64) {
+                agent: AgentKind? = nil, cpu: Double?, memory: UInt64, startedAt: Date? = nil) {
         self.pid = pid
         self.parent = parent
+        self.startedAt = startedAt
         self.name = name
         self.executable = executable ?? name
         self.directory = directory
@@ -94,8 +97,19 @@ public struct LoadGroup: Sendable, Identifiable, Equatable {
 }
 
 public struct ProcessLoadReport: Sendable {
+    public struct UnmatchedTree: Sendable, Identifiable {
+        public let agent: AgentKind
+        public let root: ProcessSample
+        public let members: [ProcessSample]
+        public let load: LoadGroup
+        public var id: Int32 { root.pid }
+    }
+
+    public private(set) var unmatched: [UnmatchedTree] = []
     /// Load per session identity (`CodexSession.identity`).
     public var sessions: [String: LoadGroup]
+    /// The matched CLI followed by its children, including groups below the display threshold.
+    public private(set) var sessionProcesses: [String: [ProcessSample]] = [:]
     /// Busy agent sessions, agent apps, unmatched agent CLIs and heavy processes, busiest first.
     public var groups: [LoadGroup]
     public var snapshot: ProcessLoadSnapshot
@@ -173,12 +187,15 @@ public struct ProcessLoadReport: Sendable {
                     $0.agent == agent && $0.directory.map(Self.normalized) == directory
                 }.count != 1
                 sessionLoads[session.identity] = load
+                sessionProcesses[session.identity] = members
                 listed.append(load)
                 continue
             }
             let place = directory.map { URL(fileURLWithPath: $0).lastPathComponent }.flatMap { $0.isEmpty || $0 == "/" ? nil : $0 }
-            listed.append(group("agent:\(root.pid)", place.map { "\(agent.title) · \($0)" } ?? agent.title,
-                                .agent(agent), members, root: root.pid))
+            let load = group("agent:\(root.pid)", place.map { "\(agent.title) · \($0)" } ?? agent.title,
+                             .agent(agent), members, root: root.pid)
+            unmatched.append(UnmatchedTree(agent: agent, root: root, members: members, load: load))
+            listed.append(load)
         }
 
         var byName: [String: [ProcessSample]] = [:]
@@ -309,7 +326,8 @@ public actor ProcessSampler {
             if let previous = base[identity], elapsed > 0, time >= previous { cpu = Double(time - previous) / elapsed * 100 }
             processes.append(ProcessSample(
                 pid: pid, parent: Int32(bsd.pbi_ppid), name: static_.name, executable: static_.executable,
-                directory: static_.agent == nil ? nil : Self.directory(pid: pid), agent: static_.agent, cpu: cpu, memory: usage.ri_phys_footprint
+                directory: static_.agent == nil ? nil : Self.directory(pid: pid), agent: static_.agent, cpu: cpu, memory: usage.ri_phys_footprint,
+                startedAt: Date(timeIntervalSince1970: Double(identity.started) / 1_000_000)
             ))
         }
         statics = statics.filter { seen.contains($0.key) }
