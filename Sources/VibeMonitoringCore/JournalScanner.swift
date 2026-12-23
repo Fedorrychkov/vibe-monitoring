@@ -38,6 +38,7 @@ public extension JournalFormat {
 }
 
 public enum JournalPolling {
+    public static let interval: TimeInterval = 2
     /// How often a polling app walks the journal directories; known journals are still read on every poll.
     public static let listingInterval: TimeInterval = 10
 }

@@ -71,6 +71,27 @@ final class DashboardLayoutTests: XCTestCase {
         XCTAssertEqual(Set(result.recent.map(\.session.id)), ["done", "odd"])
     }
 
+    func testFirstObservationOfNewQuestionNotifiesOnceWithoutReplayingHistory() {
+        let question = session("ask", .attention, age: 5)
+        let start = now.addingTimeInterval(-30)
+        XCTAssertTrue(question.needsAttentionNotification(previous: nil, monitoringSince: start, now: now))
+        XCTAssertTrue(question.needsAttentionNotification(previous: session("ask", .running), monitoringSince: start, now: now))
+        XCTAssertFalse(question.needsAttentionNotification(previous: question, monitoringSince: start, now: now))
+        XCTAssertFalse(question.needsAttentionNotification(previous: nil, monitoringSince: now, now: now))
+        XCTAssertFalse(question.needsAttentionNotification(previous: nil, monitoringSince: start, now: now.addingTimeInterval(60)))
+    }
+
+    func testTerminalFallbackRespectsRunningAndWaitingRows() {
+        XCTAssertFalse(AgentActions.canResumeInTerminal(session("run", .running), load: nil, now: now))
+        XCTAssertFalse(AgentActions.canResumeInTerminal(session("ask", .attention), load: nil, now: now))
+        XCTAssertFalse(AgentActions.canResumeInTerminal(session("ask", .attention, age: 900), load: nil, now: now))
+        XCTAssertTrue(AgentActions.canResumeInTerminal(session("done", .completed), load: nil, now: now))
+        let quiet = session("run", .running, age: 900)
+        let sample = ProcessSample(pid: 5, parent: 1, name: "codex", directory: quiet.projectPath, agent: .codex, cpu: 50, memory: 0)
+        let report = ProcessLoadReport(snapshot: .init(sampledAt: now, processes: [sample]), sessions: [quiet])
+        XCTAssertFalse(AgentActions.canResumeInTerminal(quiet, load: report, now: now))
+    }
+
     func testWaitingOutlivesTheStaleSignalUntilTheAgentWritesAgain() {
         XCTAssertEqual(sections([session("ask", .attention, age: 1_800)]).waiting.count, 1)
         XCTAssertEqual(sections([session("ask", .attention, age: 5 * 3_600)]).waiting.count, 0)

@@ -8,6 +8,8 @@ import VibeMonitoringCore
 final class MonitorStore: ObservableObject {
     @Published var snapshot = ScanSnapshot()
     private var isRefreshing = false
+    private var relistRequested = false
+    private let monitoringSince = Date()
     @Published var showFinished = true
     @Published var codexHome: String
     @Published var notifyOnFinish: Bool
@@ -63,7 +65,7 @@ final class MonitorStore: ObservableObject {
             polling = Task { [weak self] in
                 while !Task.isCancelled {
                     await self?.refresh()
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    try? await Task.sleep(for: .seconds(JournalPolling.interval))
                 }
             }
         }
@@ -84,9 +86,19 @@ final class MonitorStore: ObservableObject {
 
     /// `relist` also looks for new journals now instead of on the next periodic directory walk.
     func refresh(relist: Bool = false) async {
+        if relist { relistRequested = true }
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+        // A click during a background poll must still trigger a fresh directory walk.
+        repeat {
+            let force = relistRequested
+            relistRequested = false
+            await scan(relist: force)
+        } while relistRequested
+    }
+
+    private func scan(relist: Bool) async {
         if isDemo { snapshot = DemoData.snapshot(); refreshClaudeLimits(); return }
         let home = URL(fileURLWithPath: NSString(string: codexHome).expandingTildeInPath)
         let previous = Dictionary(snapshot.sessions.map { ($0.identity, $0) }, uniquingKeysWith: { _, last in last })
@@ -109,11 +121,11 @@ final class MonitorStore: ObservableObject {
         if enabledAgents.contains(.claude) { refreshClaudeLimits() }
         Task { [worktrees] in await worktrees.refreshIfDue(sessions: next.sessions) }
         for session in next.sessions {
-            guard let before = previous[session.identity]?.phase, before != session.phase,
-                  let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 else { continue }
-            if notifyOnFinish, session.phase == .completed, before == .running {
+            let before = previous[session.identity]
+            if notifyOnFinish, session.phase == .completed, before?.phase == .running,
+               let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 {
                 await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")")
-            } else if notifyOnAttention, session.phase == .attention {
+            } else if notifyOnAttention, session.needsAttentionNotification(previous: before, monitoringSince: monitoringSince) {
                 await notify("\(session.agent.title) needs you", session.projectName, id: Self.attentionID(session.identity))
             }
         }
@@ -145,7 +157,7 @@ final class MonitorStore: ObservableObject {
         let disabled = AgentKind.allCases.filter { !enabledAgents.contains($0) }.map(\.rawValue)
         UserDefaults.standard.set(disabled, forKey: "disabledAgents")
         if agentFilter.map({ !enabledAgents.contains($0) }) == true { agentFilter = nil }
-        Task { await refresh() }
+        Task { await refresh(relist: true) }
     }
 
     func applyHome(_ path: String) {
@@ -153,7 +165,7 @@ final class MonitorStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         codexHome = NSString(string: trimmed).expandingTildeInPath
         UserDefaults.standard.set(codexHome, forKey: "codexHome")
-        Task { await refresh() }
+        Task { await refresh(relist: true) }
     }
 
     func setNotifications(_ path: ReferenceWritableKeyPath<MonitorStore, Bool>, key: String, _ enabled: Bool) {

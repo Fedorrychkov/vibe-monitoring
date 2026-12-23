@@ -57,7 +57,7 @@ struct PreferencesView: View {
                 Section("Agent control · off by default") {
                     LabeledContent("Answer Claude Code permission prompts") {
                         if control.claudeConnected { Button("Disconnect") { control.disconnectClaude() } }
-                        else { Button("Connect…") { control.connectClaude() } }
+                        else { Button("Connect…") { control.connectClaude() }.disabled(store.isDemo) }
                     }
                     Text("Adds one hook to Claude Code settings. The panel shows the whole command with Allow once and Deny. Without an answer in a minute, or while VibeMonitoring is closed, Claude Code asks as usual. Questions and plans are always answered in Claude Code.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -73,7 +73,7 @@ struct PreferencesView: View {
                         } else {
                             Button("Connect…") { store.connectClaudeLimits() }
                         }
-                    }
+                    }.disabled(store.isDemo)
                     Text("Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read.")
                         .font(.caption).foregroundStyle(.secondary)
                     if let issue = store.limitsIssue { Text(issue).font(.caption).foregroundStyle(.orange) }

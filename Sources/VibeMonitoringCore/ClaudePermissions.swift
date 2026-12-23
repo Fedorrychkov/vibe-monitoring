@@ -175,8 +175,13 @@ public final class ClaudePermissionServer: @unchecked Sendable {
     /// False when the prompt was already answered elsewhere or timed out.
     public func answer(_ id: UUID, _ decision: ClaudePermissionDecision) -> Bool {
         queue.sync {
-            guard let descriptor = clients.first(where: { $0.value.request == id })?.key, Self.isConnected(descriptor) else { return false }
-            finish(descriptor, decision)
+            guard let client = clients.values.first(where: { $0.request == id }) else { return false }
+            // The cleanup timer may not have fired yet when a late click arrives.
+            guard Date() < client.deadline, Self.isConnected(client.descriptor) else {
+                finish(client.descriptor, .answerInAgent)
+                return false
+            }
+            finish(client.descriptor, decision)
             return true
         }
     }

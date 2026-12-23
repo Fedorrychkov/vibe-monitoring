@@ -134,6 +134,19 @@ final class AgentControlTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: hook.socketURL.path))
     }
 
+    func testLateClickBeforeNextCleanup() throws {
+        let hook = try hook(), events = Events()
+        let server = ClaudePermissionServer(socketURL: hook.socketURL, answerWindow: 0.1) { events.add($0) }
+        try server.start()
+        defer { server.stop() }
+        let running = try run(hook, input())
+        XCTAssertTrue(wait { events.requests.count == 1 })
+        let request = try XCTUnwrap(events.requests.first)
+        usleep(180_000)
+        XCTAssertFalse(server.answer(request.id, .allowOnce))
+        XCTAssertEqual(try result(running).1, "")
+    }
+
     func testPromptAnsweredInTheAgentDisappears() throws {
         let hook = try hook(), events = Events()
         let server = ClaudePermissionServer(socketURL: hook.socketURL) { events.add($0) }

@@ -56,7 +56,7 @@ final class AgentControlStore: ObservableObject {
         claudeConnected = hook.isInstalled
         guard claudeConnected, server == nil else { return }
         hook.updateScriptIfInstalled()
-        let server = ClaudePermissionServer(socketURL: hook.socketURL) { event in
+        let server = ClaudePermissionServer(socketURL: hook.socketURL) { [weak self] event in
             Task { @MainActor [weak self] in self?.handle(event) }
         }
         do {
@@ -143,8 +143,9 @@ final class AgentControlStore: ObservableObject {
         if let link = AgentActions.codexLink(for: session), let handler = NSWorkspace.shared.urlForApplication(toOpen: link),
            host == nil || host?.bundleURL?.standardizedFileURL == handler.standardizedFileURL { return .codex(link) }
         if let host { return .app(host) }
-        guard let name = AgentActions.executable(for: session.agent), AgentActions.find(name) != nil,
-              AgentActions.resumeArguments(for: session) != nil, session.projectPath != nil else { return nil }
+        guard !isWaiting(session), AgentActions.canResumeInTerminal(session, load: load),
+              let name = AgentActions.executable(for: session.agent), AgentActions.find(name) != nil,
+              AgentActions.resumeArguments(for: session) != nil, session.projectPath?.isEmpty == false else { return nil }
         return .terminal
     }
 
@@ -175,7 +176,7 @@ final class AgentControlStore: ObservableObject {
         guard !busy.contains(key), let name = AgentActions.executable(for: session.agent), let executable = AgentActions.find(name) else { return }
         busy.insert(key)
         defer { busy.remove(key) }
-        if [.running, .attention].contains(session.displayPhase()) {
+        if isWaiting(session) || !AgentActions.canResumeInTerminal(session, load: nil) {
             notes[key] = "This session is active in another window. Continue it there."
             return
         }

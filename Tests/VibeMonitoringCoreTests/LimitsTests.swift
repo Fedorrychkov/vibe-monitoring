@@ -26,6 +26,15 @@ final class LimitsTests: XCTestCase {
         XCTAssertNil(AgentLimits.claude(statusLine: Data(#"{"session_id":"s"}"#.utf8), observedAt: nil))
     }
 
+    func testInvalidClaudeLimitsDoNotHideValidWindows() throws {
+        let input = """
+        {"rate_limits":{"five_hour":{"used_percentage":"NaN"},"seven_day":{"used_percentage":-1},"spend_limit":{"used_percentage":"92","resets_at":"Infinity"}}}
+        """
+        let report = try XCTUnwrap(AgentLimits.claude(statusLine: Data(input.utf8), observedAt: nil))
+        XCTAssertEqual(report.windows.map(\.usedPercent), [92])
+        XCTAssertNil(report.windows.first?.resetsAt)
+    }
+
     func testCodexUsesMostRecentReport() {
         var old = CodexSession(id: "old")
         old.primaryWindow = UsageWindow(usedPercent: 90, minutes: 300)

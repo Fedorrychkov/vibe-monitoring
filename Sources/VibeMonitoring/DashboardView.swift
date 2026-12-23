@@ -374,7 +374,7 @@ private struct SessionRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("Open session", action: open)
+        Button("Open session", action: open).disabled(target == nil || control.busy.contains(row.id))
         Divider()
         if let project = session.projectKey { toggles("project", project) }
         toggles("session", session.sessionKey)

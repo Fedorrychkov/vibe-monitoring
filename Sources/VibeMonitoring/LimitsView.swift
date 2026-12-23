@@ -8,6 +8,7 @@ extension MonitorStore {
     }
 
     func connectClaudeLimits() {
+        guard !isDemo else { return }
         let bridge = ClaudeStatusLineBridge()
         let alert = NSAlert()
         alert.messageText = "Show Claude Code usage limits?"
@@ -32,6 +33,7 @@ extension MonitorStore {
     }
 
     func disconnectClaudeLimits() {
+        guard !isDemo else { return }
         do { try ClaudeStatusLineBridge().uninstall(); limitsIssue = nil } catch { limitsIssue = error.localizedDescription }
         refreshClaudeLimits()
     }
@@ -60,7 +62,7 @@ struct LimitsCard: View {
                       problem: store.limitsIssue != nil || peaks.contains { $0.1.usedPercent >= 90 }) {
                 if peaks.isEmpty { Text("No report yet") }
                 ForEach(peaks, id: \.0) { agent, window in
-                    Text("\(agent == .claude ? "Claude" : agent.title) \(Int(window.usedPercent.rounded()))%")
+                    Text("\(agent == .claude ? "Claude" : agent.title) \(window.usedPercent, specifier: "%.0f")%")
                         .foregroundStyle(window.usedPercent >= 70 ? QuotaView.tint(window) : .secondary)
                         .help("\(window.title), the fullest one")
                 }
@@ -110,7 +112,7 @@ struct LimitsCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     note("Claude Code reports limits only to its status line.")
                     Spacer()
-                    Button("Connect…") { store.connectClaudeLimits() }.controlSize(.small)
+                    Button("Connect…") { store.connectClaudeLimits() }.controlSize(.small).disabled(store.isDemo)
                 }
             }
         case .cursor:

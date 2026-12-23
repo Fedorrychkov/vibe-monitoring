@@ -112,6 +112,13 @@ extension DashboardLayout: Codable {
 }
 
 public extension CodexSession {
+    /// A new session may already be waiting by the time the directory is scanned.
+    /// Ignore questions that predate monitoring and unchanged requests on subsequent polls.
+    func needsAttentionNotification(previous: CodexSession?, monitoringSince: Date, now: Date = Date()) -> Bool {
+        guard phase == .attention, previous?.phase != .attention, let changed = stateChangedAt else { return false }
+        return changed >= monitoringSince && (0..<60).contains(now.timeIntervalSince(changed))
+    }
+
     var sessionKey: String { "session:\(identity)" }
     /// Nil when the agent did not record a project folder.
     var projectKey: String? { projectPath.flatMap { $0.isEmpty ? nil : "project:\($0)" } }

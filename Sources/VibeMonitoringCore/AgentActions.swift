@@ -20,6 +20,12 @@ public enum AgentActions {
         }
     }
 
+    /// Only the fallback that starts a new process needs this check. Opening an existing host is safe.
+    public static func canResumeInTerminal(_ session: CodexSession, load: ProcessLoadReport?, now: Date = Date()) -> Bool {
+        let phase = load?.displayPhase(for: session, at: now) ?? session.displayPhase(at: now)
+        return phase != .running && phase != .attention && !SessionSections.isWaiting(session, at: now)
+    }
+
     public static func resumeArguments(for session: CodexSession) -> [String]? {
         guard isSafeID(session.id) else { return nil }
         switch session.agent {

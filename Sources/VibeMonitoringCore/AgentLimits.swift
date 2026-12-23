@@ -35,7 +35,7 @@ public enum AgentLimits {
               let limits = object["rate_limits"] as? [String: Any] else { return nil }
         let known: [(String, Int?, String?)] = [("five_hour", 300, nil), ("seven_day", 10_080, nil), ("spend_limit", nil, "Spend limit")]
         let windows = known.compactMap { key, minutes, label -> UsageWindow? in
-            guard let value = limits[key] as? [String: Any], let used = number(value["used_percentage"]) else { return nil }
+            guard let value = limits[key] as? [String: Any], let used = number(value["used_percentage"]), used >= 0 else { return nil }
             let reset = number(value["resets_at"]).map { Date(timeIntervalSince1970: $0) }
             return UsageWindow(usedPercent: used, minutes: minutes, resetsAt: reset, label: label)
         }
@@ -43,11 +43,9 @@ public enum AgentLimits {
     }
 
     private static func number(_ value: Any?) -> Double? {
-        switch value {
-        case let value as NSNumber: return value.doubleValue
-        case let value as String: return Double(value)
-        default: return nil
-        }
+        let parsed = (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)
+        guard let parsed, parsed.isFinite else { return nil }
+        return parsed
     }
 }
 

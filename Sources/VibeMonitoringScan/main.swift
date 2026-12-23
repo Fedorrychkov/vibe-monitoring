@@ -123,7 +123,7 @@ struct ScanCommand {
     }
 }
 
-/// Times warm rescans the way the app polls them: the first scan reads the journals, later ones mostly enumerate.
+/// Include the periodic directory walks even when the entire benchmark takes less than one listing interval.
 func benchmark(rounds: Int, codexHome: URL, directory: @escaping (String, URL) -> URL) async {
     let home = FileManager.default.homeDirectoryForCurrentUser
     let walk = JournalPolling.listingInterval
@@ -131,20 +131,23 @@ func benchmark(rounds: Int, codexHome: URL, directory: @escaping (String, URL) -
     let cursor = CursorScanner(format: CursorJournalFormat(), listingInterval: walk), gemini = GeminiScanner(format: GeminiJournalFormat())
     let qwen = QwenScanner(format: QwenJournalFormat()), openCode = OpenCodeScanner()
     let clineTasks = ClineTaskScanner(format: ClineTaskFormat()), clineSessions = ClineSessionScanner()
-    let scans: [(String, () async -> Void)] = [
-        ("codex", { _ = await codex.scan(home: codexHome) }),
-        ("claude", { _ = await claude.scan(home: directory("--claude-home", ClaudeJournalFormat.defaultHome())) }),
-        ("cursor", { _ = await cursor.scan(home: directory("--cursor-home", CursorJournalFormat.defaultHome())) }),
-        ("gemini", { _ = await gemini.scan(home: directory("--gemini-home", GeminiJournalFormat.defaultHome())) }),
-        ("qwen", { _ = await qwen.scan(home: directory("--qwen-home", QwenJournalFormat.defaultHome())) }),
-        ("opencode", { _ = await openCode.scan(home: directory("--opencode-home", OpenCodeScanner.defaultHome())) }),
-        ("cline-tasks", { _ = await clineTasks.scan(home: home) }),
-        ("cline-sessions", { _ = await clineSessions.scan(home: home) }),
+    let scans: [(String, (Date) async -> Void)] = [
+        ("codex", { _ = await codex.scan(home: codexHome, now: $0) }),
+        ("claude", { _ = await claude.scan(home: directory("--claude-home", ClaudeJournalFormat.defaultHome()), now: $0) }),
+        ("cursor", { _ = await cursor.scan(home: directory("--cursor-home", CursorJournalFormat.defaultHome()), now: $0) }),
+        ("gemini", { _ in _ = await gemini.scan(home: directory("--gemini-home", GeminiJournalFormat.defaultHome())) }),
+        ("qwen", { _ in _ = await qwen.scan(home: directory("--qwen-home", QwenJournalFormat.defaultHome())) }),
+        ("opencode", { _ in _ = await openCode.scan(home: directory("--opencode-home", OpenCodeScanner.defaultHome())) }),
+        ("cline-tasks", { _ in _ = await clineTasks.scan(home: home) }),
+        ("cline-sessions", { _ in _ = await clineSessions.scan(home: home) }),
     ]
     let clock = ContinuousClock()
     for (name, scan) in scans {
-        let first = await clock.measure { await scan() }
-        let warm = await clock.measure { for _ in 0..<rounds { await scan() } }
+        let start = Date()
+        let first = await clock.measure { await scan(start) }
+        let warm = await clock.measure {
+            for poll in 1...rounds { await scan(start.addingTimeInterval(Double(poll) * JournalPolling.interval)) }
+        }
         let perScan = Double(warm.components.attoseconds) / 1e15 / Double(rounds) + Double(warm.components.seconds) * 1000 / Double(rounds)
         print(String(format: "%-15@ first %7.1f ms  warm %7.2f ms", name as NSString,
                      Double(first.components.seconds) * 1000 + Double(first.components.attoseconds) / 1e15, perScan))
