@@ -1,6 +1,14 @@
 # Downloads and source builds
 
 
+## 0.3.21 (build 26) · experimental pre-release
+
+[Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.21) · macOS 13 or later.
+
+Settings → Agents → TeamClaude enables pool monitoring for T3 Code. Usage limits shows the team pool, your seven-day totals, and an expandable account list. A separate notification option warns when at most two accounts have no reported restrictions. Matched terminal resumes use the TeamClaude client. See [configuration and limits](agents.md#teamclaude-in-t3-code).
+
+The VPN and Network Lock code is unchanged from 0.3.20. Both optional components carry build 26. The [upgrade precautions](#install-a-downloaded-build) still apply.
+
 ## 0.3.20 (build 25) · experimental pre-release
 
 [Download the signed Apple silicon build and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.20). Requires macOS 13 or later.
@@ -54,7 +62,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.20
+git checkout v0.3.21
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

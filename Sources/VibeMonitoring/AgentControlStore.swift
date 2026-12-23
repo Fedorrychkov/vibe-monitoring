@@ -11,11 +11,13 @@ final class AgentControlStore: ObservableObject {
         case app(NSRunningApplication)
         case codex(URL)
         case terminal
+        case teamTerminal
 
         var title: String {
             switch self {
             case .app(let app): return "Open \(app.localizedName ?? "app")"
             case .codex: return "Open in Codex"
+            case .teamTerminal: return "Resume with TeamClaude"
             case .terminal: return "Resume in Terminal"
             }
         }
@@ -146,6 +148,10 @@ final class AgentControlStore: ObservableObject {
         guard !isWaiting(session), AgentActions.canResumeInTerminal(session, load: load),
               let name = AgentActions.executable(for: session.agent), AgentActions.find(name) != nil,
               AgentActions.resumeArguments(for: session) != nil, session.projectPath?.isEmpty == false else { return nil }
+        if session.agent == .claude {
+            if session.claudeRoute == .unavailable { return nil }
+            if session.claudeRoute == .team { return .teamTerminal }
+        }
         return .terminal
     }
 
@@ -165,7 +171,7 @@ final class AgentControlStore: ObservableObject {
         switch target(for: session, load: load) {
         case .app(let app): app.activate()
         case .codex(let link): NSWorkspace.shared.open(link)
-        case .terminal: Task { await resume(session, codexHome: codexHome) }
+        case .terminal, .teamTerminal: Task { await resume(session, codexHome: codexHome) }
         case nil: notes[session.identity] = "No app or CLI was found that can open this session."
         }
     }
@@ -173,7 +179,7 @@ final class AgentControlStore: ObservableObject {
     /// Two processes in one session write to the same transcript and can lose messages, so an open one is refused.
     private func resume(_ session: CodexSession, codexHome: String) async {
         let key = session.identity
-        guard !busy.contains(key), let name = AgentActions.executable(for: session.agent), let executable = AgentActions.find(name) else { return }
+        guard !busy.contains(key), let name = AgentActions.executable(for: session.agent), var executable = AgentActions.find(name) else { return }
         busy.insert(key)
         defer { busy.remove(key) }
         if isWaiting(session) || !AgentActions.canResumeInTerminal(session, load: nil) {
@@ -187,6 +193,17 @@ final class AgentControlStore: ObservableObject {
                 return
             }
             guard !open.contains(session.id) else { notes[key] = "This session is open in another window. Continue it there."; return }
+            if UserDefaults.standard.bool(forKey: "teamClaudeEnabled") || session.claudeRoute != .standard {
+                // Check again after the asynchronous open-session check. Never silently switch accounts.
+                let client = TeamClaudeClient.detect()
+                let ids = await Task.detached(priority: .userInitiated) { try? client?.sessionIDs() }.value
+                guard let client, let ids, UserDefaults.standard.bool(forKey: "teamClaudeEnabled"),
+                      session.claudeRoute != .unavailable, ids.contains(session.id) == (session.claudeRoute == .team) else {
+                    notes[key] = "Could not confirm the T3 Code provider. Refresh before resuming."
+                    return
+                }
+                if session.claudeRoute == .team { executable = client.executable }
+            }
         }
         let home = codexHome == CodexJournalFormat.defaultHome().path ? nil : codexHome
         guard let script = AgentActions.resumeScript(for: session, executable: executable, codexHome: home) else { return }
@@ -348,5 +365,13 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
+    }
+}
+
+extension TeamClaudeClient {
+    func readStatus() async -> TeamClaudeReport? {
+        let result = await CommandRunner.run(executable, ["--status"], timeout: 15)
+        guard result.status == 0 else { return nil }
+        return TeamClaudeReport(output: result.output)
     }
 }

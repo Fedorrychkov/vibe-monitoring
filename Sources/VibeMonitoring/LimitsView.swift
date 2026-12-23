@@ -58,16 +58,27 @@ struct LimitsCard: View {
         let agents = [AgentKind.codex, .claude, .cursor].filter { store.enabledAgents.contains($0) }
         if !agents.isEmpty {
             let peaks = agents.compactMap { agent in peak(agent).map { (agent, $0) } }
+            let team = store.monitoringTeam
+            let low = store.teamReport?.low == true && store.teamReport?.stale() == false && store.teamIssue == nil
             BlockCard(block: .limits, symbol: "chart.bar.fill", title: "Usage limits", layout: store.layout,
-                      problem: store.limitsIssue != nil || peaks.contains { $0.1.usedPercent >= 90 }) {
-                if peaks.isEmpty { Text("No report yet") }
+                      problem: store.limitsIssue != nil || (team && (low || store.teamIssue != nil)) || peaks.contains { $0.1.usedPercent >= 90 }) {
+                if peaks.isEmpty && !team { Text("No report yet") }
+                if team {
+                    if let report = store.teamReport, store.teamIssue == nil, !report.stale() {
+                        Text("TeamClaude \(report.unflagged)/\(report.accounts.count)")
+                            .foregroundStyle(low ? Color.orange : .secondary)
+                    } else { Text(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude offline") }
+                }
                 ForEach(peaks, id: \.0) { agent, window in
                     Text("\(agent == .claude ? "Claude" : agent.title) \(window.usedPercent, specifier: "%.0f")%")
                         .foregroundStyle(window.usedPercent >= 70 ? QuotaView.tint(window) : .secondary)
                         .help("\(window.title), the fullest one")
                 }
             } content: {
-                ForEach(agents) { agent in row(agent) }
+                if team { TeamClaudeSection(store: store) }
+                ForEach(agents) { agent in
+                    if agent != .claude || !team || peak(.claude) != nil { row(agent) }
+                }
                 if let issue = store.limitsIssue {
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
                 }
@@ -176,5 +187,94 @@ struct QuotaView: View {
                 }.foregroundStyle(.secondary)
             }
         }.font(.system(size: 10))
+    }
+}
+
+private struct TeamClaudeSection: View {
+    @ObservedObject var store: MonitorStore
+    @State var expanded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Text("TeamClaude").fontWeight(.semibold)
+                if let report = store.teamReport {
+                    let stale = report.stale() || store.teamIssue != nil
+                    Text("\(report.unflagged)/\(report.accounts.count) unflagged")
+                        .foregroundStyle(stale ? .secondary : report.low ? Color.orange : .primary)
+                        .help("Accounts without a restriction in the last report. Model-specific limits may differ.")
+                    Spacer(minLength: 2)
+                    if stale { Text("Last seen").foregroundStyle(.orange) }
+                    Text(report.observedAt, format: .relative(presentation: .numeric)).foregroundStyle(.secondary)
+                } else { Spacer() }
+                Button { store.refreshTeam(force: true) } label: {
+                    Image(systemName: "arrow.clockwise")
+                }.buttonStyle(.borderless).disabled(store.teamRefreshing || store.isDemo).help("Refresh TeamClaude")
+            }
+            if store.teamMappingUnavailable && store.teamIssue == nil {
+                Text("T3 session mapping unavailable. Terminal resume for Claude is paused.").foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let issue = store.teamIssue {
+                Text(issue).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            } else if store.teamReport == nil { Text("Checking pool…").foregroundStyle(.secondary) }
+            if let report = store.teamReport {
+                HStack(spacing: 5) {
+                    Text("You · 7d").foregroundStyle(.secondary)
+                    Text("\(report.requests) requests · \(report.tokens) tokens")
+                    Spacer(minLength: 2)
+                    Text("\(report.share, specifier: "%.1f")% of pool").foregroundStyle(.secondary)
+                }.monospacedDigit()
+                DisclosureGroup("Accounts", isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(report.accounts.enumerated()), id: \.offset) { index, account in
+                            if index > 0 { Divider() }
+                            HStack(spacing: 6) {
+                                if account.current { Image(systemName: "arrowtriangle.right.fill").foregroundStyle(.tint) }
+                                Text(verbatim: account.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                Spacer(minLength: 2)
+                                if let status = account.status {
+                                    Text(verbatim: status).foregroundStyle(.orange).lineLimit(1)
+                                }
+                            }
+                            HStack(spacing: 12) {
+                                meter("5h", account.hourly)
+                                meter("7d", account.weekly)
+                                if let fable = account.fable { Text("Fable \(fable)%").foregroundStyle(.secondary) }
+                            }.monospacedDigit()
+                        }
+                        Text("Usage and approximate resets at last check. A dash means no reading.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.padding(.top, 4)
+                }
+            }
+        }.font(.system(size: 10)).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func meter(_ label: String, _ meter: TeamClaudeReport.Meter) -> some View {
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(.secondary)
+            Text(meter.percent.map { "\($0)%" } ?? "–")
+                .foregroundStyle((meter.percent ?? 0) >= 90 ? Color.orange : .primary)
+            if let reset = meter.reset { Text(reset).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+extension DemoPreview {
+    static func writeTeam(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        monitor.teamClaudeEnabled = true
+        monitor.teamReport = TeamClaudeReport(output: Data("""
+        Demo → example.invalid
+        ▶ Atlas  5h  32% ↻2h  7d  46% ↻4d  fable 10%
+          Nova   5h    -      7d  63% ↻1d
+          Orbit  5h  12% ↻3h  7d  98% ↻1d  7d spent
+
+        over 7d you used 230 requests, 12.5M tokens — 4.2% of the pool
+        """.utf8))
+        guard monitor.teamReport != nil else { throw CocoaError(.fileReadCorruptFile) }
+        try render(TeamClaudeSection(store: monitor, expanded: true).padding(14).cardBackground().padding(20),
+                   size: NSSize(width: 440, height: 330), to: path)
     }
 }

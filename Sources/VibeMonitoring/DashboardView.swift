@@ -321,7 +321,7 @@ private struct SessionRow: View {
 
     /// The section already names a working or finished state; only unusual ones are spelled out.
     private var subtitle: String {
-        var parts = [session.agent.title]
+        var parts = [session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.agent.title]
         if ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
         if session.activeSubagentCount > 0 {
             parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
@@ -336,7 +336,7 @@ private struct SessionRow: View {
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 5) {
             LabeledContent("Status", value: row.phase.title + (busyWithoutSignal ? ", no journal writes" : ""))
-            LabeledContent("Source", value: session.origin ?? session.agent.title)
+            LabeledContent("Source", value: session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.origin ?? session.agent.title)
             LabeledContent("Model", value: session.model ?? "Not in recent events")
             LabeledContent("Session", value: session.shortID)
             if let duration = session.turnDuration {

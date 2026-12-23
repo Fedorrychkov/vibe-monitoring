@@ -39,7 +39,16 @@ public enum AgentActions {
     public static func resumeScript(for session: CodexSession, executable: String, codexHome: String? = nil) -> String? {
         guard let arguments = resumeArguments(for: session), let path = session.projectPath, !path.isEmpty else { return nil }
         let quote = ClaudeStatusLineBridge.shellQuoted
-        let environment = session.agent == .codex ? codexHome.map { "CODEX_HOME=\(quote($0)) " } ?? "" : ""
+        var environment = session.agent == .codex ? codexHome.map { "CODEX_HOME=\(quote($0)) " } ?? "" : ""
+        if session.agent == .claude {
+            guard session.claudeRoute != .unavailable else { return nil }
+            if session.claudeRoute == .team {
+                let client = URL(fileURLWithPath: executable)
+                guard client.lastPathComponent == "tcclaude", executable.hasPrefix("/") else { return nil }
+                // The npm wrapper needs the matching Node on PATH and launches claude by name.
+                environment = "PATH=\(quote(client.deletingLastPathComponent().path)):\"$HOME/.local/bin:$PATH\" "
+            }
+        }
         return """
         #!/bin/sh
         rm -f -- "$0"

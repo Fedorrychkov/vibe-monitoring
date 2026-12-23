@@ -19,6 +19,17 @@ final class MonitorStore: ObservableObject {
     @Published var claudeLimits: AgentLimitReport?
     @Published var claudeBridgeInstalled = false
     @Published var limitsIssue: String?
+    @Published var teamClaudeEnabled: Bool
+    @Published var notifyOnLowPool: Bool
+    @Published var teamReport: TeamClaudeReport?
+    @Published var teamIssue: String?
+    @Published var teamRefreshing = false
+    private var teamTask: Task<Void, Never>?
+    private var lastTeamCheck: Date?
+    private var lastTeamMapping: Date?
+    private var teamIDs: Set<String>?
+    var teamMappingUnavailable: Bool { monitoringTeam && lastTeamMapping != nil && teamIDs == nil }
+    private var lowPoolAlerted = false
     var bridgeScriptChecked = false
     @Published private(set) var enabledAgents: Set<AgentKind>
     let isDemo: Bool
@@ -48,6 +59,8 @@ final class MonitorStore: ObservableObject {
         layout = DashboardLayoutStore(demo: demo)
         control = AgentControlStore(demo: demo)
         codexHome = UserDefaults.standard.string(forKey: "codexHome") ?? CodexScanner.defaultHome().path
+        teamClaudeEnabled = !demo && UserDefaults.standard.bool(forKey: "teamClaudeEnabled")
+        notifyOnLowPool = !demo && UserDefaults.standard.bool(forKey: "notifyOnLowPool")
         notifyOnFinish = UserDefaults.standard.bool(forKey: "notifyOnFinish")
         notifyOnAttention = UserDefaults.standard.bool(forKey: "notifyOnAttention")
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
@@ -71,7 +84,7 @@ final class MonitorStore: ObservableObject {
         }
     }
 
-    deinit { polling?.cancel() }
+    deinit { polling?.cancel(); teamTask?.cancel() }
 
     var activeCount: Int { snapshot.activeCount(load: load.report) }
 
@@ -100,6 +113,14 @@ final class MonitorStore: ObservableObject {
 
     private func scan(relist: Bool) async {
         if isDemo { snapshot = DemoData.snapshot(); refreshClaudeLimits(); return }
+        if monitoringTeam {
+            refreshTeam(force: relist)
+            if relist || Date().timeIntervalSince(lastTeamMapping ?? .distantPast) >= JournalPolling.listingInterval {
+                lastTeamMapping = Date()
+                let ids = await Task.detached(priority: .utility) { try? TeamClaudeClient.detect()?.sessionIDs() }.value
+                if monitoringTeam { teamIDs = ids }
+            }
+        }
         let home = URL(fileURLWithPath: NSString(string: codexHome).expandingTildeInPath)
         let previous = Dictionary(snapshot.sessions.map { ($0.identity, $0) }, uniquingKeysWith: { _, last in last })
         var parts: [ScanSnapshot] = []
@@ -116,7 +137,13 @@ final class MonitorStore: ObservableObject {
         }
         // A missing directory only matters for a Codex home the user chose explicitly.
         let customHome = UserDefaults.standard.string(forKey: "codexHome") != nil
-        let next = ScanSnapshot.merged(parts, reportMissing: customHome ? [.codex] : [])
+        var next = ScanSnapshot.merged(parts, reportMissing: customHome ? [.codex] : [])
+        if monitoringTeam {
+            for i in next.sessions.indices where next.sessions[i].agent == .claude {
+                let id = next.sessions[i].id
+                next.sessions[i].claudeRoute = teamIDs.map { $0.contains(id) ? .team : .standard } ?? .unavailable
+            }
+        }
         snapshot = next
         if enabledAgents.contains(.claude) { refreshClaudeLimits() }
         Task { [worktrees] in await worktrees.refreshIfDue(sessions: next.sessions) }
@@ -152,8 +179,56 @@ final class MonitorStore: ObservableObject {
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
+    var monitoringTeam: Bool { teamClaudeEnabled && enabledAgents.contains(.claude) }
+
+    func setTeamClaude(_ enabled: Bool) {
+        guard !isDemo else { return }
+        teamClaudeEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "teamClaudeEnabled")
+        resetTeam()
+        Task { await refresh(relist: true) }
+    }
+
+    private func resetTeam() {
+        teamTask?.cancel()
+        teamTask = nil
+        teamRefreshing = false
+        lastTeamCheck = nil
+        lastTeamMapping = nil
+        teamIDs = nil
+        teamReport = nil
+        teamIssue = nil
+        lowPoolAlerted = false
+    }
+
+    func refreshTeam(force: Bool) {
+        guard monitoringTeam, !isDemo, !teamRefreshing,
+              force || Date().timeIntervalSince(lastTeamCheck ?? .distantPast) >= 60 else { return }
+        lastTeamCheck = Date()
+        teamRefreshing = true
+        teamTask = Task { [weak self] in
+            let client = TeamClaudeClient.detect()
+            let report = await client?.readStatus()
+            guard let self, !Task.isCancelled, self.monitoringTeam else { return }
+            self.teamRefreshing = false
+            guard let report else {
+                self.teamIssue = client == nil ? "No supported tcclaude installation found in T3 Code."
+                    : "Could not refresh the pool. Check tcclaude --status in Terminal."
+                return
+            }
+            self.teamIssue = nil
+            self.teamReport = report
+            if !report.low { self.lowPoolAlerted = false }
+            if report.low && self.notifyOnLowPool && !self.lowPoolAlerted {
+                self.lowPoolAlerted = true
+                await self.notify("TeamClaude pool is low", "\(report.unflagged) of \(report.accounts.count) accounts without restrictions reported.", id: "teamclaude-low")
+            }
+        }
+    }
+
     func setAgent(_ agent: AgentKind, enabled: Bool) {
         if enabled { enabledAgents.insert(agent) } else { enabledAgents.remove(agent) }
+        if agent == .claude { resetTeam() }
         let disabled = AgentKind.allCases.filter { !enabledAgents.contains($0) }.map(\.rawValue)
         UserDefaults.standard.set(disabled, forKey: "disabledAgents")
         if agentFilter.map({ !enabledAgents.contains($0) }) == true { agentFilter = nil }

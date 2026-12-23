@@ -66,6 +66,19 @@ struct PreferencesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     if let issue = control.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 }
+                Section("TeamClaude · T3 Code") {
+                    Toggle("Show TeamClaude limits and resume matched sessions with tcclaude", isOn: Binding(
+                        get: { store.teamClaudeEnabled }, set: { store.setTeamClaude($0) }
+                    )).disabled(store.isDemo || !store.enabledAgents.contains(.claude))
+                    Text("Uses T3’s configured npm client to request pool status every minute. Reads local T3 session IDs to identify the provider. The client handles credentials. Account data stays in memory.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if store.monitoringTeam {
+                        Toggle("Notify when two or fewer accounts have no reported restrictions", isOn: Binding(
+                            get: { store.notifyOnLowPool }, set: { store.setNotifications(\.notifyOnLowPool, key: "notifyOnLowPool", $0) }
+                        )).disabled(store.isDemo)
+                        if let issue = store.notificationIssue ?? store.teamIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                    }
+                }
                 Section("Limits") {
                     LabeledContent("Claude Code status line bridge") {
                         if store.claudeBridgeInstalled {

@@ -9,6 +9,19 @@ struct VibeMonitoringApp: App {
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
+        if CommandLine.arguments.contains("--check-teamclaude") {
+            Task {
+                guard let client = TeamClaudeClient.detect(),
+                      let report = await client.readStatus(),
+                      let sessions = try? client.sessionIDs() else {
+                    fputs("TeamClaude status or T3 mapping unavailable.\n", stderr)
+                    exit(1)
+                }
+                print("TeamClaude: \(report.unflagged)/\(report.accounts.count) unflagged, \(report.requests) requests in 7d, \(sessions.count) T3 sessions.")
+                exit(0)
+            }
+            dispatchMain()
+        }
         if CommandLine.arguments.contains("--vpn-diagnostics") {
             let checkNetwork = CommandLine.arguments.contains("--network-check")
             DispatchQueue.global().asyncAfter(deadline: .now() + (checkNetwork ? 20 : 10)) {
@@ -58,7 +71,7 @@ struct VibeMonitoringApp: App {
             }
         }
         for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
-                               ("--render-layout-demo", DemoPreview.writeLayout),
+                               ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
                                ("--render-settings-demo", DemoPreview.writeSettings), ("--render-control-demo", DemoPreview.writeControl)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
                 do { try render(CommandLine.arguments[index + 1]); exit(0) }

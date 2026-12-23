@@ -94,6 +94,8 @@ public struct CodexSession: Identifiable, Sendable {
     public var projectPath: String?
     public var model: String?
     public var origin: String?
+    public enum ClaudeRoute: Sendable { case standard, team, unavailable }
+    public var claudeRoute: ClaudeRoute = .standard
     public var phase: SessionPhase = .unknown
     public var activeTurnID: String?
     public var lastActivity: Date?
