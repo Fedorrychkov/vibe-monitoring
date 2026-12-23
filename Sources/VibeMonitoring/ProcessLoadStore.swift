@@ -53,6 +53,13 @@ final class ProcessLoadStore: ObservableObject {
 
 extension LoadGroup {
     var cpuText: String { "\(isApproximate ? "≈" : "")\(Int(cpu.rounded()))%" }
+
+    func macCPUText(cores: Int) -> String {
+        guard let share = macCPUPercent(cores: cores) else { return "—" }
+        let value = share.formatted(.number.precision(.fractionLength(0...1)))
+        return (isApproximate ? "≈" : "") + value + "%"
+    }
+
     var memoryText: String { (isApproximate ? "≈" : "") + ByteCountFormatter.string(fromByteCount: Int64(clamping: memory), countStyle: .memory) }
 
     var symbol: String {
@@ -98,11 +105,21 @@ struct ProcessLoadCard: View {
             if let report = store.report {
                 if report.groups.isEmpty {
                     Text("No agent work or heavy process right now.").font(.system(size: 10)).foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 8) {
+                        Text("Process")
+                        Spacer(minLength: 4)
+                        Text("1 core").frame(width: 48, alignment: .trailing)
+                        Text("Mac CPU").frame(width: 55, alignment: .trailing)
+                        Text("Memory").frame(width: 64, alignment: .trailing)
+                    }
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    .help("100% in the first CPU column means one busy core. Mac CPU divides that load by \(report.snapshot.cores) active cores.")
                 }
                 ForEach(report.groups) { group in row(group, cores: report.snapshot.cores) }
             }
         }
-        .help("CPU is a percentage of one core, as in Activity Monitor, averaged over about 10 seconds. Memory is each process's footprint. Agent sessions include the builds and tools they started.")
+        .help("CPU use is averaged over about 10 seconds. Mac CPU shows each process’s share across all cores. Memory is each process’s footprint. Agent sessions include builds and tools they started.")
     }
 
     private func summary(_ snapshot: ProcessLoadSnapshot) -> some View {
@@ -124,7 +141,7 @@ struct ProcessLoadCard: View {
     }
 
     private func row(_ group: LoadGroup, cores: Int) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             Image(systemName: group.symbol).foregroundStyle(group.isAgent ? .indigo : .secondary).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.title).lineLimit(1)
@@ -133,11 +150,15 @@ struct ProcessLoadCard: View {
                 }
             }
             Spacer(minLength: 4)
-            Text(group.cpuText).foregroundStyle(group.cpu >= Double(cores) * 50 ? .orange : .primary)
-                .frame(minWidth: 40, alignment: .trailing)
-            Text(group.memoryText).foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
+            Text(group.cpuText).frame(width: 48, alignment: .trailing)
+                .accessibilityLabel("CPU relative to one core, \(group.cpuText)")
+            Text(group.macCPUText(cores: cores))
+                .foregroundStyle((group.macCPUPercent(cores: cores) ?? 0) >= 50 ? .orange : .primary)
+                .frame(width: 55, alignment: .trailing)
+                .accessibilityLabel("Mac CPU, \(group.macCPUText(cores: cores))")
+            Text(group.memoryText).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
         }
-        .font(.system(size: 11)).monospacedDigit()
+        .font(.system(size: 11)).monospacedDigit().lineLimit(1)
         .help(group.isApproximate ? "Estimated session attribution: multiple sessions or agents share this project." : "")
     }
 

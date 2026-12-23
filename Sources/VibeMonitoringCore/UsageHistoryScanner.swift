@@ -39,12 +39,12 @@ public actor UsageHistoryScanner {
 
     private var journals = [URL: Journal]()
     private let decoder = JSONDecoder()
-    private let fractional = ISO8601DateFormatter()
-    private let plain = ISO8601DateFormatter()
+    private let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private let plain = Date.ISO8601FormatStyle()
     private let codexMarkers = ["\"token_usage_record\"", "\"turn_context\"", "\"token_count\""].map { Data($0.utf8) }
     private let claudeMarker = Data("\"assistant\"".utf8)
 
-    public init() { fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+    public init() {}
 
     public func scan(codexHome: URL?, claudeHome: URL?, teamEnabled: Bool, mapping: TeamClaudeClient.Mapping?,
                      now: Date = Date(), calendar: Calendar = .current,
@@ -165,7 +165,9 @@ public actor UsageHistoryScanner {
     }
 
     private func date(_ stamp: String?) -> Date? {
-        stamp.flatMap { fractional.date(from: $0) ?? plain.date(from: $0) }
+        guard let stamp else { return nil }
+        // Avoid an ICU date formatter and a failed parse for every whole-second event.
+        return try? (stamp.contains(".") ? fractional : plain).parse(stamp)
     }
 
     private func candidate(_ data: Data, agent: AgentKind) -> Bool {

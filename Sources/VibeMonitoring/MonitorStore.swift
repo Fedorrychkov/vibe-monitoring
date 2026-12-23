@@ -188,6 +188,13 @@ final class MonitorStore: ObservableObject {
                     }
                 }
                 guard !Task.isCancelled else { return }
+                // T3 may have changed during the initial read. Reuse the now populated
+                // index and group the events again before publishing provider totals.
+                if let self, self.teamMapping != teamMapping {
+                    self.historyTask = nil
+                    self.refreshHistory(force: true)
+                    return
+                }
                 self?.history = report
             } catch {
                 guard !Task.isCancelled else { return }
@@ -256,7 +263,9 @@ final class MonitorStore: ObservableObject {
                 let mapping = await Task.detached(priority: .utility) { try? TeamClaudeClient.detect()?.sessionMapping() }.value
                 if monitoringTeam && mapping != teamMapping {
                     teamMapping = mapping
-                    resetHistory()
+                    // Raw journal counters are independent of provider labels.
+                    // Invalidate only the presentation. Keep a running read or cancellation.
+                    history = nil
                 }
             }
         }

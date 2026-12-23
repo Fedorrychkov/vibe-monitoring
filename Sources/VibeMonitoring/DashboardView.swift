@@ -396,7 +396,7 @@ private struct SessionRow: View {
             parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
         }
         if let load, load.cpu >= 10 {
-            parts.append("CPU \(load.cpuText)")
+            parts.append("Mac CPU \(load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0))")
             if let name = load.busiest.first { parts.append(name) }
         }
         return parts.joined(separator: " · ")
@@ -416,7 +416,8 @@ private struct SessionRow: View {
                 LabeledContent("Turn duration", value: Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
             }
             if let load {
-                LabeledContent("Load", value: (["CPU \(load.cpuText)", load.memoryText] + load.busiest).joined(separator: " · "))
+                let macCPU = load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)
+                LabeledContent("Load", value: (["\(load.cpuText) of one core", "\(macCPU) Mac CPU", load.memoryText] + load.busiest).joined(separator: " · "))
                     .help(load.isApproximate
                           ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
                           : "Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")

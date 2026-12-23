@@ -85,6 +85,12 @@ public struct LoadGroup: Sendable, Identifiable, Equatable {
     public var isApproximate: Bool = false
 
     public var isAgent: Bool { if case .other = kind { return false } else { return true } }
+
+    /// Share of available CPU time across the active logical cores, in percent.
+    public func macCPUPercent(cores: Int) -> Double? {
+        guard cores > 0 else { return nil }
+        return min(100, max(0, cpu / Double(cores)))
+    }
 }
 
 public struct ProcessLoadReport: Sendable {

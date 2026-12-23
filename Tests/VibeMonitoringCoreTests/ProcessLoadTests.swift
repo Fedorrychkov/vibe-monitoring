@@ -5,6 +5,18 @@ import XCTest
 final class ProcessLoadTests: XCTestCase {
     private let megabyte: UInt64 = 1 << 20
 
+    func testMacCPUUsesActiveCoresAndKeepsActivityMonitorScale() {
+        var group = LoadGroup(id: "app", title: "App", kind: .other, cpu: 102,
+                              memory: 0, processCount: 1, busiest: [])
+        XCTAssertEqual(group.macCPUPercent(cores: 12), 8.5)
+        XCTAssertEqual(group.cpu, 102)
+        XCTAssertNil(group.macCPUPercent(cores: 0))
+        group.cpu = 1200.1
+        XCTAssertEqual(group.macCPUPercent(cores: 12), 100)
+        group.cpu = 0
+        XCTAssertEqual(group.macCPUPercent(cores: 12), 0)
+    }
+
     private func session(_ id: String, _ agent: AgentKind, _ path: String, _ phase: SessionPhase, active: TimeInterval = 0) -> CodexSession {
         var session = CodexSession(id: id, agent: agent)
         session.projectPath = path

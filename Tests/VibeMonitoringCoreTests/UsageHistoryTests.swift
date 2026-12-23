@@ -35,6 +35,37 @@ final class UsageHistoryTests: XCTestCase {
                                mapping: .init(team: ["team"], other: ["regular"]), now: now, calendar: calendar)
     }
 
+    func testFractionalSecondsAndOffsetsAtLocalMidnight() async throws {
+        try write("sessions/time.jsonl", [
+            record("before", "2026-12-22T20:59:59.999Z"),
+            record("midnight", "2026-12-23T00:00:00+03:00"),
+            record("after", "2026-12-22T16:00:00.123456-05:00"),
+            record("future", "2026-12-23T12:00:00.001Z"),
+            record("invalid", "invalid")
+        ])
+        let report = try await read()
+        XCTAssertEqual(report[.today].total.responses, 2)
+        XCTAssertEqual(report[.week].total.responses, 3)
+        XCTAssertEqual(report.skipped, 1)
+    }
+
+    func testProviderChangeRegroupsIndexedEventsWithoutChangingUsage() async throws {
+        let scanner = UsageHistoryScanner()
+        try write("projects/p/team.jsonl", [
+            #"{"type":"assistant","timestamp":"2026-12-23T08:00:00Z","message":{"id":"m1","model":"claude-opus-5-6","usage":{"input_tokens":10,"output_tokens":20}}}"#
+        ])
+        let first = try await scanner.scan(codexHome: root, claudeHome: root, teamEnabled: true,
+                                           mapping: nil, now: now, calendar: calendar)
+        let second = try await read(scanner)
+        for period in UsagePeriod.allCases {
+            XCTAssertEqual(first[period].groups["Claude · provider unknown"]?.total.responses, 1)
+            XCTAssertEqual(second[period].groups["TeamClaude"]?.total.responses, 1)
+            XCTAssertNil(second[period].groups["Claude · provider unknown"])
+            XCTAssertEqual(first[period].total.tokens.total, second[period].total.tokens.total)
+            XCTAssertEqual(first[period].total.usd, second[period].total.usd)
+        }
+    }
+
     func testCalendarDaysAndDuplicateCodexRecords() async throws {
         let today = record("a", "2026-12-22T21:00:00Z")
         try write("sessions/long.jsonl", [record("old", "2026-11-23T20:59:59Z"), record("m", "2026-11-23T21:00:00Z"),
