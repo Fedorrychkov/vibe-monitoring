@@ -107,17 +107,31 @@ public struct TeamClaudeClient: Sendable, Equatable {
         return Self(executable: binary.path, instance: instance, database: directory.appendingPathComponent("statev2.sqlite"))
     }
 
-    public func sessionIDs() throws -> Set<String> {
+    public func sessionIDs() throws -> Set<String> { try sessionMapping().team }
+
+    public struct Mapping: Sendable, Equatable {
+        public let team: Set<String>
+        public let other: Set<String>
+
+        public func usageSource(for id: String) -> String {
+            if team.contains(id) && !other.contains(id) { return "TeamClaude" }
+            if other.contains(id) && !team.contains(id) { return "Claude · other T3 provider" }
+            return "Claude · provider unknown"
+        }
+    }
+
+    public func sessionMapping() throws -> Mapping {
         let query = """
         SELECT provider_instance_id, json_extract(payload_json, '$.nativeThreadRef.nativeId')
         FROM orchestration_v2_projection_provider_threads WHERE driver = 'claudeAgent'
         ORDER BY updated_at DESC LIMIT ?
         """
-        let ids: [String?] = try SQLiteSnapshot.rows(database, query: query, limit: 5001) { row in
-            row.text(0) == instance ? row.text(1) : nil
+        let ids: [(String?, String?)] = try SQLiteSnapshot.rows(database, query: query, limit: 5001) { row in
+            (row.text(0), row.text(1))
         }
         // A truncated mapping could send a team session through the personal client.
         guard ids.count <= 5000 else { throw SQLiteSnapshot.Failure.schema }
-        return Set(ids.compactMap { $0 })
+        return Mapping(team: Set(ids.compactMap { $0.0 == instance ? $0.1 : nil }),
+                       other: Set(ids.compactMap { $0.0 != nil && $0.0 != instance ? $0.1 : nil }))
     }
 }

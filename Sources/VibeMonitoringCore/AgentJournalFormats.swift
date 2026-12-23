@@ -278,7 +278,9 @@ private struct ClaudeContent: Decodable {
     }
 }
 
-private struct ClaudeUsage: Decodable {
+struct ClaudeUsage: Decodable {
+    struct Creation: Decodable { let ephemeral_1h_input_tokens: Int64? }
+    let creation: Creation?
     let input: Int64?
     let cacheRead: Int64?
     let cacheCreation: Int64?
@@ -288,6 +290,7 @@ private struct ClaudeUsage: Decodable {
         case input = "input_tokens"
         case cacheRead = "cache_read_input_tokens"
         case cacheCreation = "cache_creation_input_tokens"
+        case creation = "cache_creation"
         case output = "output_tokens"
     }
 

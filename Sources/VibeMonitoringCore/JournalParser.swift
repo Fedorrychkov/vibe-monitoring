@@ -152,7 +152,7 @@ private struct TokenInfo: Decodable {
     }
 }
 
-private struct Counters: Decodable {
+struct Counters: Decodable {
     let input: Int64?
     let cachedInput: Int64?
     let cacheWriteInput: Int64?

@@ -25,6 +25,18 @@ Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model u
 - **Tokens.** Gemini CLI and Qwen Code record usage per response; totals cover the part of the chat that was read (the last 2 MiB of a long chat). OpenCode and Cline keep running totals. Roo Code records the provider profile name instead of a model ID.
 - **Limits.** None of these agents store plan limits locally, so they are not in the Usage limits card.
 
+## Usage by model
+
+The period report scans local Codex sessions and top-level Claude journals modified during the last 30 calendar days. It uses response timestamps in the Mac's local time zone. The dashboard's 40-journal limit applies only to the live session list. The initial scan starts when the report opens and can continue with the panel closed. Indexes stay in memory. While expanded, the report checks for changes about every 30 seconds.
+
+- Codex uses individual response usage and deduplicates response IDs. A matching turn ID can supply the model when a response lacks one. Older journals with only token-count events use the last response counters keyed by cumulative total. Reasoning tokens are already part of output.
+- Claude uses the last recorded usage for each message ID. Nested subagent transcripts, sidechains and synthetic replies are excluded. The original session ID determines the provider when a message has been copied. Without an unambiguous T3 mapping the provider is unknown. That label does not establish a personal subscription.
+- Missing or undated records can leave gaps. The reader skips oversized lines above 8 MiB. A zero activity day has no row. Counts are limited to local responses and may differ from a provider's dashboard.
+
+Standard text API rates were checked on 2026-12-23. The app prices each response separately before adding results. It applies the documented long-context thresholds, counts cached input once and assumes the shorter cache-write duration unless Claude supplies hourly counters. Unknown rates and incomplete price inputs are excluded from USD. Speed tiers, non-text rates, tools, discounts, subscriptions and pooled billing are outside this estimate.
+
+Rate sources include [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) and OpenAI model pages for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) and [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol).
+
 ## SQLite databases
 
 OpenCode and the Cline SDK engine keep sessions in SQLite with write-ahead logging. VibeMonitoring opens them read-only with a 200 ms busy timeout, runs one bounded query and closes the connection. It queries again only when the database or its WAL file changes. An unknown schema is reported as an issue instead of being guessed at.

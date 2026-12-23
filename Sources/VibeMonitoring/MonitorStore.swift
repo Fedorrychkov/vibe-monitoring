@@ -29,7 +29,8 @@ final class MonitorStore: ObservableObject {
     private var teamPolling = TeamClaudePolling()
     var openDashboards: Set<UUID> = []
     private var lastTeamMapping: Date?
-    private var teamIDs: Set<String>?
+    private var teamMapping: TeamClaudeClient.Mapping?
+    private var teamIDs: Set<String>? { teamMapping?.team }
     var teamMappingUnavailable: Bool { monitoringTeam && lastTeamMapping != nil && teamIDs == nil }
     private var lowPoolAlerted = false
     var bridgeScriptChecked = false
@@ -88,6 +89,60 @@ final class MonitorStore: ObservableObject {
 
     deinit { polling?.cancel(); teamTask?.cancel() }
 
+    @Published var period: UsagePeriod = .today
+    @Published private(set) var history: UsageHistory?
+    @Published private(set) var historyProgress: String?
+    @Published private(set) var historyError: String?
+    private var historyTask: Task<Void, Never>?
+    private var historyScanner = UsageHistoryScanner()
+
+    private func resetHistory() {
+        historyTask?.cancel()
+        historyTask = nil
+        historyScanner = UsageHistoryScanner()
+        history = nil
+        historyError = nil
+        historyProgress = nil
+    }
+
+    func cancelHistory() {
+        historyTask?.cancel()
+        historyTask = nil
+        historyProgress = nil
+        historyError = "Read cancelled."
+    }
+
+    func refreshHistory(force: Bool = false) {
+        guard !isDemo, historyTask == nil else { return }
+        if !force {
+            if historyError != nil { return }
+            if let history, history.calendar.timeZone == Calendar.current.timeZone,
+               Calendar.current.isDateInToday(history.checked), Date().timeIntervalSince(history.checked) < 30 { return }
+        }
+        let codex = enabledAgents.contains(.codex) ? URL(fileURLWithPath: NSString(string: codexHome).expandingTildeInPath) : nil
+        let claude = enabledAgents.contains(.claude) ? ClaudeJournalFormat.defaultHome() : nil
+        historyError = nil
+        historyProgress = "Reading local journals…"
+        historyTask = Task(priority: .utility) { [weak self, historyScanner, monitoringTeam, teamMapping] in
+            do {
+                let report = try await historyScanner.scan(codexHome: codex, claudeHome: claude, teamEnabled: monitoringTeam, mapping: teamMapping) { [weak self] i, count in
+                    guard i % max(1, count / 50) == 0 else { return }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.historyScanner === historyScanner, self.historyTask != nil else { return }
+                        self.historyProgress = "Reading journal \(i + 1)/\(count)…"
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self?.history = report
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.historyError = "Could not read local usage."
+            }
+            self?.historyProgress = nil
+            self?.historyTask = nil
+        }
+    }
+
     @Published private(set) var loadingModels: String?
     @Published private(set) var modelReadErrors = Set<String>()
     @Published private(set) var readProgress = ""
@@ -142,8 +197,11 @@ final class MonitorStore: ObservableObject {
         if monitoringTeam {
             if relist || Date().timeIntervalSince(lastTeamMapping ?? .distantPast) >= JournalPolling.listingInterval {
                 lastTeamMapping = Date()
-                let ids = await Task.detached(priority: .utility) { try? TeamClaudeClient.detect()?.sessionIDs() }.value
-                if monitoringTeam { teamIDs = ids }
+                let mapping = await Task.detached(priority: .utility) { try? TeamClaudeClient.detect()?.sessionMapping() }.value
+                if monitoringTeam && mapping != teamMapping {
+                    teamMapping = mapping
+                    resetHistory()
+                }
             }
         }
         let home = URL(fileURLWithPath: NSString(string: codexHome).expandingTildeInPath)
@@ -222,7 +280,8 @@ final class MonitorStore: ObservableObject {
         teamPolling = TeamClaudePolling()
         teamActivity = nil
         lastTeamMapping = nil
-        teamIDs = nil
+        teamMapping = nil
+        resetHistory()
         teamReport = nil
         teamIssue = nil
         lowPoolAlerted = false
@@ -261,7 +320,7 @@ final class MonitorStore: ObservableObject {
     func setAgent(_ agent: AgentKind, enabled: Bool) {
         if enabled { enabledAgents.insert(agent) } else { enabledAgents.remove(agent) }
         if agent == .claude { resetTeam() }
-        if agent == .codex && !enabled { cancelModelRead() }
+        if agent == .codex { resetHistory(); if !enabled { cancelModelRead() } }
         let disabled = AgentKind.allCases.filter { !enabledAgents.contains($0) }.map(\.rawValue)
         UserDefaults.standard.set(disabled, forKey: "disabledAgents")
         if agentFilter.map({ !enabledAgents.contains($0) }) == true { agentFilter = nil }
@@ -271,6 +330,7 @@ final class MonitorStore: ObservableObject {
     func applyHome(_ path: String) {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        resetHistory()
         codexHome = NSString(string: trimmed).expandingTildeInPath
         UserDefaults.standard.set(codexHome, forKey: "codexHome")
         Task { await refresh(relist: true) }

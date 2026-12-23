@@ -1,6 +1,14 @@
 # Downloads and source builds
 
 
+## 0.3.23 (build 28) · experimental pre-release
+
+[Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.23) · macOS 13 or later.
+
+**Usage limits → Usage by model** shows local calendar periods for today, seven days and 30 days. Compare tokens and estimated API costs by day, provider, model and token category. TeamClaude, other T3 providers and unknown Claude providers appear separately when the integration is enabled. See [sources and scope](agents.md#usage-by-model).
+
+VPN and Network Lock logic is unchanged. Both optional components carry build 28. Review the [upgrade precautions](#install-a-downloaded-build).
+
 ## 0.3.22 (build 27) · experimental pre-release
 
 [Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.22) · macOS 13 or later.
@@ -72,7 +80,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.22
+git checkout v0.3.23
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

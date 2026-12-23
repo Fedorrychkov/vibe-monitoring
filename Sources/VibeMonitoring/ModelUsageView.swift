@@ -29,7 +29,7 @@ struct ModelUsageView: View {
             }
             if summary.partial { note("Some long sessions include only recent messages.") }
             if summary.estimatedUSD != nil {
-                note("Estimated USD from the last Claude report in \(summary.costReports)/\(summary.sessions) sessions. Actual charges may differ.")
+                note("Latest Claude session estimate. May differ from standard API estimates and actual charges.")
             }
         }.font(.system(size: 10)).monospacedDigit()
     }
@@ -47,63 +47,149 @@ struct ModelUsageView: View {
 struct UsageByModel: View {
     @ObservedObject var store: MonitorStore
     @State var expanded = false
+    @State private var showDays = false
 
     var body: some View {
-        let sources = Dictionary(grouping: store.snapshot.sessions.filter {
-            $0.agent == .codex || $0.agent == .claude || $0.agent == .cursor
-        }, by: \.usageSource)
-        if !sources.isEmpty {
-            DisclosureGroup("Usage by model", isExpanded: $expanded) {
-                if expanded {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Recent local sessions · up to 40 journals per agent. Unattributed tokens have no model in the records read.")
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        ForEach(sources.keys.sorted(), id: \.self) { source in
-                            let items = sources[source] ?? []
-                            let summary = UsageSummary(items)
-                            Divider()
-                            if summary.sessions > 0 {
-                                ModelUsageView(summary: summary, title: "\(source) · \(summary.sessions)/\(items.count) sessions")
-                                if source == AgentKind.codex.title && !store.isDemo {
-                                    let ids = items.filter { $0.isPartialHistory && !$0.readFullBreakdown && $0.modelBreakdown["Unattributed"] != nil }.map(\.id)
-                                    if store.loadingModels != nil {
-                                        HStack {
-                                            Text(store.readProgress).foregroundStyle(.secondary)
-                                            Button("Cancel") { store.cancelModelRead() }.buttonStyle(.borderless)
-                                        }
-                                    } else if !ids.isEmpty {
-                                        Button("Read earlier Codex records · \(ids.count) journals") {
-                                            store.loadEarlierModels(ids)
-                                        }.buttonStyle(.borderless).help("Read earlier token records once. Large local journals may take a few minutes.")
-                                    }
-                                    if !store.modelReadErrors.isEmpty {
-                                        Text("Some journals changed or could not be read. Try again.").foregroundStyle(.orange)
+        DisclosureGroup("Usage by model", isExpanded: $expanded) {
+            if expanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    Picker("Period", selection: $store.period) {
+                        Text("Today").tag(UsagePeriod.today)
+                        Text("7 days").tag(UsagePeriod.week)
+                        Text("30 days").tag(UsagePeriod.month)
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+                    if let progress = store.historyProgress, store.history == nil {
+                        HStack {
+                            ProgressView().controlSize(.small)
+                            Text(progress)
+                            Spacer()
+                            Button("Cancel") { store.cancelHistory() }.buttonStyle(.borderless)
+                        }
+                        note("The first read can take a minute. You can close the panel.")
+                    }
+                    if let error = store.historyError {
+                        HStack {
+                            Text(error).foregroundStyle(.orange)
+                            Button("Retry") { store.refreshHistory(force: true) }.buttonStyle(.borderless)
+                        }
+                    }
+                    if let report = store.isDemo ? UsageHistory.demo() : store.history { periodView(report) }
+                }
+                .font(.system(size: 10)).monospacedDigit().padding(.top, 5)
+                .task {
+                    while !Task.isCancelled {
+                        store.refreshHistory()
+                        do { try await Task.sleep(for: .seconds(5)) } catch { break }
+                    }
+                }
+            }
+        }.font(.system(size: 11))
+    }
+
+    private func periodView(_ report: UsageHistory) -> some View {
+        let summary = report[store.period]
+        let total = summary.total
+        let first = store.period.start(at: report.checked, calendar: report.calendar)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                Text(first, format: .dateTime.day().month(.abbreviated))
+                if store.period != .today {
+                    Text("–")
+                    Text(report.checked, format: .dateTime.day().month(.abbreviated))
+                }
+                Text("· through")
+                Text(report.checked, style: .time)
+                Spacer()
+                Text("API estimate · USD")
+                Button { store.refreshHistory(force: true) } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).disabled(store.historyProgress != nil || store.isDemo).help("Refresh local usage")
+            }.foregroundStyle(.secondary)
+            if total.responses > 0 {
+                row("All models", total, strong: true)
+                let usage = total.tokens
+                HStack(spacing: 5) {
+                    count("New input", max(0, usage.input - usage.cachedInput - usage.cacheWriteInput), total.cost?.input)
+                    count("Cache read", usage.cachedInput, total.cost?.read)
+                    count("Cache write", usage.cacheWriteInput, total.cost?.write)
+                    count("Output", usage.output, total.cost?.output)
+                }.padding(7).background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
+                if store.period != .today {
+                    DisclosureGroup("Daily totals", isExpanded: $showDays) {
+                        if showDays {
+                            VStack(spacing: 5) {
+                                ForEach(summary.daily.keys.sorted(by: >), id: \.self) { date in
+                                    if let day = summary.daily[date] {
+                                        row(date.formatted(.dateTime.day().month(.abbreviated)), day)
                                     }
                                 }
-                            } else {
-                                Text("\(source) · No local token counts").foregroundStyle(.secondary)
-                            }
+                            }.padding(.top, 5)
                         }
-                    }.padding(.top, 5)
+                    }
                 }
-            }.font(.system(size: 11))
+                ForEach(summary.groups.keys.sorted(), id: \.self) { name in
+                    if let group = summary.groups[name] {
+                        Divider()
+                        row(name, group.total, strong: true)
+                        ForEach(group.models.keys.sorted {
+                            (group.models[$0]?.tokens.total ?? 0) > (group.models[$1]?.tokens.total ?? 0)
+                        }, id: \.self) { model in
+                            if let value = group.models[model] { row(model, value) }
+                        }
+                    }
+                }
+                if total.unpriced > 0 {
+                    note("Partial estimate · \(total.unpriced.formatted()) tokens without a known rate are excluded from USD.")
+                }
+                if total.inferred > 0 {
+                    note("Model from the matching Codex turn for \(total.inferred.formatted()) tokens.")
+                }
+                if summary.groups["Claude · provider unknown"] != nil {
+                    note("No matching provider in T3. These sessions may also have used TeamClaude.")
+                }
+                note("Estimated at standard API rates. Subscription and team charges may differ. Local responses only.")
+            } else {
+                note("No dated token records in this period.")
+            }
+            if report.skipped > 0 { note("Partial data · \(report.skipped) files or records skipped.") }
         }
+    }
+
+    private func count(_ title: String, _ amount: Int64, _ price: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).foregroundStyle(.secondary)
+            Text(amount.formatted(.number.notation(.compactName))).fontWeight(.medium)
+            if let price {
+                Text(price > 0 && price < 0.01 ? "< $0.01" : price.formatted(.currency(code: "USD")))
+                    .foregroundStyle(.indigo).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).help(amount.formatted())
+    }
+
+    private func row(_ label: String, _ totals: PeriodTotals, strong: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: label).lineLimit(1).truncationMode(.middle).help(label)
+            Spacer(minLength: 0)
+            Text(strong ? "\(totals.tokens.total.formatted(.number.notation(.compactName))) tokens" : totals.tokens.total.formatted())
+                .fixedSize().help("\(totals.tokens.total.formatted()) tokens · \(totals.responses) responses")
+            Group {
+                if let usd = totals.usd {
+                    Text(usd > 0 && usd < 0.01 ? "< $0.01" : usd.formatted(.currency(code: "USD")))
+                        .foregroundStyle(.indigo)
+                } else { Text("—").foregroundStyle(.secondary) }
+            }.fixedSize().frame(minWidth: 65, alignment: .trailing)
+        }.fontWeight(strong ? .semibold : .regular)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
 extension DemoPreview {
     static func writeUsage(to path: String) throws {
-        var codex = CodexSession(id: "example")
-        let parser = JournalParser()
-        parser.apply(Data(#"{"type":"token_usage_record","payload":{"model":"gpt-example","usage":{"total_tokens":234000},"thread_token_usage":{"total_tokens":234000}}}"#.utf8), to: &codex)
-        var claude = CodexSession(id: "example", agent: .claude)
-        claude.claudeRoute = .team
-        let format = ClaudeJournalFormat()
-        var state = format.initialState()
-        format.apply(Data(#"{"type":"cost-state","sessionId":"example","totalCostUSD":3.95,"hasUnknownModelCost":false,"modelUsage":{"opus-example":{"inputTokens":235000,"costUSD":3.5},"sonnet-example":{"outputTokens":41000,"costUSD":0.45}}}"#.utf8), to: &claude, state: &state)
         let store = MonitorStore(demo: true, startPolling: false)
-        store.snapshot.sessions = [codex, claude, CodexSession(id: "demo", agent: .cursor)]
+        store.period = .week
         let view = UsageByModel(store: store, expanded: true)
-        try render(view.padding(14).cardBackground().padding(20), size: NSSize(width: 440, height: 330), to: path)
+        try render(view.padding(14).cardBackground().padding(20), size: NSSize(width: 440, height: 440), to: path)
     }
 }

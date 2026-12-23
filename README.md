@@ -118,11 +118,11 @@ Repositories are found from session project folders and from `~/.codex/worktrees
 
 ## Tokens and costs
 
-Expand **Usage limits → Usage by model** for the most recent local Codex, Claude Code and Cursor journals (up to 40 per agent). Open a session for its own breakdown. Matched T3 sessions appear as TeamClaude when the integration is enabled. Shared pool activity and seven-day totals are excluded from the local sums.
+Open **Usage limits → Usage by model** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
 
-- Codex uses cumulative thread totals and individual response records to identify models. **Read earlier Codex records** scans older records once across recent threads. **Read full model breakdown** does this for one session. Large journals can take minutes. Results stay in memory while monitored. Unattributed tokens include older records or responses without a model.
-- Claude Code and TeamClaude show the latest local `cost-state` USD estimates when prices are known. Additional responses can update tokens before the next cost report. Actual subscription or team charges can differ. The summary shows how many sessions supplied estimates.
-- Cursor transcripts provide no model or token counts. Codex journals provide no USD estimates. Missing amounts remain blank. Cached input is included in input and reasoning in output.
+- The report uses dated Codex and Claude responses. It excludes shared pool statistics and session-wide cost snapshots. Matched T3 TeamClaude sessions, other T3 providers and sessions with unknown providers have separate rows when TeamClaude monitoring is enabled.
+- Dollar amounts estimate standard text API costs using a built-in rate table. Actual subscription or team charges can differ. The app counts tokens without a known rate and identifies them in partial estimates. See [sources and accounting scope](docs/agents.md#usage-by-model).
+- Session details still show recorded thread totals and any available Claude session estimate. For long Codex threads, **Read full model breakdown** loads earlier records on demand. Cursor transcripts provide no model or token counts.
 
 ## Privacy
 
