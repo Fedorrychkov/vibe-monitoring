@@ -7,7 +7,7 @@ import VibeMonitoringCore
 @MainActor
 final class MonitorStore: ObservableObject {
     @Published var snapshot = ScanSnapshot()
-    @Published var isRefreshing = false
+    private var isRefreshing = false
     @Published var showFinished = true
     @Published var codexHome: String
     @Published var notifyOnFinish: Bool
@@ -23,9 +23,10 @@ final class MonitorStore: ObservableObject {
     let vpn: VPNStore
     let worktrees: WorktreeStore
     let load: ProcessLoadStore
-    private let scanner = CodexScanner()
-    private let claudeScanner = ClaudeScanner(format: ClaudeJournalFormat())
-    private let cursorScanner = CursorScanner(format: CursorJournalFormat())
+    let layout: DashboardLayoutStore
+    private let scanner = CodexScanner(listingInterval: JournalPolling.listingInterval)
+    private let claudeScanner = ClaudeScanner(format: ClaudeJournalFormat(), listingInterval: JournalPolling.listingInterval)
+    private let cursorScanner = CursorScanner(format: CursorJournalFormat(), listingInterval: JournalPolling.listingInterval)
     private let geminiScanner = GeminiScanner(format: GeminiJournalFormat())
     private let qwenScanner = QwenScanner(format: QwenJournalFormat())
     private let openCodeScanner = OpenCodeScanner()
@@ -40,6 +41,7 @@ final class MonitorStore: ObservableObject {
         vpn = VPNStore(demo: demo)
         worktrees = WorktreeStore(demo: demo)
         load = ProcessLoadStore(demo: demo)
+        layout = DashboardLayoutStore(demo: demo)
         codexHome = UserDefaults.standard.string(forKey: "codexHome") ?? CodexScanner.defaultHome().path
         notifyOnFinish = UserDefaults.standard.bool(forKey: "notifyOnFinish")
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
@@ -66,28 +68,13 @@ final class MonitorStore: ObservableObject {
         load.report?.displayPhase(for: session) ?? session.displayPhase()
     }
 
-    var visibleSessions: [CodexSession] {
-        snapshot.sessions.filter { showFinished || displayPhase(for: $0) != .completed }
-            .filter { agentFilter == nil || $0.agent == agentFilter }
-            .sorted { lhs, rhs in
-                let left = rank(displayPhase(for: lhs)), right = rank(displayPhase(for: rhs))
-                if left != right { return left < right }
-                return (lhs.lastActivity ?? .distantPast) > (rhs.lastActivity ?? .distantPast)
-            }
+    var sections: SessionSections {
+        SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished,
+                        phase: displayPhase(for:))
     }
 
-    private func rank(_ phase: SessionPhase) -> Int {
-        switch phase {
-        case .running: return 0
-        case .attention: return 1
-        case .stale: return 2
-        case .unknown: return 3
-        case .interrupted: return 4
-        case .completed: return 5
-        }
-    }
-
-    func refresh() async {
+    /// `relist` also looks for new journals now instead of on the next periodic directory walk.
+    func refresh(relist: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
@@ -95,9 +82,9 @@ final class MonitorStore: ObservableObject {
         let home = URL(fileURLWithPath: NSString(string: codexHome).expandingTildeInPath)
         let previous = Dictionary(snapshot.sessions.map { ($0.identity, $0) }, uniquingKeysWith: { _, last in last })
         var parts: [ScanSnapshot] = []
-        if enabledAgents.contains(.codex) { parts.append(await scanner.scan(home: home)) }
-        if enabledAgents.contains(.claude) { parts.append(await claudeScanner.scan(home: ClaudeJournalFormat.defaultHome())) }
-        if enabledAgents.contains(.cursor) { parts.append(await cursorScanner.scan(home: CursorJournalFormat.defaultHome())) }
+        if enabledAgents.contains(.codex) { parts.append(await scanner.scan(home: home, relist: relist)) }
+        if enabledAgents.contains(.claude) { parts.append(await claudeScanner.scan(home: ClaudeJournalFormat.defaultHome(), relist: relist)) }
+        if enabledAgents.contains(.cursor) { parts.append(await cursorScanner.scan(home: CursorJournalFormat.defaultHome(), relist: relist)) }
         if enabledAgents.contains(.gemini) { parts.append(await geminiScanner.scan(home: GeminiJournalFormat.defaultHome())) }
         if enabledAgents.contains(.qwen) { parts.append(await qwenScanner.scan(home: QwenJournalFormat.defaultHome())) }
         if enabledAgents.contains(.opencode) { parts.append(await openCodeScanner.scan(home: OpenCodeScanner.defaultHome())) }

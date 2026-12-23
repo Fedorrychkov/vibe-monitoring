@@ -26,8 +26,16 @@ extension SessionPhase {
 
 struct DashboardView: View {
     @ObservedObject var store: MonitorStore
+    @ObservedObject private var layout: DashboardLayoutStore
     @Environment(\.openWindow) private var openWindow
+    @State private var customizing = false
     var popover = false
+
+    init(store: MonitorStore, popover: Bool = false) {
+        self.store = store
+        self.popover = popover
+        layout = store.layout
+    }
 
     private var versionLabel: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -36,236 +44,329 @@ struct DashboardView: View {
     }
 
     var body: some View {
+        let sections = store.sections
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "waveform.path.ecg")
-                    .font(.system(size: 24, weight: .semibold)).foregroundStyle(.indigo)
-                    .frame(width: 42, height: 42).background(.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("VibeMonitoring").font(.system(size: 18, weight: .bold, design: .rounded))
-                    Text("Your agents. One glance.").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold)).foregroundStyle(.indigo)
+                DashboardHeadline(sections: sections, vpn: store.vpn)
+                Spacer(minLength: 4)
+                if store.isDemo {
+                    Text("DEMO").font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.10), in: Capsule())
                 }
-                Spacer()
-                Text(store.isDemo ? "DEMO" : "MAC")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(.secondary.opacity(0.10), in: Capsule())
+                if customizing {
+                    Button("Done") { customizing = false }.font(.caption)
+                } else {
+                    Button { customizing = true } label: { Image(systemName: "slider.horizontal.3") }
+                        .buttonStyle(.borderless).help("Choose, hide and reorder blocks").accessibilityLabel("Customize panel")
+                }
             }
-            .padding(20)
-
-            HStack(spacing: 10) {
-                MetricCard(value: "\(store.activeCount)", title: "Active turns", symbol: "bolt.fill", color: .indigo)
-                MetricCard(value: "\(store.snapshot.sessions.count)", title: "Recent sessions", symbol: "square.stack.3d.up", color: .teal)
-            }.padding(.horizontal, 20)
+            .padding(.horizontal, 20).padding(.vertical, 14)
 
             if let issue = store.snapshot.issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(.orange)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 20).padding(.bottom, 10)
             }
 
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    VPNView(store: store.vpn, activeTurns: store.activeCount)
-                    ProcessLoadCard(store: store.load)
-                    LimitsCard(store: store)
-                    QuickpingView(store: store.quickping)
-                    WorktreeSummaryCard(store: store.worktrees)
-                    HStack {
-                        Label("Agents", systemImage: "terminal").font(.headline)
-                        Spacer()
-                        Picker("Agent", selection: $store.agentFilter) {
-                            Text("All").tag(AgentKind?.none)
-                            ForEach(AgentKind.allCases.filter { store.enabledAgents.contains($0) }) { agent in
-                                Text(agent.title).tag(AgentKind?.some(agent))
-                            }
-                        }.labelsHidden().pickerStyle(.menu).fixedSize().font(.caption)
-                        Toggle("Show finished", isOn: $store.showFinished).toggleStyle(.checkbox).font(.caption)
-                    }.padding(.top, 10)
-                    if store.visibleSessions.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "terminal").font(.largeTitle).foregroundStyle(.secondary)
-                            Text("No sessions to show").font(.headline)
-                            Text(store.enabledAgents.isEmpty ? "All agents are turned off in Settings."
-                                 : "Start a local Codex, Claude Code or Cursor agent session, or check agent settings.")
-                                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 36)
-                    }
-                    ForEach(store.visibleSessions, id: \.identity) { session in
-                        SessionCard(session: session, load: store.load.report?.sessions[session.identity],
-                                    phase: store.displayPhase(for: session),
-                                    initiallyExpanded: store.isDemo && store.displayPhase(for: session) == .running)
-                    }
-                }.padding(.horizontal, 20).padding(.bottom, 16)
-            }.padding(.top, 16)
+            if customizing {
+                LayoutEditor(store: layout)
+            } else {
+                ScrollView {
+                    VStack(spacing: 10) {
+                        if !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
+                        ForEach(layout.layout.visible) { block in
+                            view(block, sections: sections).contextMenu { blockMenu(block) }
+                        }
+                        if layout.layout.visible.isEmpty {
+                            Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
+                        }
+                    }.padding(.horizontal, 20).padding(.bottom, 16)
+                }
+            }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Activity comes from local agent transcripts and databases. Some statuses are inferred; a quiet or crashed process may leave a stale signal.")
-                    .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Label("Agents read only", systemImage: "lock.shield").font(.caption2).foregroundStyle(.secondary)
-                    Text(versionLabel).font(.caption2).foregroundStyle(.secondary)
-                        .help("Application version and build")
-                    Spacer()
-                    Button { Task { await store.refresh(); await store.quickping.refresh() } } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }.help("Refresh journals and Quickping").disabled(store.isRefreshing)
-                    if popover {
-                        Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        }.help("Open dashboard")
-                    }
-                    Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") } label: {
-                        Image(systemName: "gearshape")
-                    }.help("Settings")
-                    Menu {
-                        Button("Quit · keep current network mode") { NSApp.terminate(nil) }
-                        Button("Quit and allow direct Internet…") {
-                            VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
-                                store.vpn.allowDirect(quit: true)
-                            }
-                        }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
-                    } label: { Image(systemName: "power") }.menuStyle(.borderlessButton).fixedSize().help("Quit and network access options")
-                }.buttonStyle(.borderless)
-            }.padding(.horizontal, 20).padding(.vertical, 12).background(.secondary.opacity(0.04))
+            footer
         }
         .frame(minWidth: 420, idealWidth: 440, maxWidth: .infinity)
         .frame(height: popover ? 650 : nil)
         .background(Color(nsColor: .windowBackgroundColor))
     }
+
+    @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections) -> some View {
+        switch block {
+        case .agents: AgentsBlock(store: store, layout: layout, sections: sections) { customizing = true }
+        case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
+        case .limits: LimitsCard(store: store)
+        case .load: ProcessLoadCard(store: store.load, layout: layout)
+        case .quickping: QuickpingView(store: store.quickping, layout: layout)
+        case .worktrees: WorktreeSummaryCard(store: store.worktrees)
+        }
+    }
+
+    @ViewBuilder private func blockMenu(_ block: DashboardBlock) -> some View {
+        Button("Move up") { layout.layout.step(block, up: true) }.disabled(!layout.layout.canStep(block, up: true))
+        Button("Move down") { layout.layout.step(block, up: false) }.disabled(!layout.layout.canStep(block, up: false))
+        Button("Hide \(block.title)") { layout.layout.setVisible(block, false) }
+        Divider()
+        Button("Customize panel…") { customizing = true }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Label("Agents read only", systemImage: "lock.shield").font(.caption2).foregroundStyle(.secondary)
+                .help("Activity comes from local agent transcripts and databases. Some statuses are inferred; a quiet or crashed process may leave a stale signal.")
+            Text(versionLabel).font(.caption2).foregroundStyle(.secondary).help("Application version and build")
+            Spacer()
+            Button { Task { await store.refresh(relist: true); await store.quickping.refresh() } } label: {
+                Image(systemName: "arrow.clockwise")
+            }.help("Refresh journals and Quickping")
+            if popover {
+                Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }.help("Open dashboard")
+            }
+            Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") } label: {
+                Image(systemName: "gearshape")
+            }.help("Settings")
+            Menu {
+                Button("Quit · keep current network mode") { NSApp.terminate(nil) }
+                Button("Quit and allow direct Internet…") {
+                    VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
+                        store.vpn.allowDirect(quit: true)
+                    }
+                }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
+            } label: { Image(systemName: "power") }.menuStyle(.borderlessButton).fixedSize().help("Quit and network access options")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 20).padding(.vertical, 10).background(.secondary.opacity(0.04))
+    }
 }
 
-private struct MetricCard: View {
-    let value: String
-    let title: String
-    let symbol: String
-    let color: Color
+/// The whole state in one line: who waits for the user, who works, whether protection holds.
+private struct DashboardHeadline: View {
+    let sections: SessionSections
+    @ObservedObject var vpn: VPNStore
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if !sections.waiting.isEmpty {
+                Text(sections.waiting.count == 1 ? "1 needs you" : "\(sections.waiting.count) need you").foregroundStyle(.orange)
+                dot
+            }
+            Text(sections.working.isEmpty ? "No agents working" : "\(sections.working.count) working")
+                .foregroundStyle(sections.working.isEmpty ? .secondary : .primary)
+            if let (title, color) = protection {
+                dot
+                Text(title).foregroundStyle(color).help(vpn.statusTitle)
+            }
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+    }
+
+    private var dot: some View { Text("·").foregroundStyle(.tertiary) }
+
+    private var protection: (String, Color)? {
+        if vpn.reconnecting { return ("VPN reconnecting", .orange) }
+        if vpn.networkLock.locked && !vpn.requested { return ("Network locked", .red) }
+        if vpn.needsAttention { return ("VPN problem", .red) }
+        switch vpn.state {
+        case .connected: return ("VPN on", .green)
+        case .connecting: return ("VPN connecting", .orange)
+        default: return vpn.subscription == nil ? nil : ("VPN off", .secondary)
+        }
+    }
+}
+
+private struct HiddenVPNAlert: View {
+    @ObservedObject var store: VPNStore
+    var activeTurns: Int
+
+    var body: some View {
+        if store.needsAttention { VPNView(store: store, activeTurns: activeTurns) }
+    }
+}
+
+private struct AgentsBlock: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    let sections: SessionSections
+    let customize: () -> Void
+    @State private var showsAll = false
+
+    private static let recentLimit = 5
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Agents").font(.system(size: 12, weight: .semibold))
+                if let agent = store.agentFilter { Text("only \(agent.title)").font(.caption2).foregroundStyle(.secondary) }
+                Spacer()
+                Menu {
+                    Picker("Agent", selection: $store.agentFilter) {
+                        Text("All agents").tag(AgentKind?.none)
+                        ForEach(AgentKind.allCases.filter { store.enabledAgents.contains($0) }) { agent in
+                            Text(agent.title).tag(AgentKind?.some(agent))
+                        }
+                    }.pickerStyle(.inline)
+                    Toggle("Show finished", isOn: $store.showFinished)
+                } label: {
+                    Image(systemName: store.agentFilter == nil && store.showFinished
+                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help("Filter agents").accessibilityLabel("Filter agents")
+            }
+
+            if sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty && sections.mutedCount == 0 {
+                VStack(spacing: 6) {
+                    Text("No sessions to show").font(.system(size: 12, weight: .semibold))
+                    Text(store.enabledAgents.isEmpty ? "All agents are turned off in Settings."
+                         : "Start a local Codex, Claude Code or Cursor agent session, or check agent settings.")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.frame(maxWidth: .infinity).padding(.vertical, 20)
+            }
+            group("Needs you", sections.waiting)
+            group("Working", sections.working)
+            group("Recent", showsAll ? sections.recent : sections.recent(limit: Self.recentLimit))
+            let more = sections.recent.count - sections.recent(limit: Self.recentLimit).count
+            if more > 0 || sections.mutedCount > 0 {
+                HStack {
+                    if more > 0 {
+                        Button(showsAll ? "Show fewer" : "Show \(more) more") { showsAll.toggle() }
+                    }
+                    Spacer()
+                    if sections.mutedCount > 0 {
+                        Button("\(sections.mutedCount) hidden" + (sections.mutedActive > 0 ? " · \(sections.mutedActive) active" : ""), action: customize)
+                            .foregroundStyle(sections.mutedActive > 0 ? .primary : .secondary).help("Manage hidden projects and sessions")
+                    }
+                }.buttonStyle(.borderless).font(.caption)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+    }
+
+    @ViewBuilder private func group(_ title: String, _ rows: [SessionSections.Row]) -> some View {
+        if !rows.isEmpty {
+            Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.top, 2)
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { row in
+                    SessionRow(row: row, load: store.load.report?.sessions[row.id], layout: layout)
+                }
+            }
+        }
+    }
+}
+
+/// Two short lines; everything else opens on click.
+private struct SessionRow: View {
+    let row: SessionSections.Row
+    let load: LoadGroup?
+    let layout: DashboardLayoutStore
+    @State private var expanded = false
+
+    private var session: CodexSession { row.session }
+    /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
+    private var busyWithoutSignal: Bool { row.phase == .running && session.displayPhase() == .stale }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Image(systemName: symbol).font(.caption).foregroundStyle(color)
-            Text(value).font(.system(size: 29, weight: .semibold, design: .rounded))
-            Text(title).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-        .background(color.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-struct SessionCard: View {
-    let session: CodexSession
-    var load: LoadGroup?
-    private let phase: SessionPhase
-    @State private var expanded: Bool
-
-    init(session: CodexSession, load: LoadGroup? = nil, phase: SessionPhase? = nil, initiallyExpanded: Bool = false) {
-        self.session = session
-        self.load = load
-        self.phase = phase ?? session.displayPhase()
-        _expanded = State(initialValue: initiallyExpanded)
-    }
-
-    /// A long build writes nothing to the journal; a busy agent process still means the turn is running.
-    private var busyWithoutSignal: Bool { phase == .running && session.displayPhase() == .stale }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: phase.symbol).foregroundStyle(phase.color).frame(width: 18)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(session.projectName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    HStack(spacing: 5) {
-                        Text(session.agent.title).foregroundStyle(.secondary)
-                        Text("·").foregroundStyle(.tertiary)
-                        Text(phase.title).foregroundStyle(phase.color)
-                        if session.activeSubagentCount > 0 {
-                            Text("·").foregroundStyle(.tertiary)
-                            Text(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
-                                .foregroundStyle(.secondary)
-                        }
-                        if let date = session.statusTimestamp {
-                            Text("·").foregroundStyle(.tertiary)
-                            if phase != .completed && phase != .interrupted {
-                                Text("Activity").foregroundStyle(.secondary)
-                            }
-                            Text(date, format: .relative(presentation: .numeric)).foregroundStyle(.secondary)
-                        }
-                    }.font(.system(size: 10))
-                }
-                Spacer(minLength: 4)
-                Button { expanded.toggle() } label: {
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
-                    .accessibilityLabel(expanded ? "Hide session details" : "Show session details")
+            HStack(spacing: 4) {
+                Button { expanded.toggle() } label: { headline.contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityHint(expanded ? "Hides session details" : "Shows session details")
+                Menu { actions } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+                    .help("Pin or hide").accessibilityLabel("Actions for \(session.projectName)")
             }
+            if expanded { details.padding(.leading, 26) }
+        }
+        .font(.caption).padding(.vertical, 6)
+        .contextMenu { actions }
+    }
 
-            if let load {
+    private var headline: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: row.phase.symbol).font(.system(size: 11)).foregroundStyle(row.phase.color).frame(width: 18)
+                .help(row.phase.title)
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.secondary)
-                    Text("CPU \(load.cpuText)").foregroundStyle(load.cpu >= 100 ? .orange : .primary)
-                    Text("·").foregroundStyle(.tertiary)
-                    Text(load.memoryText)
-                    if !load.busiest.isEmpty {
-                        Text("·").foregroundStyle(.tertiary)
-                        Text(load.busiest.joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    if busyWithoutSignal {
-                        Text("·").foregroundStyle(.tertiary)
-                        Text("no journal writes").foregroundStyle(.secondary)
+                    Text(session.projectName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
+                    Spacer(minLength: 4)
+                    if let date = session.statusTimestamp {
+                        Text(Self.age(date)).monospacedDigit().help(date.formatted(date: .abbreviated, time: .standard))
+                            .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
                     }
                 }
-                .font(.system(size: 10)).monospacedDigit()
-                .help(load.isApproximate
-                      ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
-                      : "Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
+                Text(subtitle).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
+        }
+    }
 
+    /// The section already names a working or finished state; only unusual ones are spelled out.
+    private var subtitle: String {
+        var parts = [session.agent.title]
+        if ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
+        if session.activeSubagentCount > 0 {
+            parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
+        }
+        if let load, load.cpu >= 10 {
+            parts.append("CPU \(load.cpuText)")
+            if let name = load.busiest.first { parts.append(name) }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var details: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            LabeledContent("Status", value: row.phase.title + (busyWithoutSignal ? ", no journal writes" : ""))
+            LabeledContent("Source", value: session.origin ?? session.agent.title)
+            LabeledContent("Model", value: session.model ?? "Not in recent events")
+            LabeledContent("Session", value: session.shortID)
+            if let duration = session.turnDuration {
+                LabeledContent("Turn duration", value: Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
+            }
+            if let load {
+                LabeledContent("Load", value: (["CPU \(load.cpuText)", load.memoryText] + load.busiest).joined(separator: " · "))
+                    .help(load.isApproximate
+                          ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
+                          : "Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
+            }
             if let usage = session.usage {
-                Text(session.usageCaption).font(.system(size: 9)).foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    token("IN", usage.input)
-                    token("CACHE", usage.cachedInput)
-                    token("OUT", usage.output)
-                    Spacer(minLength: 0)
-                }
+                LabeledContent("Tokens", value: "in \(compact(usage.input)) · cache \(compact(usage.cachedInput)) · out \(compact(usage.output))")
+                    .help("\(session.usageCaption): \(usage.total.formatted()) tokens. Cached input is part of input; reasoning is part of output. These counters are not a bill.")
             }
-
-            if expanded {
-                Divider()
-                LabeledContent("Source", value: session.origin ?? session.agent.title)
-                LabeledContent("Model", value: session.model ?? "Not in recent events")
-                LabeledContent("Session", value: session.shortID)
-                if let duration = session.turnDuration {
-                    LabeledContent("Turn duration", value: Duration.seconds(duration).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated)))
-                }
-                if let primary = session.primaryWindow { QuotaView(window: primary, agent: session.agent) }
-                if let secondary = session.secondaryWindow { QuotaView(window: secondary, agent: session.agent) }
-                if let usage = session.usage {
-                    Text("\(session.usageCaption): \(usage.total.formatted()) tokens. Cached input is part of input; reasoning is part of output. These counters are not a bill.")
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                if let path = session.projectPath {
-                    Button("Open project folder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
-                        .buttonStyle(.plain).foregroundStyle(.tint)
-                        .font(.caption).disabled(!FileManager.default.fileExists(atPath: path))
-                }
+            if let path = session.projectPath {
+                Button("Open project folder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                    .buttonStyle(.plain).foregroundStyle(.tint)
+                    .disabled(!FileManager.default.fileExists(atPath: path))
             }
-        }
-        .font(.caption)
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
+        }.font(.system(size: 11))
     }
 
-    private func token(_ label: String, _ value: Int64) -> some View {
-        HStack(spacing: 4) {
-            Text(label).font(.system(size: 8, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-            Text(value.formatted(.number.notation(.compactName)))
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
+    @ViewBuilder private var actions: some View {
+        if let project = session.projectKey { toggles("project", project) }
+        toggles("session", session.sessionKey)
+    }
+
+    @ViewBuilder private func toggles(_ name: String, _ key: String) -> some View {
+        let pinned = layout.layout.pinned.contains(key)
+        Button(pinned ? "Unpin \(name)" : "Pin \(name)") { layout.layout.setPinned(key, !pinned) }
+        Button("Hide \(name)") { layout.layout.setMuted(key, true) }
+    }
+
+    private static func age(_ date: Date) -> String {
+        let seconds = max(0, Int(Date().timeIntervalSince(date)))
+        switch seconds {
+        case ..<60: return "\(seconds)s"
+        case ..<3_600: return "\(seconds / 60)m"
+        case ..<86_400: return "\(seconds / 3_600)h"
+        default: return "\(seconds / 86_400)d"
         }
     }
+
+    private func compact(_ value: Int64) -> String { value.formatted(.number.notation(.compactName)) }
 }
 
 extension CodexSession {
@@ -285,50 +386,27 @@ extension CodexSession {
 enum DemoPreview {
     static func writeDashboard(to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)
+        monitor.refreshClaudeLimits()
         try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 650), to: path)
     }
 
+    /// The README image: every block open.
     static func write(to path: String) throws {
-        let snapshot = DemoData.snapshot()
         let monitor = MonitorStore(demo: true, startPolling: false)
         monitor.refreshClaudeLimits()
-        let content = VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Image(systemName: "waveform.path.ecg").font(.title).foregroundStyle(.indigo)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("VibeMonitoring").font(.system(size: 22, weight: .bold, design: .rounded))
-                    Text("Your agents. One glance.").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text("DEMO").font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .padding(6).background(.indigo.opacity(0.08), in: Capsule())
-            }.padding(.bottom, 6)
-            HStack {
-                MetricCard(value: "\(snapshot.activeCount())", title: "Active turns", symbol: "bolt.fill", color: .indigo)
-                MetricCard(value: "\(snapshot.sessions.count)", title: "Recent sessions", symbol: "square.stack.3d.up", color: .teal)
-            }
-            VPNView(store: VPNStore(demo: true), showsSettings: false)
-            LimitsCard(store: monitor)
-            WorktreeSummaryCard(store: monitor.worktrees)
-            Label("Agents", systemImage: "terminal").font(.headline).padding(.top, 6)
-            ForEach(snapshot.sessions, id: \.identity) { session in
-                SessionCard(session: session, initiallyExpanded: session.displayPhase() == .running)
-            }
-            QuickpingView(store: QuickpingStore(demo: true))
-            Label("Agents local · Quickping optional · Demo data", systemImage: "lock.shield")
-                .font(.caption2).foregroundStyle(.secondary)
-        }
-        .padding(22).frame(width: 460)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .environment(\.colorScheme, .light)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        guard let tiff = renderer.nsImage?.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiff),
-              let png = bitmap.representation(using: .png, properties: [:]) else {
-            throw NSError(domain: "VibeMonitoring.Preview", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "Could not render demo components"])
-        }
-        try png.write(to: URL(fileURLWithPath: path))
+        for block in [DashboardBlock.limits, .load, .quickping] { monitor.layout.layout.setExpanded(block, true) }
+        try render(DashboardView(store: monitor), size: NSSize(width: 460, height: 1_360), to: path)
+    }
+
+    static func writeSettings(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        try render(PreferencesView(store: monitor, worktrees: monitor.worktrees, load: monitor.load), size: NSSize(width: 594, height: 634), to: path)
+    }
+
+    static func writeLayout(to path: String) throws {
+        let store = DashboardLayoutStore(demo: true)
+        store.layout.setVisible(.worktrees, false)
+        store.layout.setMuted("project:/demo/projects/asset-kit", true)
+        try render(LayoutEditor(store: store), size: NSSize(width: 440, height: 480), to: path)
     }
 }

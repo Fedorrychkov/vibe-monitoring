@@ -34,6 +34,18 @@ extension VPNProtectionState {
     }
 }
 
+extension VPNStore {
+    /// Shown even when the VPN block is hidden: protection was requested and is not in place, or its server fails.
+    var needsAttention: Bool {
+        switch failover {
+        case .warn, .suggest: return true
+        default: break
+        }
+        return [.blocked, .unverified].contains(state) || networkLock.disabledOutsideApp
+            || (requested || networkLock.wantsLock) && (issue ?? networkLock.issue) != nil
+    }
+}
+
 enum VPNMenuIcon {
     @MainActor private static var cache: [VPNProtectionState: NSImage] = [:]
 
@@ -85,6 +97,10 @@ struct VPNView: View {
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Protection details")
             VPNStabilityBanner(store: store)
+            // Expanded controls already show it.
+            if !expanded, let issue = store.issue ?? store.networkLock.issue {
+                Text(issue).font(.caption).foregroundStyle(.orange).lineLimit(2)
+            }
             if let first = store.suggestions.first {
                 Button {
                     NSApp.activate(ignoringOtherApps: true); openWindow(id: "vpn-routing")
@@ -102,7 +118,7 @@ struct VPNView: View {
                 VPNDiagnosticsView(store: store)
                 VPNCheckLinks()
                 if showsSettings {
-                    Button("Subscription settings…") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") }
+                    Button("Subscription settings…") { SettingsTab.vpn.open(openWindow) }
                         .buttonStyle(.borderless).font(.caption)
                 }
             }

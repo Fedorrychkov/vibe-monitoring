@@ -6,84 +6,98 @@ struct PreferencesView: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var worktrees: WorktreeStore
     @ObservedObject var load: ProcessLoadStore
+    @AppStorage(SettingsTab.key) private var tab = SettingsTab.panel
     @State private var path = ""
     @State private var choosingDirectory = false
 
     var body: some View {
-        Form {
-            VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount)
-            Section("Agents") {
-                ForEach(AgentKind.allCases) { agent in
-                    Toggle(isOn: Binding(
-                        get: { store.enabledAgents.contains(agent) }, set: { store.setAgent(agent, enabled: $0) }
-                    )) {
-                        HStack(spacing: 6) {
-                            Text("Monitor \(agent.title)")
-                            if agent.isExperimental {
-                                Text("Experimental").font(.caption2).foregroundStyle(.secondary)
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .overlay(Capsule().strokeBorder(.secondary.opacity(0.4)))
+        TabView(selection: $tab) {
+            Form {
+                Section("Blocks") {
+                    LayoutEditor(store: store.layout).frame(height: 330)
+                }
+                Section("Notifications") {
+                    Toggle("Notify when an observed active turn finishes", isOn: Binding(
+                        get: { store.notifyOnFinish }, set: { store.setNotifications($0) }
+                    ))
+                    if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                }
+            }.formStyle(.grouped).tabItem { Label("Panel", systemImage: "slider.horizontal.3") }.tag(SettingsTab.panel)
+            Form {
+                Section("Agents") {
+                    ForEach(AgentKind.allCases) { agent in
+                        Toggle(isOn: Binding(
+                            get: { store.enabledAgents.contains(agent) }, set: { store.setAgent(agent, enabled: $0) }
+                        )) {
+                            HStack(spacing: 6) {
+                                Text("Monitor \(agent.title)")
+                                if agent.isExperimental {
+                                    Text("Experimental").font(.caption2).foregroundStyle(.secondary)
+                                        .padding(.horizontal, 5).padding(.vertical, 1)
+                                        .overlay(Capsule().strokeBorder(.secondary.opacity(0.4)))
+                                }
                             }
                         }
                     }
+                    Toggle("Show agent git worktrees", isOn: $worktrees.enabled)
+                    Toggle("Show CPU and memory load", isOn: $load.enabled)
+                    Text("Claude Code: ~/.claude/projects (or $CLAUDE_CONFIG_DIR). Grok Build (Cursor): ~/.cursor/projects/*/agent-transcripts. Cursor transcripts have no timestamps or token counts, so its status is inferred from file writes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Experimental: Gemini CLI (~/.gemini/tmp), Qwen Code (~/.qwen/projects), OpenCode (~/.local/share/opencode, read-only), Cline and Roo Code (editor storage and ~/.cline/data). These readers follow each agent's public source and have not been confirmed on a real installation. Models used through them, such as DeepSeek, Llama or local Ollama models, are shown by name. Agents that are not installed are skipped silently.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Load: CPU and memory of your own processes, read locally every 3 seconds. Agent processes are matched to sessions by project folder and include the builds and tools they start. Only program and app names are shown; command arguments are not displayed or kept. Other users' system processes cannot be read without administrator rights.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Worktrees: repositories are found from session folders and ~/.codex, ~/.claude, ~/.cursor and ~/.t3 worktree folders. Git is run read-only once a minute; Prune is the only action that changes git metadata.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Show agent git worktrees", isOn: $worktrees.enabled)
-                Toggle("Show CPU and memory load", isOn: $load.enabled)
-                Text("Claude Code: ~/.claude/projects (or $CLAUDE_CONFIG_DIR). Grok Build (Cursor): ~/.cursor/projects/*/agent-transcripts. Cursor transcripts have no timestamps or token counts, so its status is inferred from file writes.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Experimental: Gemini CLI (~/.gemini/tmp), Qwen Code (~/.qwen/projects), OpenCode (~/.local/share/opencode, read-only), Cline and Roo Code (editor storage and ~/.cline/data). These readers follow each agent's public source and have not been confirmed on a real installation. Models used through them, such as DeepSeek, Llama or local Ollama models, are shown by name. Agents that are not installed are skipped silently.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Load: CPU and memory of your own processes, read locally every 3 seconds. Agent processes are matched to sessions by project folder and include the builds and tools they start. Only program and app names are shown; command arguments are not displayed or kept. Other users' system processes cannot be read without administrator rights.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Worktrees: repositories are found from session folders and ~/.codex, ~/.claude, ~/.cursor and ~/.t3 worktree folders. Git is run read-only once a minute; Prune is the only action that changes git metadata.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Limits") {
-                LabeledContent("Claude Code status line bridge") {
-                    if store.claudeBridgeInstalled {
-                        Button("Disconnect") { store.disconnectClaudeLimits() }
-                    } else {
-                        Button("Connect…") { store.connectClaudeLimits() }
+                Section("Limits") {
+                    LabeledContent("Claude Code status line bridge") {
+                        if store.claudeBridgeInstalled {
+                            Button("Disconnect") { store.disconnectClaudeLimits() }
+                        } else {
+                            Button("Connect…") { store.connectClaudeLimits() }
+                        }
                     }
+                    Text("Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let issue = store.limitsIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 }
-                Text("Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let issue = store.limitsIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
-            }
-            Section("Codex") {
-                TextField("Codex home", text: $path).onSubmit { store.applyHome(path) }
-                    .textFieldStyle(.roundedBorder)
-                HStack {
-                    Button("Choose folder…") { choosingDirectory = true }
-                    Button("Apply") { store.applyHome(path) }
-                    Button("Use default") { path = CodexScanner.defaultHome().path; store.applyHome(path) }
+                Section("Codex") {
+                    TextField("Codex home", text: $path).onSubmit { store.applyHome(path) }
+                        .textFieldStyle(.roundedBorder)
+                    HStack {
+                        Button("Choose folder…") { choosingDirectory = true }
+                        Button("Apply") { store.applyHome(path) }
+                        Button("Use default") { path = CodexScanner.defaultHome().path; store.applyHome(path) }
+                    }
+                    Text("Choose the directory containing sessions/, normally ~/.codex. Only recent journal tails are read; unchanged files are skipped.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Choose the directory containing sessions/, normally ~/.codex. Only recent journal tails are read; unchanged files are skipped.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Notifications") {
-                Toggle("Notify when an observed active turn finishes", isOn: Binding(
-                    get: { store.notifyOnFinish }, set: { store.setNotifications($0) }
-                ))
-                if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
-            }
-            Section("Privacy") {
-                Text("Agent monitoring is local. Quickping contacts its selected server for authorization and monitoring. VPN subscription requests contact the subscription provider; an enabled VPN routes traffic through the selected server. Agent transcripts and conversation content are never uploaded by the monitor.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            QuickpingPreferencesView(store: store.quickping)
-            Section("Browser · optional") {
-                Text("Brave can keep a separate browser profile for your web tools and offers WebRTC privacy controls. Browser settings apply to browser traffic; system VPN protection also covers CLI tools and other apps.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Link("Get Brave", destination: URL(string: "https://brave.com/download/")!)
-                    Link("WebRTC privacy settings", destination: URL(string: "https://support.brave.app/hc/en-us/articles/360017989132-How-do-I-change-my-Privacy-Settings")!)
+            }.formStyle(.grouped).tabItem { Label("Agents", systemImage: "terminal") }.tag(SettingsTab.agents)
+            Form {
+                VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount)
+            }.formStyle(.grouped).tabItem { Label("VPN", systemImage: "shield") }.tag(SettingsTab.vpn)
+            Form {
+                QuickpingPreferencesView(store: store.quickping)
+            }.formStyle(.grouped).tabItem { Label("Services", systemImage: "server.rack") }.tag(SettingsTab.services)
+            Form {
+                Section("Privacy") {
+                    Text("Agent monitoring is local. Quickping contacts its selected server for authorization and monitoring. VPN subscription requests contact the subscription provider; an enabled VPN routes traffic through the selected server. Agent transcripts and conversation content are never uploaded by the monitor.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("For a browser proxy, review WebRTC's Disable Non-Proxied UDP option. With the built-in system VPN, DNS belongs to the tunnel configuration. Brave is optional and is not bundled with VibeMonitoring.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+                Section("Browser · optional") {
+                    Text("Brave can keep a separate browser profile for your web tools and offers WebRTC privacy controls. Browser settings apply to browser traffic; system VPN protection also covers CLI tools and other apps.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Link("Get Brave", destination: URL(string: "https://brave.com/download/")!)
+                        Link("WebRTC privacy settings", destination: URL(string: "https://support.brave.app/hc/en-us/articles/360017989132-How-do-I-change-my-Privacy-Settings")!)
+                    }
+                    Text("For a browser proxy, review WebRTC's Disable Non-Proxied UDP option. With the built-in system VPN, DNS belongs to the tunnel configuration. Brave is optional and is not bundled with VibeMonitoring.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }.formStyle(.grouped).tabItem { Label("Privacy", systemImage: "lock.shield") }.tag(SettingsTab.privacy)
         }
-        .formStyle(.grouped).padding(12).frame(width: 570, height: 610)
+        .padding(12).frame(width: 570, height: 610)
         .onAppear { path = store.codexHome }
         .fileImporter(isPresented: $choosingDirectory, allowedContentTypes: [.folder]) { result in
             if case let .success(url) = result { path = url.path; store.applyHome(path) }

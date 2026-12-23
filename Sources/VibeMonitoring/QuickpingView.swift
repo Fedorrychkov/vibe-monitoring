@@ -3,61 +3,49 @@ import VibeMonitoringCore
 
 struct QuickpingView: View {
     @ObservedObject var store: QuickpingStore
+    let layout: DashboardLayoutStore
     @Environment(\.openWindow) private var openWindow
-    @State private var expanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Quickping", systemImage: "server.rack").font(.headline)
-                Spacer()
-                if store.isRefreshing { ProgressView().controlSize(.small) }
-                if store.hasAccess {
-                    Button { expanded.toggle() } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    }.buttonStyle(.plain).accessibilityLabel("Show service status details")
-                } else {
-                    Button("Connect…") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") }
-                        .font(.caption).buttonStyle(.borderless)
-                }
-            }
+        BlockCard(block: .quickping, symbol: "server.rack", title: "Quickping", layout: layout,
+                  problem: !store.stale && store.snapshot?.services.contains { $0.status == "down" } == true) {
             if let snapshot = store.snapshot {
-                HStack(spacing: 6) {
-                    Image(systemName: store.stale ? "clock.badge.exclamationmark" : "circle.fill")
-                        .foregroundStyle(summaryColor(snapshot))
-                    Text(summary(snapshot)).font(.caption)
-                }
-                Text("Server report: \(snapshot.sampledAt.formatted(.relative(presentation: .numeric)))")
-                    .font(.caption2).foregroundStyle(.secondary)
-                if expanded {
-                    ForEach(snapshot.services) { service in
-                        HStack(alignment: .top) {
-                            Circle().fill(serviceColor(service)).frame(width: 6, height: 6).padding(.top, 5)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(service.name).font(.caption).lineLimit(2)
-                                Text(serviceStatus(service)).font(.caption2).foregroundStyle(.secondary)
-                                if !service.openIncidents.isEmpty {
-                                    Text("\(service.openIncidents.count) open incident(s)").font(.caption2).foregroundStyle(.orange)
-                                }
-                            }
-                            Spacer()
-                            if let latency = service.latencyMs, latency.isFinite, latency >= 0, !store.stale {
-                                Text("\(latency, specifier: "%.0f") ms").font(.caption2).foregroundStyle(.secondary)
+                Image(systemName: store.stale ? "clock.badge.exclamationmark" : "circle.fill")
+                    .font(.system(size: 7)).foregroundStyle(summaryColor(snapshot))
+                Text(summary(snapshot))
+            } else {
+                Text(store.hasAccess ? (store.issue == nil ? "Waiting for a report" : "Unavailable") : "Not connected")
+            }
+        } content: {
+            if let snapshot = store.snapshot {
+                ForEach(snapshot.services) { service in
+                    HStack(alignment: .top) {
+                        Circle().fill(serviceColor(service)).frame(width: 6, height: 6).padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(service.name).font(.caption).lineLimit(2)
+                            Text(serviceStatus(service)).font(.caption2).foregroundStyle(.secondary)
+                            if !service.openIncidents.isEmpty {
+                                Text("\(service.openIncidents.count) open incident(s)").font(.caption2).foregroundStyle(.orange)
                             }
                         }
+                        Spacer()
+                        if let latency = service.latencyMs, latency.isFinite, latency >= 0, !store.stale {
+                            Text("\(latency, specifier: "%.0f") ms").font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
-                    if snapshot.truncated { Text("Showing the first 100 services.").font(.caption2).foregroundStyle(.secondary) }
                 }
-            } else if store.hasAccess {
-                Text("Waiting for a server report…").font(.caption).foregroundStyle(.secondary)
-            } else if store.issue == nil {
-                Text("Connect your account to see service checks and incidents.").font(.caption).foregroundStyle(.secondary)
+                if snapshot.truncated { Text("Showing the first 100 services.").font(.caption2).foregroundStyle(.secondary) }
+                Text("Server report: \(snapshot.sampledAt.formatted(.relative(presentation: .numeric)))")
+                    .font(.caption2).foregroundStyle(.secondary)
+            } else if !store.hasAccess {
+                HStack {
+                    Text("Connect your account to see service checks and incidents.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Connect…") { SettingsTab.services.open(openWindow) }.font(.caption).buttonStyle(.borderless)
+                }
             }
             if let issue = store.issue { Text(issue).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
     }
 
     private func summary(_ snapshot: QuickpingSnapshot) -> String {
@@ -67,7 +55,8 @@ struct QuickpingView: View {
         let degraded = snapshot.services.filter { $0.status == "degraded" }.count
         let unknown = snapshot.services.filter { !["operational", "down", "degraded"].contains($0.status) }.count
         if down + degraded + unknown == 0 { return "\(snapshot.services.count) services operational" }
-        return "\(down) down · \(degraded) degraded · \(unknown) pending / unknown"
+        return [(down, "down"), (degraded, "degraded"), (unknown, "unknown")].filter { $0.0 > 0 }
+            .map { "\($0.0) \($0.1)" }.joined(separator: " · ")
     }
 
     private func summaryColor(_ snapshot: QuickpingSnapshot) -> Color {

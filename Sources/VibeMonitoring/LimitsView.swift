@@ -50,36 +50,32 @@ extension MonitorStore {
 
 struct LimitsCard: View {
     @ObservedObject var store: MonitorStore
-    @State private var expanded = false
 
     var body: some View {
         // Only these agents have plan limits; the others report tokens per session.
         let agents = [AgentKind.codex, .claude, .cursor].filter { store.enabledAgents.contains($0) }
         if !agents.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.indigo).frame(width: 18)
-                    Text("Usage limits").font(.system(size: 13, weight: .semibold))
-                    Spacer()
-                    Button { expanded.toggle() } label: {
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
-                    }.buttonStyle(.plain).foregroundStyle(.secondary)
-                        .accessibilityLabel(expanded ? "Hide limit details" : "Show limit details")
+            let peaks = agents.compactMap { agent in peak(agent).map { (agent, $0) } }
+            BlockCard(block: .limits, symbol: "chart.bar.fill", title: "Usage limits", layout: store.layout,
+                      problem: store.limitsIssue != nil || peaks.contains { $0.1.usedPercent >= 90 }) {
+                if peaks.isEmpty { Text("No report yet") }
+                ForEach(peaks, id: \.0) { agent, window in
+                    Text("\(agent == .claude ? "Claude" : agent.title) \(Int(window.usedPercent.rounded()))%")
+                        .foregroundStyle(window.usedPercent >= 70 ? QuotaView.tint(window) : .secondary)
+                        .help("\(window.title), the fullest one")
                 }
-                if expanded {
-                    ForEach(agents) { agent in row(agent) }
-                } else {
-                    ForEach(agents) { agent in compactRow(agent) }
-                }
+            } content: {
+                ForEach(agents) { agent in row(agent) }
                 if let issue = store.limitsIssue {
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
                 }
             }
-            .font(.caption)
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
         }
+    }
+
+    /// The window closest to its limit; a window that has already reset says nothing.
+    private func peak(_ agent: AgentKind) -> UsageWindow? {
+        report(agent)?.windows.filter { !$0.isExpired }.max { $0.usedPercent < $1.usedPercent }
     }
 
     @ViewBuilder private func row(_ agent: AgentKind) -> some View {
@@ -133,54 +129,6 @@ struct LimitsCard: View {
         case .codex: return store.codexLimits
         case .claude: return store.claudeLimits
         case .cursor, .gemini, .qwen, .opencode, .cline: return nil
-        }
-    }
-
-    /// One line per agent: a short bar per window; details (reset times, sources) on expand.
-    @ViewBuilder private func compactRow(_ agent: AgentKind) -> some View {
-        HStack(spacing: 10) {
-            Text(agent.title).font(.system(size: 10, weight: .semibold)).frame(width: 74, alignment: .leading)
-            if let report = report(agent) {
-                ForEach(Array(report.windows.enumerated()), id: \.offset) { _, window in
-                    MiniQuota(window: window)
-                }
-                Spacer(minLength: 0)
-            } else if agent == .claude && !store.claudeBridgeInstalled {
-                Text("Not connected").foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Button { store.connectClaudeLimits() } label: { Text("Connect…").foregroundStyle(.tint) }
-                    .buttonStyle(.plain)
-            } else {
-                Text(agent == .codex ? "No report yet" : "Not available locally").foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            }
-        }.font(.system(size: 10))
-    }
-}
-
-private struct MiniQuota: View {
-    let window: UsageWindow
-
-    var body: some View {
-        HStack(spacing: 5) {
-            Text(shortTitle).foregroundStyle(.secondary)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.secondary.opacity(0.12))
-                Capsule().fill(QuotaView.tint(window)).frame(width: 46 * min(100, max(0, window.usedPercent)) / 100)
-            }.frame(width: 46, height: 4)
-            Text(window.isExpired ? "—" : "\(Int(window.usedPercent.rounded()))%").monospacedDigit()
-                .foregroundStyle(window.isExpired ? .secondary : .primary)
-        }
-        .help(window.resetsAt.map { "\(window.title): resets \($0.formatted(date: .abbreviated, time: .shortened))" } ?? window.title)
-    }
-
-    private var shortTitle: String {
-        if window.label != nil { return "$" }
-        switch window.minutes {
-        case 10_080: return "7d"
-        case let minutes? where minutes % 60 == 0: return "\(minutes / 60)h"
-        case let minutes?: return "\(minutes)m"
-        case nil: return "·"
         }
     }
 }

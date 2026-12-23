@@ -57,7 +57,15 @@ public enum DemoData {
         cursor.lastActivity = now.addingTimeInterval(-300)
         cursor.stateChangedAt = cursor.lastActivity
 
-        return ScanSnapshot(sessions: [active, claude, finished, cursor, stale], updatedAt: now)
+        var waiting = CodexSession(id: "demo-waiting", agent: .claude)
+        waiting.projectPath = "/demo/projects/docs-site"
+        waiting.origin = "Claude Code · cli"
+        waiting.model = "example-model"
+        waiting.phase = .attention
+        waiting.lastActivity = now.addingTimeInterval(-420)
+        waiting.stateChangedAt = waiting.lastActivity
+
+        return ScanSnapshot(sessions: [active, claude, finished, cursor, stale, waiting], updatedAt: now)
     }
 
     public static func worktrees(at now: Date = Date()) -> WorktreeSnapshot {

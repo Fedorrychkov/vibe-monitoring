@@ -13,7 +13,8 @@ An **experimental VPN candidate** adds subscription import, server selection and
 ## What works
 
 - Menu bar indicator with the number of recently observed active turns.
-- Session list grouped by project, with active, finished, interrupted and stale states.
+- One status line (who needs you, who works, VPN) and a session list grouped into *Needs you*, *Working* and *Recent*. Recent shows five sessions until expanded; details open on click.
+- **Customizable panel**: reorder or hide blocks, keep them open, pin or hide projects and sessions. Blocks other than Agents show one summary line and open by themselves when something needs a look. Hiding changes only the view, and a VPN problem is shown even when its block is hidden. The layout is stored locally.
 - Experimental readers for Gemini CLI, Qwen Code, OpenCode (read-only SQLite), Cline and Roo Code. Any model used through a supported agent, such as DeepSeek, Llama or a local Ollama model, is shown by name. Cline and Roo Code tasks that stop for approval or an answer are shown as needing attention. These readers follow each agent's public source and are not yet confirmed on real installations; see [agent formats](docs/agents.md).
 - Explicit relative timestamps; completed turns keep their completion time. Recorded turn duration is shown in details when available.
 - Cumulative input, cached input and output token snapshots from Codex.
@@ -78,7 +79,7 @@ VibeMonitoring reads local JSONL journals under `~/.codex/sessions`, or the conf
 
 **These are observed journal states, not a process-liveness guarantee.** A crash may leave an unfinished turn behind; long model calls may also stop producing events temporarily. Neither case is automatically declared a failed agent. Not all Codex versions persist approval events, so missing activity is never guessed to mean “waiting for permission.” Cloud-only sessions that do not have local journals are not covered.
 
-The reader examines the 40 most recently modified journal files. On first read it loads a metadata prefix and a 2 MiB activity/token tail. It also searches backward in 64 KiB blocks to recover the latest turn's lifecycle, which may start much earlier in a long journal. Subsequent refreshes read only appended bytes; large gaps trigger recovery again. It handles incomplete lines, truncation and replacement, skips symlinked journals, and bounds individual records. Unknown record types are ignored. Earlier turns outside the available tail are not reconstructed.
+The reader examines the 40 most recently modified journal files. The app walks the journal directories every 10 seconds (or on Refresh), so a new session can take that long to appear; known journals are checked every 2 seconds. On first read it loads a metadata prefix and a 2 MiB activity/token tail. It also searches backward in 64 KiB blocks to recover the latest turn's lifecycle, which may start much earlier in a long journal. Subsequent refreshes read only appended bytes; large gaps trigger recovery again. It handles incomplete lines, truncation and replacement, skips symlinked journals, and bounds individual records. Unknown record types are ignored. Earlier turns outside the available tail are not reconstructed.
 
 Codex's journal format is an internal format and can change. The parser supports the `session_meta`, `turn_context`, `event_msg` and `token_usage_record` structures observed in Codex 0.160–0.169 journals. Parser tests use synthetic examples, not exported user sessions.
 

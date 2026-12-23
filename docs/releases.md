@@ -1,6 +1,10 @@
 # Downloads and source builds
 
 
+## Unreleased: `calm-dashboard`
+
+Based on the 0.3.19 candidate; the version is not changed yet. Agent-first panel with a customizable layout, Settings split into tabs, no panel redraws while it is closed, and journal directory walks every 10 seconds instead of every 2. VPN, network lock and routing logic is unchanged; only their views were touched. Checked with unit tests and demo renders, not yet on the installed app.
+
 ## Local 0.3.19 candidate
 
 The `process-load` branch targets **0.3.19 (build 24)** in the monitoring app and both optional VPN components. It adds local CPU/memory sampling, marks ambiguous session attribution with `≈`, and uses the same process-aware status for session cards, sorting, active-turn counts and the menu bar. Only a fresh sample (at most 15 seconds old) with one eligible session and agent process in the project can extend a quiet running turn; completed, interrupted and attention states are not promoted by CPU activity.

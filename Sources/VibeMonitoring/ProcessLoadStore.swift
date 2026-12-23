@@ -84,33 +84,24 @@ extension MemoryPressure {
 
 struct ProcessLoadCard: View {
     @ObservedObject var store: ProcessLoadStore
+    let layout: DashboardLayoutStore
 
     var body: some View {
         if store.enabled { card }
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "gauge.with.dots.needle.50percent").foregroundStyle(.indigo).frame(width: 18)
-                Text("Load").font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 4)
-                if let snapshot = store.report?.snapshot { summary(snapshot) }
-            }
+        BlockCard(block: .load, symbol: "gauge.with.dots.needle.50percent", title: "Load", layout: layout,
+                  problem: store.report?.snapshot.pressure == .critical) {
+            if let snapshot = store.report?.snapshot { summary(snapshot) } else { Text("Measuring…") }
+        } content: {
             if let report = store.report {
                 if report.groups.isEmpty {
                     Text("No agent work or heavy process right now.").font(.system(size: 10)).foregroundStyle(.secondary)
-                        .padding(.leading, 28)
                 }
                 ForEach(report.groups) { group in row(group, cores: report.snapshot.cores) }
-            } else {
-                Text("Measuring…").font(.system(size: 10)).foregroundStyle(.secondary).padding(.leading, 28)
             }
         }
-        .font(.caption)
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
         .help("CPU is a percentage of one core, as in Activity Monitor, averaged over about 10 seconds. Memory is each process's footprint. Agent sessions include the builds and tools they started.")
     }
 
@@ -119,7 +110,7 @@ struct ProcessLoadCard: View {
             if let cpu = snapshot.systemCPU { Text("CPU \(Int((cpu * 100).rounded()))%") }
             if let used = snapshot.memoryUsed {
                 Text("·").foregroundStyle(.tertiary)
-                Text("Memory \(gigabytes(used)) of \(gigabytes(snapshot.memoryTotal)) GB")
+                Text("\(gigabytes(used)) of \(gigabytes(snapshot.memoryTotal)) GB")
             }
             if let pressure = snapshot.pressure, pressure != .normal {
                 Text("·").foregroundStyle(.tertiary)

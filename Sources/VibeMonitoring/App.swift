@@ -57,7 +57,9 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard)] {
+        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
+                               ("--render-layout-demo", DemoPreview.writeLayout),
+                               ("--render-settings-demo", DemoPreview.writeSettings)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
                 do { try render(CommandLine.arguments[index + 1]); exit(0) }
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
@@ -70,14 +72,14 @@ struct VibeMonitoringApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            DashboardView(store: store, popover: true)
+            WhileWindowOpen { DashboardView(store: store, popover: true) }.frame(width: 440, height: 650)
         } label: {
             MenuBarLabel(model: menuBarLabel)
         }
         .menuBarExtraStyle(.window)
 
         Window("VibeMonitoring", id: "dashboard") {
-            DashboardView(store: store)
+            WhileWindowOpen { DashboardView(store: store) }.frame(minWidth: 420, minHeight: 360)
         }.defaultSize(width: 520, height: 760)
 
         Window("Agent worktrees", id: "worktrees") {

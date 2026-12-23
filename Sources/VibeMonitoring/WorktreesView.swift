@@ -28,7 +28,7 @@ struct WorktreeSummaryCard: View {
         return HStack(alignment: .center, spacing: 10) {
             Image(systemName: "arrow.triangle.branch").foregroundStyle(.indigo).frame(width: 18)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Agent worktrees").font(.system(size: 13, weight: .semibold))
+                Text("Agent worktrees").font(.system(size: 12, weight: .semibold))
                 if store.hasScanned {
                     HStack(spacing: 5) {
                         Text("\(snapshot.linked.count) in \(snapshot.repositories.filter { !$0.linked.isEmpty }.count) repos")
@@ -49,7 +49,7 @@ struct WorktreeSummaryCard: View {
             }.buttonStyle(.plain).help("Open the worktree window")
         }
         .font(.caption)
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
         .background(.background, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.secondary.opacity(0.13)))
     }
