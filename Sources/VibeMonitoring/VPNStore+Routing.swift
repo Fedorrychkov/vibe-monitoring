@@ -342,12 +342,12 @@ extension VPNStore {
     }
 
     private func evaluateFailover(nodeID: String) {
-        guard requested, !busy, [.connected, .blocked].contains(state) else {
+        guard requested, !busy, subscription?.selectedID == nodeID, [.connected, .blocked].contains(state) else {
             stability = nil; failover = .none; return
         }
         let assessment = VPNStability.assess(history, nodeID: nodeID, networkAvailable: networkAvailable)
         stability = assessment
-        let candidates = subscription?.nodes.map(\.id) ?? []
+        let candidates = subscription?.failoverCandidates ?? []
         let action = VPNFailoverPolicy(autoSwitch: autoSwitch)
             .decide(stability: assessment, history: history, candidates: candidates, lastWarning: lastWarning)
         switch action {
@@ -371,7 +371,7 @@ extension VPNStore {
     }
 
     func acceptFailoverSuggestion() {
-        guard case .suggest(let next, _) = failover else { return }
+        guard case .suggest(let next, _) = failover, subscription?.failoverCandidates.contains(next) == true else { return }
         failover = .none
         select(next)
     }

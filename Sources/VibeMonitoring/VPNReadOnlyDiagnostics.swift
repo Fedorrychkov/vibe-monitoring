@@ -8,6 +8,14 @@ enum VPNReadOnlyDiagnostics {
         var report: [String: Any] = ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
                                      "readOnly": true]
         let subscription = try? VPNKeychain.loadSubscription()
+        if let subscription {
+            var counts = ["manual": 0, "ordinary": 0, "restricted": 0, "tcpOnly": 0]
+            for node in subscription.nodes {
+                counts[subscription.automaticGroup(for: node.id)?.rawValue ?? "manual", default: 0] += 1
+                if subscription.isTCPOnly(node.id) { counts["tcpOnly", default: 0] += 1 }
+            }
+            report["routeCounts"] = counts
+        }
         if let selected = subscription?.selected {
             let metadata = try VPNNodeDiagnostics(selected)
             report["selectedNode"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(metadata))

@@ -27,3 +27,18 @@ public enum XrayCore {
         return try VPNNode.parse(outbounds: outbounds)
     }
 }
+
+extension XrayCore {
+    public static func fetchSubscription(_ url: URL, client: VPNSubscriptionClient,
+                                         previous: VPNSubscription?) async throws -> VPNSubscription {
+        let feeds = VPNRouteGroups.feeds(for: url)
+        let body = try await client.fetch(feeds?.links ?? url)
+        let nodes = try importSubscription(body)
+        var groups: VPNRouteGroups?
+        if let feeds, let data = try? await client.fetch(feeds.profiles) {
+            groups = VPNRouteGroups(profiles: data, nodes: nodes)
+        }
+        return try VPNSubscription(sourceURL: url.absoluteString, nodes: nodes, selectedID: previous?.selectedID,
+                                   groups: groups, tcpOnlyIDs: previous?.tcpOnlyIDs ?? [])
+    }
+}

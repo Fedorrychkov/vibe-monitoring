@@ -158,11 +158,12 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             defer { busy = false }
             do {
                 let url = try VPNSubscriptionClient.url(text)
-                let body = try await client.fetch(url)
-                let nodes = try await Task.detached(priority: .utility) { try XrayCore.importSubscription(body) }.value
-                let value = try VPNSubscription(sourceURL: url.absoluteString, nodes: nodes, selectedID: subscription?.selectedID)
+                let value = try await XrayCore.fetchSubscription(url, client: client, previous: subscription)
                 try VPNKeychain.saveSubscription(value)
                 subscription = value
+                failover = .none
+                serverResults = [:]
+                serverResultsAt = nil
             } catch { issue = error.localizedDescription }
         }
         #else
@@ -170,9 +171,20 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         #endif
     }
 
+    func setTCPOnly(_ enabled: Bool, for id: String) {
+        guard !demo, !busy, var value = subscription else { return }
+        value.setTCPOnly(enabled, for: id)
+        do {
+            try VPNKeychain.saveSubscription(value)
+            subscription = value
+            failover = .none
+        } catch { issue = VPNError.keychainUnavailable.localizedDescription }
+    }
+
     func select(_ id: String) {
         guard !demo, !busy, var next = subscription, next.selectedID != id,
               let node = next.nodes.first(where: { $0.id == id }) else { return }
+        failover = .none
         if requested {
             record(.init(time: Date(), kind: .manualSwitch, nodeID: id, detail: node.name))
             switchServer(node, subscription: next); return

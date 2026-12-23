@@ -99,7 +99,7 @@ struct VPNHistoryView: View {
             Toggle(isOn: $store.autoSwitch) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Switch servers automatically on failures")
-                    Text("After 3 failed checks in a row, moves to the fastest server that worked recently. At most once per 5 minutes and 3 times per 30 minutes, then only suggests. Never switches when the Mac itself has no network.")
+                    Text("After 3 failed checks in a row, moves to the fastest recently healthy server in the same group. Manual routes stay pinned. At most once per 5 minutes and 3 times per 30 minutes, then only suggests. Never switches when the Mac itself has no network.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

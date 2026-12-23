@@ -88,8 +88,15 @@ struct VPNView: View {
                     Image(systemName: store.state.symbol).foregroundStyle(Color(nsColor: store.state.nsColor))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(store.statusTitle).font(.system(size: 12, weight: .semibold))
-                        Text(store.subscription?.selected?.name ?? "Import a subscription in Settings.")
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let value = store.subscription, let node = value.selected {
+                            HStack(spacing: 5) {
+                                Text(node.name).lineLimit(1)
+                                Text(value.routeLabel(node)).fontWeight(.medium).layoutPriority(1)
+                            }.font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(store.subscription == nil ? "Import a subscription in Settings." : "Choose a server below.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     if store.busy { ProgressView().controlSize(.small) }
@@ -156,7 +163,6 @@ private struct VPNRoutingSummary: View {
                 Button("History…") { NSApp.activate(ignoringOtherApps: true); openWindow(id: "vpn-history") }
                     .buttonStyle(.borderless).font(.caption)
             }
-            Toggle("Switch servers automatically on failures", isOn: $store.autoSwitch).font(.caption).toggleStyle(.checkbox)
         }
     }
 }
@@ -216,45 +222,114 @@ private struct VPNQuickControls: View {
     }
 }
 
+private enum ServerFilter: String, CaseIterable {
+    case all = "All", ordinary = "Ordinary", restricted = "БС", manual = "Manual"
+
+    func includes(_ group: VPNRouteGroup?) -> Bool {
+        switch self {
+        case .all: return true
+        case .ordinary: return group == .ordinary
+        case .restricted: return group == .restricted
+        case .manual: return group == nil
+        }
+    }
+}
+
+private extension VPNSubscription {
+    func routeLabel(_ node: VPNNode) -> String {
+        switch automaticGroup(for: node.id) {
+        case .ordinary: return ServerFilter.ordinary.rawValue
+        case .restricted: return ServerFilter.restricted.rawValue
+        case nil: return isTCPOnly(node.id) ? "Manual · TCP only" : "Manual"
+        }
+    }
+}
+
 private struct VPNServerList: View {
     @ObservedObject var store: VPNStore
     var activeTurns: Int
+    @State private var filter = ServerFilter.all
+
     var body: some View {
         if let subscription = store.subscription {
-            HStack {
-                Text("Servers").font(.caption.bold())
-                Spacer()
-                Button(store.probingServers ? "Measuring…" : "Measure TCP") { store.probeServers() }
-                    .buttonStyle(.borderless).font(.caption).disabled(store.probingServers || store.busy)
-            }
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(subscription.nodes) { node in
-                        Button {
-                            guard node.id != subscription.selectedID else { return }
-                            if store.requested {
-                                VPNActionConfirmation.perform("Switch VPN server", activeTurns: activeTurns) { store.select(node.id) }
-                            } else { store.select(node.id) }
-                        } label: {
-                            HStack {
-                                Image(systemName: subscription.selectedID == node.id ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(subscription.selectedID == node.id ? Color.accentColor : .secondary)
-                                Text(node.name).lineLimit(1)
-                                Spacer()
-                                if let result = store.serverResults[node.id] {
-                                    Text(result.reachable ? "TCP \(result.milliseconds) ms" : "TCP failed").foregroundStyle(result.reachable ? Color.secondary : .orange)
-                                } else { Text("—").foregroundStyle(.secondary) }
-                            }.font(.caption).padding(.vertical, 5).contentShape(Rectangle())
-                        }.buttonStyle(.plain).disabled(store.busy || store.networkLock.busy || (store.requested && store.state != .connected))
-                    }
+            let nodes = subscription.nodes.filter { subscription.groups == nil || filter.includes(subscription.automaticGroup(for: $0.id)) }
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Toggle("Auto Switch", isOn: $store.autoSwitch).toggleStyle(.checkbox)
+                    Spacer()
+                    Button(store.probingServers ? "Measuring…" : "Measure TCP") { store.probeServers() }
+                        .buttonStyle(.borderless).disabled(store.probingServers || store.busy)
+                }.font(.caption)
+                if subscription.groups == nil {
+                    Text("No verified Happ groups. Manual selection only. Refresh the subscription in Settings to retry.")
+                        .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if let selected = subscription.selected {
+                    Text(subscription.automaticGroup(for: selected.id) == nil
+                         ? "Manual server selected. Auto Switch is paused."
+                         : "Backups stay in the selected server’s group · \(subscription.routeLabel(selected))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                } else {
+                    Text("Select a server to choose its group.").font(.caption2).foregroundStyle(.secondary)
                 }
-            }.frame(height: CGFloat(min(subscription.nodes.count, 5)) * 30)
-            if let time = store.serverResultsAt {
-                Text("Measured \(time.formatted(date: .omitted, time: .standard)) via the connection used at that time.").font(.caption2).foregroundStyle(.secondary)
-            }
-            Text("TCP readiness via the current connection. A VPN can acknowledge locally before reaching the destination; this does not verify the remote server or proxy login. Switching can interrupt existing connections. Nodes can share an exit IP.")
-                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if subscription.groups != nil {
+                    Picker("Show servers", selection: $filter) {
+                        ForEach(ServerFilter.allCases, id: \.self) { item in
+                            let count = subscription.nodes.filter { item.includes(subscription.automaticGroup(for: $0.id)) }.count
+                            Text("\(item.rawValue) \(count)").tag(item)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).controlSize(.small)
+                }
+                if nodes.isEmpty {
+                    Text("No servers in this group.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 2) {
+                            ForEach(nodes) { node in
+                                row(node, in: subscription)
+                            }
+                        }
+                    }.frame(height: CGFloat(min(nodes.count, 5)) * 30)
+                }
+                if let time = store.serverResultsAt {
+                    Text("Measured \(time.formatted(date: .omitted, time: .standard)) via the connection used at that time.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Text("TCP measures connection readiness only. A VPN can respond locally. This check cannot verify login or UDP support. Switching may interrupt connections.")
+                    .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.onChange(of: subscription.importedAt) { _ in filter = .all }
         }
+    }
+
+    private func row(_ node: VPNNode, in subscription: VPNSubscription) -> some View {
+        let tcp = subscription.isTCPOnly(node.id)
+        return HStack(spacing: 6) {
+            Button {
+                guard node.id != subscription.selectedID else { return }
+                if store.requested {
+                    VPNActionConfirmation.perform("Switch VPN server", activeTurns: activeTurns) { store.select(node.id) }
+                } else { store.select(node.id) }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: subscription.selectedID == node.id ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(subscription.selectedID == node.id ? Color.accentColor : .secondary)
+                    Text(node.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    Text(subscription.routeLabel(node)).font(.caption2)
+                        .foregroundStyle(tcp ? Color.orange : .secondary).layoutPriority(1)
+                    if let result = store.serverResults[node.id] {
+                        Text(result.reachable ? "\(result.milliseconds) ms" : "Failed")
+                            .foregroundStyle(result.reachable ? Color.secondary : .orange)
+                    }
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .disabled(store.networkLock.busy || (store.requested && store.state != .connected))
+                .help(node.name)
+            Menu {
+                Toggle("TCP only · manual selection", isOn: Binding(get: { tcp }, set: { store.setTCPOnly($0, for: node.id) }))
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Options for \(node.name)")
+        }.font(.caption).frame(height: 28).disabled(store.busy)
     }
 }
 

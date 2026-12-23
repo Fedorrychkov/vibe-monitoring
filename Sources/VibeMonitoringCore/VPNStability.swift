@@ -130,7 +130,7 @@ public struct VPNFailoverPolicy: Sendable {
 
     public init(autoSwitch: Bool) { self.autoSwitch = autoSwitch }
 
-    /// `candidates` are the other servers in the subscription, in the user's order.
+    /// `candidates` are eligible backups in the selected group.
     public func decide(stability: VPNStability, history: VPNHealthHistory, candidates: [String],
                        now: Date = Date(), lastWarning: Date? = nil) -> VPNFailoverAction {
         switch stability.level {
@@ -142,7 +142,7 @@ public struct VPNFailoverPolicy: Sendable {
         case .failing:
             guard let next = bestCandidate(candidates, current: stability.nodeID, history: history, now: now) else {
                 if let lastWarning, now.timeIntervalSince(lastWarning) < 15 * 60 { return .none }
-                return .warn(stability.summary + " No other server looks healthy.")
+                return .warn(stability.summary + " No eligible backup passed a recent check in this group.")
             }
             let switches = history.since(now.addingTimeInterval(-burstWindow)).filter { $0.kind == .autoSwitch }
             let cooling = switches.last.map { now.timeIntervalSince($0.time) < cooldown } ?? false

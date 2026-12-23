@@ -135,14 +135,41 @@ public struct VPNSubscription: Codable, Sendable {
     public let sourceURL: String
     public let importedAt: Date
     public let nodes: [VPNNode]
-    public var selectedID: String
+    public var selectedID: String?
+    public let groups: VPNRouteGroups?
+    public private(set) var tcpOnlyIDs: Set<String>?
 
-    public init(sourceURL: String, nodes: [VPNNode], selectedID: String? = nil) throws {
-        guard let first = nodes.first else { throw VPNError.invalidSubscription }
+    public init(sourceURL: String, nodes: [VPNNode], selectedID: String? = nil,
+                groups: VPNRouteGroups? = nil, tcpOnlyIDs: Set<String> = []) throws {
+        guard !nodes.isEmpty else { throw VPNError.invalidSubscription }
         self.sourceURL = sourceURL
         self.nodes = nodes
-        self.selectedID = selectedID.flatMap { id in nodes.contains(where: { $0.id == id }) ? id : nil } ?? first.id
+        self.groups = groups
+        self.tcpOnlyIDs = tcpOnlyIDs.intersection(nodes.map(\.id))
+        if let selectedID {
+            self.selectedID = nodes.contains { $0.id == selectedID } ? selectedID : nil
+        } else {
+            self.selectedID = nodes.first { groups?.group(for: $0.id) == .ordinary && !tcpOnlyIDs.contains($0.id) }?.id
+        }
         importedAt = Date()
+    }
+
+    public func isTCPOnly(_ id: String) -> Bool { tcpOnlyIDs?.contains(id) == true }
+
+    public mutating func setTCPOnly(_ enabled: Bool, for id: String) {
+        guard nodes.contains(where: { $0.id == id }) else { return }
+        var ids = tcpOnlyIDs ?? []
+        if enabled { ids.insert(id) } else { ids.remove(id) }
+        tcpOnlyIDs = ids
+    }
+
+    public func automaticGroup(for id: String) -> VPNRouteGroup? {
+        isTCPOnly(id) ? nil : groups?.group(for: id)
+    }
+
+    public var failoverCandidates: [String] {
+        guard let selectedID, let group = automaticGroup(for: selectedID) else { return [] }
+        return nodes.filter { $0.id != selectedID && automaticGroup(for: $0.id) == group }.map(\.id)
     }
 
     public var selected: VPNNode? { nodes.first { $0.id == selectedID } }

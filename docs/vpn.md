@@ -184,14 +184,24 @@ A failed tunnel retirement or filter save/readback is reported as unverified; th
 
 Unit tests cover transition order and failures. Compile, signing and notarization do not prove that this resolves the device's previous network stall, TLS timeouts, or all crash/reboot leak cases. Those remain explicit acceptance checks before promoting the candidate to a stable release. See [release downloads and source builds](releases.md).
 
-## Split routing, suggestions and failover (unreleased)
+## Happ route groups
+
+Starting with 0.3.24, use **Settings → VPN → Refresh subscription** to import group membership. Full HTTPS links under `/vpn/sub/<43-character token>` with no query, `?format=vless` or `?format=xray` use the VLESS list and its same-origin Happ companion. Both requests happen on import or refresh. There is no background subscription polling. Other link lists remain available for manual use.
+
+- **All**, **Ordinary**, **БС** and **Manual** filter the list. Selecting a server sets the group for both suggestions and Auto Switch. Filtering the list alone never changes the connection.
+- Membership comes from the two supported Happ leastPing profiles (rocket and shield). A validated VLESS endpoint and account must match a unique individual profile whose outbound also appears in one group. Matching ignores display names. The app builds its own tunnel from the share links. Profile DNS, rules, listeners and probe URLs are never applied.
+- If the link list succeeds but group data is missing, invalid or ambiguous, affected routes remain manual. This also applies to previously saved subscriptions until refreshed. A failed link-list import keeps the saved subscription. If the selected server disappears, choose another explicitly.
+- Use **… → TCP only** for a route whose exit cannot forward UDP. This local flag follows the unchanged node ID across refreshes and is stored with the subscription in Keychain. Reapply it if the provider replaces the key. A TCP transport, handshake or successful HTTPS check cannot establish exit UDP support.
+- Auto Switch is off by default. Manual routes, including personal and TCP-only routes, never enter suggestions or automatic switching. Selecting one pauses switching to other routes. Recovery can still reconnect the same server.
+
+## Split routing, suggestions and failover
 
 - **Rules.** Each rule is a site (domain plus related domains; subdomains included) or an IP network, routed *Direct* or *Through VPN*. The mode decides everything else: everything through VPN except the list, or only the list through VPN. The most specific rule wins. Without any direct rule the generated Xray configuration is unchanged (proxy outbound only).
 - **Engine.** Direct rules add sniffing (`http`, `tls`, `quic`, `routeOnly`) and a `freedom` outbound. The tunnel resolvers (1.1.1.1/1.0.0.1:53) always go through the proxy. Rules are stored in the tunnel's provider configuration and applied to a running tunnel by an in-place core restart.
 - **Network lock.** Policies carry `directEgress`. The filter opens the physical interface only while the tunnel binding lease is live; when the tunnel stops, everything except the VPN endpoints is blocked again. Older filters report no flag, so the app never confirms direct routes against them.
 - **Suggestions.** With *Suggest related domains* on, Xray writes its info log into a FIFO read only by the provider; `taking detour [tag] for [tcp:host:port]` lines (verified on core 26.11.9) become in-memory events. The app correlates them with the active browser tab (Apple Events, Safari and Chromium browsers) and proposes domains loaded within 20 seconds that travel a different way than the site. Domains seen next to 3+ unrelated sites are marked shared and not preselected.
 - **Stability.** While protection is on, the app checks `captive.apple.com` through the VPN every 30 seconds and records tunnel issues and restarts. Three failures in a row mark the server as not responding; a 25% failure rate or a median over 1.5 s marks it unstable. Loss of the Mac's own network is recorded separately and never triggers a switch.
-- **Failover.** Off by default. When on, the app switches to the fastest recently healthy server, at most once per 5 minutes and three times per 30 minutes; otherwise it shows a suggestion and a notification.
+- **Failover.** Off by default. When on, the app switches to the fastest eligible server with a successful timed check and no failures in the last 15 minutes within the current group, at most once per 5 minutes and three times per 30 minutes; otherwise it can suggest a server in the same group. Without an eligible backup the app warns and keeps the current route. It does not run Happ’s periodic latency balancing.
 
 On-device checks still required: direct sites with the lock confirmed, lock closing after a tunnel crash with direct rules active, suggestions with each supported browser, automatic switching on a real outage. Per-app routing needs a transparent-proxy system extension and a separate provisioning capability; it is not part of this change.
 
@@ -201,7 +211,7 @@ The tunnel now exchanges IP packets through `NEPacketTunnelFlow.readPackets` / `
 
 ## JSON subscriptions (planned)
 
-JSON subscription/profile import is not implemented in 0.3.15. See the [planned import boundary and acceptance checks](json-subscriptions.md). Existing plain/Base64 share-link subscriptions remain supported.
+General JSON profile import remains out of scope. The Happ companion above supplies group membership only. See the [planned import boundary and acceptance checks](json-subscriptions.md). Existing plain/Base64 share-link subscriptions remain supported.
 
 ## Tunnel recovery (0.3.14)
 
