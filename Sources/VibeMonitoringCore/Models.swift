@@ -102,6 +102,12 @@ public struct CodexSession: Identifiable, Sendable {
     public var stateChangedAt: Date?
     public var turnDuration: TimeInterval?
     public var usage: TokenUsage?
+    var modelUsage: [String: ModelUsage] = [:]
+    var lastModelTotal: Int64?
+    var firstModelBaseline: Int64?
+    public internal(set) var readFullBreakdown = false
+    public internal(set) var hasCostSnapshot = false
+    public internal(set) var estimatedUSD: Double?
     public var usageObservedAt: Date?
     public var contextWindow: Int?
     public var primaryWindow: UsageWindow?

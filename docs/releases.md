@@ -1,6 +1,16 @@
 # Downloads and source builds
 
 
+## 0.3.22 (build 27) · experimental pre-release
+
+[Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.22) · macOS 13 or later.
+
+**Usage limits → Usage by model** groups recent local sessions by provider and model. Session details include token counts and any available Claude USD estimates. Read earlier Codex records on demand. See [accounting scope](../README.md#tokens-and-costs).
+
+[TeamClaude](agents.md#teamclaude-in-t3-code) shows shared model activity, rotation and possible account matches. Active runs refresh pool status about every ten seconds with the panel open. No request-level identity is available.
+
+The VPN and Network Lock code is unchanged. Both optional components carry build 27. Review the [upgrade precautions](#install-a-downloaded-build).
+
 ## 0.3.21 (build 26) · experimental pre-release
 
 [Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.21) · macOS 13 or later.
@@ -62,7 +72,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.21
+git checkout v0.3.22
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

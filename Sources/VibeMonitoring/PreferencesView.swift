@@ -70,7 +70,7 @@ struct PreferencesView: View {
                     Toggle("Show TeamClaude limits and resume matched sessions with tcclaude", isOn: Binding(
                         get: { store.teamClaudeEnabled }, set: { store.setTeamClaude($0) }
                     )).disabled(store.isDemo || !store.enabledAgents.contains(.claude))
-                    Text("Uses T3’s configured npm client to request pool status every minute. Reads local T3 session IDs to identify the provider. The client handles credentials. Account data stays in memory.")
+                    Text("Checks limits every minute and pool activity every 10 seconds during a TeamClaude run with the panel open. Uses local T3 session IDs and the configured npm client for authentication. Account data stays in memory.")
                         .font(.caption).foregroundStyle(.secondary)
                     if store.monitoringTeam {
                         Toggle("Notify when two or fewer accounts have no reported restrictions", isOn: Binding(

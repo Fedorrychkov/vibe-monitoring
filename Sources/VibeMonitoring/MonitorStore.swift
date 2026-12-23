@@ -25,7 +25,9 @@ final class MonitorStore: ObservableObject {
     @Published var teamIssue: String?
     @Published var teamRefreshing = false
     private var teamTask: Task<Void, Never>?
-    private var lastTeamCheck: Date?
+    @Published var teamActivity: TeamClaudeActivity?
+    private var teamPolling = TeamClaudePolling()
+    var openDashboards: Set<UUID> = []
     private var lastTeamMapping: Date?
     private var teamIDs: Set<String>?
     var teamMappingUnavailable: Bool { monitoringTeam && lastTeamMapping != nil && teamIDs == nil }
@@ -86,6 +88,30 @@ final class MonitorStore: ObservableObject {
 
     deinit { polling?.cancel(); teamTask?.cancel() }
 
+    @Published private(set) var loadingModels: String?
+    @Published private(set) var modelReadErrors = Set<String>()
+    @Published private(set) var readProgress = ""
+    private var modelReadTask: Task<Void, Never>?
+
+    func cancelModelRead() { modelReadTask?.cancel() }
+
+    func loadEarlierModels(_ ids: [String]) {
+        guard modelReadTask == nil, !ids.isEmpty, !isDemo else { return }
+        modelReadErrors.removeAll()
+        modelReadTask = Task(priority: .utility) {
+            defer { loadingModels = nil; modelReadTask = nil; readProgress = "" }
+            for (index, id) in ids.enumerated() {
+                guard !Task.isCancelled, enabledAgents.contains(.codex) else { break }
+                loadingModels = id
+                readProgress = "Reading journal \(index + 1)/\(ids.count)…"
+                do { try await scanner.loadEarlierModels(id: id) }
+                catch is CancellationError { break }
+                catch { modelReadErrors.insert(id) }
+            }
+            if !Task.isCancelled { await refresh() }
+        }
+    }
+
     var activeCount: Int { snapshot.activeCount(load: load.report) }
 
     func displayPhase(for session: CodexSession) -> SessionPhase {
@@ -114,7 +140,6 @@ final class MonitorStore: ObservableObject {
     private func scan(relist: Bool) async {
         if isDemo { snapshot = DemoData.snapshot(); refreshClaudeLimits(); return }
         if monitoringTeam {
-            refreshTeam(force: relist)
             if relist || Date().timeIntervalSince(lastTeamMapping ?? .distantPast) >= JournalPolling.listingInterval {
                 lastTeamMapping = Date()
                 let ids = await Task.detached(priority: .utility) { try? TeamClaudeClient.detect()?.sessionIDs() }.value
@@ -145,6 +170,7 @@ final class MonitorStore: ObservableObject {
             }
         }
         snapshot = next
+        refreshTeam(force: relist)
         if enabledAgents.contains(.claude) { refreshClaudeLimits() }
         Task { [worktrees] in await worktrees.refreshIfDue(sessions: next.sessions) }
         for session in next.sessions {
@@ -193,7 +219,8 @@ final class MonitorStore: ObservableObject {
         teamTask?.cancel()
         teamTask = nil
         teamRefreshing = false
-        lastTeamCheck = nil
+        teamPolling = TeamClaudePolling()
+        teamActivity = nil
         lastTeamMapping = nil
         teamIDs = nil
         teamReport = nil
@@ -202,21 +229,26 @@ final class MonitorStore: ObservableObject {
     }
 
     func refreshTeam(force: Bool) {
-        guard monitoringTeam, !isDemo, !teamRefreshing,
-              force || Date().timeIntervalSince(lastTeamCheck ?? .distantPast) >= 60 else { return }
-        lastTeamCheck = Date()
+        guard monitoringTeam, !isDemo, !teamRefreshing else { return }
+        let live = teamActivity != nil && !openDashboards.isEmpty && snapshot.sessions.contains {
+            $0.claudeRoute == .team && displayPhase(for: $0) == .running && !control.isWaiting($0)
+        }
+        guard let check = teamPolling.begin(live: live, force: force) else { return }
         teamRefreshing = true
         teamTask = Task { [weak self] in
             let client = TeamClaudeClient.detect()
-            let report = await client?.readStatus()
+            let reading = await client?.readPool(check)
             guard let self, !Task.isCancelled, self.monitoringTeam else { return }
             self.teamRefreshing = false
-            guard let report else {
+            self.teamPolling.finish(success: reading != nil)
+            self.teamActivity = reading?.activity
+            guard let reading else {
                 self.teamIssue = client == nil ? "No supported tcclaude installation found in T3 Code."
-                    : "Could not refresh the pool. Check tcclaude --status in Terminal."
+                    : "Pool update failed. Retrying in 1–5 minutes. Check tcclaude --status in Terminal."
                 return
             }
             self.teamIssue = nil
+            guard let report = reading.report else { return }
             self.teamReport = report
             if !report.low { self.lowPoolAlerted = false }
             if report.low && self.notifyOnLowPool && !self.lowPoolAlerted {
@@ -229,6 +261,7 @@ final class MonitorStore: ObservableObject {
     func setAgent(_ agent: AgentKind, enabled: Bool) {
         if enabled { enabledAgents.insert(agent) } else { enabledAgents.remove(agent) }
         if agent == .claude { resetTeam() }
+        if agent == .codex && !enabled { cancelModelRead() }
         let disabled = AgentKind.allCases.filter { !enabledAgents.contains($0) }.map(\.rawValue)
         UserDefaults.standard.set(disabled, forKey: "disabledAgents")
         if agentFilter.map({ !enabledAgents.contains($0) }) == true { agentFilter = nil }

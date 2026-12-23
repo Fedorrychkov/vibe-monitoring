@@ -11,6 +11,7 @@ extension JournalParser: @unchecked Sendable {}
 public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
     public struct State: Sendable {
         var messageID: String?
+        var messageModel: String?
         var messageUsage = TokenUsage()
         var totals = TokenUsage()
         var turnStartedAt: Date?
@@ -56,6 +57,15 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
 
     public func apply(_ line: Data, to session: inout CodexSession, state: inout State) {
         guard let record = try? decoder.decode(ClaudeRecord.self, from: line), record.isSidechain != true else { return }
+        if record.type == "cost-state" {
+            if let snapshot = try? decoder.decode(ClaudeCostState.self, from: line),
+               let totals = snapshot.apply(to: &session) {
+                state.totals = totals
+                state.messageID = nil
+                state.messageModel = nil
+            }
+            return
+        }
         let date = record.timestamp.flatMap { fractional.date(from: $0) ?? plain.date(from: $0) }
         if let cwd = record.cwd, !cwd.isEmpty { session.projectPath = cwd }
         if let entrypoint = record.entrypoint, !entrypoint.isEmpty { session.origin = "Claude Code · \(entrypoint)" }
@@ -66,9 +76,16 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
             if let model = message.model, model != "<synthetic>" { session.model = model }
             if let usage = message.usage?.value {
                 // Each content block of one API message is a separate line repeating the same usage.
-                let previous = message.id != nil && message.id == state.messageID
-                    ? state.totals.subtracting(state.messageUsage) : state.totals
+                let replacing = message.id != nil && message.id == state.messageID
+                let previous = replacing ? state.totals.subtracting(state.messageUsage) : state.totals
                 if let totals = previous.adding(usage) {
+                    if replacing, let model = state.messageModel {
+                        session.modelUsage[model]?.add(-state.messageUsage.total)
+                    }
+                    state.messageModel = message.model ?? (replacing ? state.messageModel : nil)
+                    if let model = state.messageModel, model != "<synthetic>" {
+                        session.modelUsage[model, default: ModelUsage()].add(usage.total)
+                    }
                     state.totals = totals
                     state.messageID = message.id
                     state.messageUsage = usage

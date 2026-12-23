@@ -76,6 +76,7 @@ struct LimitsCard: View {
                 }
             } content: {
                 if team { TeamClaudeSection(store: store) }
+                UsageByModel(store: store)
                 ForEach(agents) { agent in
                     if agent != .claude || !team || peak(.claude) != nil { row(agent) }
                 }
@@ -127,7 +128,7 @@ struct LimitsCard: View {
                 }
             }
         case .cursor:
-            note("Grok Build (Cursor) does not store usage locally. Live limits would require reading its sign-in token, which is not done.")
+            note("Local Cursor transcripts provide no model, token counts or billing data.")
         case .gemini, .qwen, .opencode, .cline:
             note("No plan limits are stored locally. Token totals are shown per session.")
         }
@@ -225,6 +226,23 @@ private struct TeamClaudeSection: View {
                     Spacer(minLength: 2)
                     Text("\(report.share, specifier: "%.1f")% of pool").foregroundStyle(.secondary)
                 }.monospacedDigit()
+                let activity = report.stale() ? nil : store.teamActivity
+                let recent = activity?.recent() ?? []
+                if let activity {
+                    HStack {
+                        Text("Shared pool").fontWeight(.medium)
+                        if let count = activity.rotation { Text("\(count) in rotation").foregroundStyle(.secondary) }
+                        Spacer()
+                        if let last = recent.first {
+                            Text(verbatim: last.name).lineLimit(1).truncationMode(.middle)
+                            Text(last.at, style: .relative).foregroundStyle(.secondary)
+                        }
+                    }.help("Latest activity across the team. No request IDs are available.")
+                    if let last = recent.first {
+                        Text("Latest model · \(last.model) · any team member")
+                            .foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
                 DisclosureGroup("Accounts", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(report.accounts.enumerated()), id: \.offset) { index, account in
@@ -242,6 +260,13 @@ private struct TeamClaudeSection: View {
                                 meter("7d", account.weekly)
                                 if let fable = account.fable { Text("Fable \(fable)%").foregroundStyle(.secondary) }
                             }.monospacedDigit()
+                            if let event = recent.first(where: { $0.name == account.name }) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "waveform").foregroundStyle(Date().timeIntervalSince(event.at) < 30 ? Color.teal : .secondary)
+                                    Text(verbatim: event.model).lineLimit(1)
+                                    Text(event.at, format: .relative(presentation: .numeric))
+                                }.foregroundStyle(.secondary)
+                            }
                         }
                         Text("Usage and approximate resets at last check. A dash means no reading.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -273,8 +298,13 @@ extension DemoPreview {
 
         over 7d you used 230 requests, 12.5M tokens — 4.2% of the pool
         """.utf8))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        monitor.teamActivity = try decoder.decode(TeamClaudeActivity.self, from: Data("""
+        {"rotation":2,"events":[{"model":"claude-opus-5-6","name":"Atlas","at":\(Date().timeIntervalSince1970 - 4)}]}
+        """.utf8))
         guard monitor.teamReport != nil else { throw CocoaError(.fileReadCorruptFile) }
         try render(TeamClaudeSection(store: monitor, expanded: true).padding(14).cardBackground().padding(20),
-                   size: NSSize(width: 440, height: 330), to: path)
+                   size: NSSize(width: 440, height: 394), to: path)
     }
 }

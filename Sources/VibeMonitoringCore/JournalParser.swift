@@ -36,6 +36,15 @@ public struct JournalParser {
 
         case "token_usage_record":
             if let counters = payload.threadTokenUsage?.value {
+                if let delta = payload.usage?.value, delta.total > 0, counters.total >= delta.total,
+                   counters.total - delta.total >= (session.lastModelTotal ?? 0) {
+                    // The matching token_count snapshot can arrive on either side of this record.
+                    if session.firstModelBaseline == nil { session.firstModelBaseline = counters.total - delta.total }
+                    session.lastModelTotal = counters.total
+                    if let model = payload.model, !model.isEmpty {
+                        session.modelUsage[model, default: ModelUsage()].add(delta.total)
+                    }
+                }
                 applyUsage(counters, at: date, to: &session)
             }
 
@@ -67,7 +76,10 @@ public struct JournalParser {
                     session.stateChangedAt = date
                 }
             case "token_count":
-                if let counters = payload.info?.totalTokenUsage?.value {
+                // Some clients emit a smaller display total after the detailed thread record.
+                // Keep the thread counters that the per-model deltas actually sum to.
+                if let counters = payload.info?.totalTokenUsage?.value,
+                   counters.total >= (session.lastModelTotal ?? 0) {
                     applyUsage(counters, at: date, to: &session)
                 }
                 if let window = payload.info?.modelContextWindow, window > 0 {
@@ -117,10 +129,11 @@ private struct Payload: Decodable {
     var info: TokenInfo?
     var rateLimits: Limits?
     var threadTokenUsage: Counters?
+    var usage: Counters?
     var durationMilliseconds: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, cwd, originator, model, type, info
+        case id, cwd, originator, model, type, info, usage
         case sessionID = "session_id"
         case turnID = "turn_id"
         case rateLimits = "rate_limits"

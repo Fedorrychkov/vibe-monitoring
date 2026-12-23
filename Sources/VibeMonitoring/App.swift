@@ -12,12 +12,15 @@ struct VibeMonitoringApp: App {
         if CommandLine.arguments.contains("--check-teamclaude") {
             Task {
                 guard let client = TeamClaudeClient.detect(),
-                      let report = await client.readStatus(),
+                      let reading = await client.readPool(.full), let report = reading.report,
                       let sessions = try? client.sessionIDs() else {
                     fputs("TeamClaude status or T3 mapping unavailable.\n", stderr)
                     exit(1)
                 }
                 print("TeamClaude: \(report.unflagged)/\(report.accounts.count) unflagged, \(report.requests) requests in 7d, \(sessions.count) T3 sessions.")
+                if let activity = reading.activity {
+                    print("Pool activity: \(activity.recent().count) recent events, \(activity.rotation.map(String.init) ?? "unknown") in rotation.")
+                }
                 exit(0)
             }
             dispatchMain()
@@ -71,7 +74,7 @@ struct VibeMonitoringApp: App {
             }
         }
         for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
-                               ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
+                               ("--render-usage-demo", DemoPreview.writeUsage), ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
                                ("--render-settings-demo", DemoPreview.writeSettings), ("--render-control-demo", DemoPreview.writeControl)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
                 do { try render(CommandLine.arguments[index + 1]); exit(0) }

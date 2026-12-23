@@ -29,6 +29,7 @@ struct DashboardView: View {
     @ObservedObject private var layout: DashboardLayoutStore
     @ObservedObject private var control: AgentControlStore
     @Environment(\.openWindow) private var openWindow
+    @State private var dashboardID = UUID()
     @State private var customizing = false
     var popover = false
 
@@ -94,6 +95,8 @@ struct DashboardView: View {
         }
         .frame(minWidth: 420, idealWidth: 440, maxWidth: .infinity)
         .frame(height: popover ? 650 : nil)
+        .onAppear { store.openDashboards.insert(dashboardID) }
+        .onDisappear { store.openDashboards.remove(dashboardID) }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -266,7 +269,7 @@ private struct AgentsBlock: View {
 private struct SessionRow: View {
     let row: SessionSections.Row
     let load: LoadGroup?
-    let store: MonitorStore
+    @ObservedObject var store: MonitorStore
     @ObservedObject var layout: DashboardLayoutStore
     @ObservedObject var control: AgentControlStore
 
@@ -322,6 +325,9 @@ private struct SessionRow: View {
     /// The section already names a working or finished state; only unusual ones are spelled out.
     private var subtitle: String {
         var parts = [session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.agent.title]
+        if row.phase == .running, let matches = store.teamActivity?.candidates(for: session), !matches.isEmpty {
+            parts.append(matches.count == 1 ? "Possible · \(matches[0])" : "\(matches.count) possible accounts")
+        }
         if ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
         if session.activeSubagentCount > 0 {
             parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
@@ -337,6 +343,10 @@ private struct SessionRow: View {
         VStack(alignment: .leading, spacing: 5) {
             LabeledContent("Status", value: row.phase.title + (busyWithoutSignal ? ", no journal writes" : ""))
             LabeledContent("Source", value: session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.origin ?? session.agent.title)
+            if session.claudeRoute == .team, row.phase == .running {
+                Text("Possible accounts match the model and time in the shared pool. The service does not identify this request.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             LabeledContent("Model", value: session.model ?? "Not in recent events")
             LabeledContent("Session", value: session.shortID)
             if let duration = session.turnDuration {
@@ -351,6 +361,21 @@ private struct SessionRow: View {
             if let usage = session.usage {
                 LabeledContent("Tokens", value: "in \(compact(usage.input)) · cache \(compact(usage.cachedInput)) · out \(compact(usage.output))")
                     .help("\(session.usageCaption): \(usage.total.formatted()) tokens. Cached input is part of input; reasoning is part of output. These counters are not a bill.")
+            }
+            if session.agent == .codex || session.agent == .claude, session.usage != nil {
+                ModelUsageView(summary: UsageSummary([session]), title: "By model")
+                if session.agent == .codex, session.isPartialHistory, !store.isDemo, !session.readFullBreakdown,
+                   session.modelBreakdown["Unattributed"] != nil {
+                    Button(store.loadingModels == session.id ? "Reading journal…" : "Read full model breakdown") {
+                        store.loadEarlierModels([session.id])
+                    }.buttonStyle(.plain).foregroundStyle(.tint).disabled(store.loadingModels != nil)
+                        .help("Read earlier token records in this thread once. Large journals may take a while.")
+                    if store.modelReadErrors.contains(session.id) { Text("Journal changed or unavailable. Try again.").foregroundStyle(.orange) }
+                } else if session.modelBreakdown["Unattributed"] != nil {
+                    Text("Some token records have no model.").foregroundStyle(.secondary)
+                }
+            } else if session.agent == .cursor {
+                Text("No model or token counts in the local transcript.").foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
                 if let target { Button(target.title, action: open).disabled(control.busy.contains(row.id)) }
@@ -404,7 +429,7 @@ extension CodexSession {
         switch agent {
         case .codex: return "Recorded thread totals"
         // Claude Code records per-message usage; a bounded tail sums only the recent part.
-        case .claude: return isPartialHistory ? "Totals from the recent transcript tail" : "Recorded session totals"
+        case .claude: return isPartialHistory && !hasCostSnapshot ? "Totals from the recent transcript tail" : "Recorded session totals"
         case .cursor, .opencode, .cline: return "Recorded totals"
         // Per-response usage summed over the part of the chat that was read.
         case .gemini, .qwen: return isPartialHistory ? "Totals from the recent chat tail" : "Recorded session totals"

@@ -20,7 +20,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 - Cumulative input, cached input and output token snapshots from Codex.
 - Last reported short and long usage windows, when present in the journals.
 - **Usage limits** card: Codex limits from its journals and Claude Code 5-hour/weekly limits through an optional status line bridge. Cursor does not store usage locally and is shown as unavailable.
-- **[TeamClaude in T3 Code](docs/agents.md#teamclaude-in-t3-code)** (opt-in) shows pool restrictions, five-hour and weekly account usage, and your own seven-day request, token and share totals. Matched sessions use `tcclaude` for terminal resume.
+- **[TeamClaude in T3 Code](docs/agents.md#teamclaude-in-t3-code)** (opt-in) shows shared activity and rotation, pool restrictions, five-hour and weekly account usage, and your own seven-day request, token and share totals. Matched sessions use `tcclaude` for terminal resume.
 - **Agent worktrees** window: linked git worktrees of repositories agents work in, grouped by repository and by the agent that likely created them, with uncommitted/unpushed/merged state, active-session links, on-demand disk usage, Finder/Terminal/editor shortcuts and `git worktree prune` for records whose folders are gone.
 - **Open a session** where it lives: the app or terminal that shows it, Codex by link, or `--resume` in a terminal. A Claude Code session that is open elsewhere is not resumed twice.
 - **Agent control, off by default** (Settings › Agents): send a message to a Codex session through `codex queue`, and answer Claude Code permission prompts with *Allow once* or *Deny*. Nothing is approved without a click; without an answer in a minute, or while the app is closed, Claude Code asks as usual. See [agent formats](docs/agents.md#agent-control). Not yet confirmed on live sessions.
@@ -90,7 +90,7 @@ Codex's journal format is an internal format and can change. The parser supports
 
 Each agent can be turned off in Settings; a missing directory for an agent you do not use is not reported as a problem. Each source reads its own 40 most recent transcripts with the same bounded tail reader.
 
-- **Claude Code** — `~/.claude/projects/<project>/<session>.jsonl` (or `$CLAUDE_CONFIG_DIR`). A user prompt starts a turn; an assistant message with `end_turn` finishes it; `[Request interrupted…]` marks it interrupted; a pending `AskUserQuestion`/`ExitPlanMode` call or a `max_tokens`/`refusal` stop shows Needs attention. Local slash commands, meta records and subagent (sidechain) transcripts are not turns. Token totals are summed per API message (input includes cache reads and writes); on a long transcript only the read tail is summed and the card says so. Permission prompts are not recorded in the transcript, so they appear as a quiet active turn.
+- **Claude Code** — `~/.claude/projects/<project>/<session>.jsonl` (or `$CLAUDE_CONFIG_DIR`). A user prompt starts a turn; an assistant message with `end_turn` finishes it; `[Request interrupted…]` marks it interrupted; a pending `AskUserQuestion`/`ExitPlanMode` call or a `max_tokens`/`refusal` stop shows Needs attention. Local slash commands, meta records and subagent (sidechain) transcripts are not turns. The latest local cost snapshot supplies model totals when available. Further messages add usage including cache reads and writes. Without a snapshot, long transcripts show partial totals. Permission prompts are not recorded in the transcript, so they appear as a quiet active turn.
 - **Cursor** — `~/.cursor/projects/<workspace>/agent-transcripts/<id>/<id>.jsonl`. These lines have no timestamps, model or token counts. Status is inferred: a pending request or tool call is active; a reply followed by 20 s without writes, or a `turn_ended` record, is finished; an unanswered request quiet for 10 minutes shows No turn signal. The workspace folder name is resolved against existing directories.
 
 Both formats are internal and undocumented; they were checked against Claude Code and Cursor transcripts present in November 2026.
@@ -118,18 +118,18 @@ Repositories are found from session project folders and from `~/.codex/worktrees
 
 ## Tokens and costs
 
-Token events are **cumulative snapshots**. They are replaced, not summed on every event. Cached input is part of input; reasoning tokens are part of output and are not added a second time.
+Expand **Usage limits → Usage by model** for the most recent local Codex, Claude Code and Cursor journals (up to 40 per agent). Open a session for its own breakdown. Matched T3 sessions appear as TeamClaude when the integration is enabled. Shared pool activity and seven-day totals are excluded from the local sums.
 
-Counters describe the observed thread, not “today's bill.” The app does not sum parent/subagent counters into a potentially duplicated account total. Quotas are last reported values for the selected session, not a live billing API; expired reports are labeled accordingly.
-
-Dollar costs are intentionally not inferred from a model name or subscription plan. Provider billing and configurable, clearly labeled API-price estimates can be added when there is a reliable source and a defined accounting scope.
+- Codex uses cumulative thread totals and individual response records to identify models. **Read earlier Codex records** scans older records once across recent threads. **Read full model breakdown** does this for one session. Large journals can take minutes. Results stay in memory while monitored. Unattributed tokens include older records or responses without a model.
+- Claude Code and TeamClaude show the latest local `cost-state` USD estimates when prices are known. Additional responses can update tokens before the next cost report. Actual subscription or team charges can differ. The summary shows how many sessions supplied estimates.
+- Cursor transcripts provide no model or token counts. Codex journals provide no USD estimates. Missing amounts remain blank. Cached input is included in input and reasoning in output.
 
 ## Privacy
 
-- Agent monitoring runs locally. No requests are made until Quickping is explicitly connected; saved Quickping connections resume polling every 30 seconds on launch.
+- Journal scanning is local. Optional TeamClaude monitoring uses the installed client to contact its configured service. Saved Quickping connections resume polling every 30 seconds on launch.
 - Quickping authorization and monitoring contact only the selected server. API redirects are rejected, browser cookies are not copied into API requests, and the read-only token is stored in macOS Keychain. Disconnect removes local access and attempts server revocation; if offline, the app explains how to revoke it on the website.
 - No telemetry, analytics or crash-upload SDK.
-- `auth.json`, API keys, Claude/Cursor sign-in tokens and subscription links are not read.
+- The local scanner skips `auth.json`, API keys, Claude/Cursor sign-in tokens and subscription links. TeamClaude authentication stays in the client process.
 - Agent folders are only written on explicit request: *Prune* (git worktree metadata) and the Claude status line bridge (`~/.claude/settings.json`).
 - Conversation text, command arguments and tool outputs are not displayed, persisted or uploaded. The JSONL files themselves contain these fields; the parser extracts only the metadata it needs.
 - Preferences store the selected Codex directory, notification toggle and non-secret Quickping server origin in macOS UserDefaults.

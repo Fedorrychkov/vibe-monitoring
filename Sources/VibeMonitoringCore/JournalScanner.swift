@@ -254,3 +254,46 @@ public extension JournalScanner where Format == CodexJournalFormat {
 
     static func defaultHome() -> URL { CodexJournalFormat.defaultHome() }
 }
+
+public extension JournalScanner where Format == CodexJournalFormat {
+    /// Explicit action only. Keep the normal poll incremental even for multi-GB threads.
+    func loadEarlierModels(id: String) async throws {
+        guard let (url, cursor) = cursors.first(where: { $0.value.session.id == id }),
+              !cursor.session.readFullBreakdown else { return }
+        let limit = cursor.session.firstModelBaseline ?? cursor.session.usage?.total ?? 0
+        let earlier = try await Self.earlierModels(url: url, inode: cursor.inode, before: cursor.offset, limit: limit)
+        guard var current = cursors[url], current.inode == cursor.inode, current.offset >= cursor.offset,
+              current.session.id == id, !current.session.readFullBreakdown,
+              current.session.firstModelBaseline == cursor.session.firstModelBaseline else { throw CocoaError(.fileReadUnknown) }
+        for (name, row) in earlier {
+            current.session.modelUsage[name, default: ModelUsage()].add(row.tokens)
+        }
+        current.session.readFullBreakdown = true
+        cursors[url] = current
+    }
+
+    private nonisolated static func earlierModels(url: URL, inode: UInt64, before: UInt64, limit: Int64) async throws -> [String: ModelUsage] {
+        guard limit > 0 else { return [:] }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw CocoaError(.fileReadUnknown) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_ino == inode, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size >= before else { throw CocoaError(.fileReadUnknown) }
+        var result = [String: ModelUsage]()
+        var ceiling = limit
+        let marker = Data("\"token_usage_record\"".utf8)
+        let parser = JournalParser()
+        try ReverseJournalReader.read(in: file, before: before) { line in
+            guard line.prefix(256).range(of: marker) != nil else { return true }
+            var record = CodexSession(id: "")
+            parser.apply(line, to: &record)
+            guard let end = record.lastModelTotal, end <= ceiling, let start = record.firstModelBaseline else { return true }
+            ceiling = start
+            for (name, row) in record.modelUsage { result[name, default: ModelUsage()].add(row.tokens) }
+            return ceiling > 0
+        }
+        return result
+    }
+}
