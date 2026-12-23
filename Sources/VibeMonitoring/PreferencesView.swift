@@ -17,6 +17,11 @@ struct PreferencesView: View {
                 Section("Blocks") {
                     LayoutEditor(store: store.layout).frame(height: 330)
                 }
+                Section("While you were away") {
+                    Toggle("Summarize agent changes after 5 minutes away", isOn: $store.showReturnSummary)
+                    Text("Uses elapsed idle time and sleep events on this Mac. The summary clears after 30 minutes or when dismissed.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 Section("Notifications") {
                     Toggle("Notify when an observed active turn finishes", isOn: Binding(
                         get: { store.notifyOnFinish }, set: { store.setNotifications(\.notifyOnFinish, key: "notifyOnFinish", $0) }

@@ -98,9 +98,14 @@ final class AgentControlStore: ObservableObject {
     }
 
     func isWaiting(_ session: CodexSession, now: Date = Date()) -> Bool {
-        if pending.contains(where: { $0.identity == session.identity }) { return true }
-        guard let date = asked[session.identity], now.timeIntervalSince(date) < SessionSections.waitingWindow else { return false }
-        return (session.lastActivity ?? .distantPast) <= date.addingTimeInterval(1)
+        waitingSince(session, now: now) != nil
+    }
+
+    func waitingSince(_ session: CodexSession, now: Date = Date()) -> Date? {
+        if let request = pending.last(where: { $0.identity == session.identity }) { return request.receivedAt }
+        guard let date = asked[session.identity], now.timeIntervalSince(date) < SessionSections.waitingWindow,
+              (session.lastActivity ?? .distantPast) <= date.addingTimeInterval(1) else { return nil }
+        return date
     }
 
     func connectClaude() {
@@ -357,10 +362,18 @@ struct PermissionCard: View {
 /// Clicking a notification opens the dashboard; an accessory app has no window of its own to bring forward.
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     @MainActor static let shared = NotificationRouter()
+    static let sessionKey = "vibeSession"
     @MainActor static var openDashboard: () -> Void = {}
+    @MainActor static var selectSession: (String?) -> Void = { _ in }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        await MainActor.run { NSApp.activate(ignoringOtherApps: true); Self.openDashboard() }
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let identity = response.notification.request.content.userInfo[Self.sessionKey] as? String
+        await MainActor.run {
+            Self.selectSession(identity)
+            NSApp.activate(ignoringOtherApps: true)
+            Self.openDashboard()
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

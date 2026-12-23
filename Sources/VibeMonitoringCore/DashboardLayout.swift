@@ -199,3 +199,20 @@ public struct SessionSections: Sendable {
         Array(recent.prefix(max(limit, recent.filter(\.isPinned).count)))
     }
 }
+
+public extension SessionSections {
+    /// Sessions already shown in a return summary or a focused card stay out of the regular list.
+    func excluding(_ identities: Set<String>) -> Self {
+        guard !identities.isEmpty else { return self }
+        var copy = self
+        copy.waiting.removeAll { identities.contains($0.id) }
+        copy.working.removeAll { identities.contains($0.id) }
+        copy.recent.removeAll { identities.contains($0.id) }
+        return copy
+    }
+
+    /// Search beyond the collapsed Recent list, without bypassing visibility or the agent filter.
+    func visibleRow(for identity: String) -> Row? {
+        waiting.first { $0.id == identity } ?? working.first { $0.id == identity } ?? recent.first { $0.id == identity }
+    }
+}

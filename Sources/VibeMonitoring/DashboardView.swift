@@ -31,6 +31,7 @@ struct DashboardView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var dashboardID = UUID()
     @State private var customizing = false
+    @State private var showEntireSummary = false
     var popover = false
 
     init(store: MonitorStore, popover: Bool = false) {
@@ -46,8 +47,22 @@ struct DashboardView: View {
         return build.map { "v\(version) (\($0))" } ?? "v\(version)"
     }
 
+    private func returnSummary(_ sections: SessionSections) -> ReturnSummary? {
+        guard store.focusedSession == nil, layout.layout.isVisible(.agents),
+              store.showReturnSummary, let interval = store.returnInterval else { return nil }
+        let pending = Set(control.pending.map(\.identity))
+        let summary = ReturnSummary(interval: interval, sections: sections.excluding(pending)) { control.waitingSince($0) }
+        return summary.items.isEmpty ? nil : summary
+    }
+
     var body: some View {
         let sections = store.sections
+        let summary = returnSummary(sections)
+        let focus = store.focusedSession
+        let selectedPrompt = control.pending.first { $0.identity == focus?.identity }
+        let selected = focus.flatMap { sections.visibleRow(for: $0.identity) }
+        let promoted = summary?.visibleItems(expanded: showEntireSummary).map(\.id) ?? selected.map { [$0.id] } ?? []
+        let remaining = sections.excluding(Set(promoted))
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold)).foregroundStyle(.indigo)
@@ -77,17 +92,35 @@ struct DashboardView: View {
             if customizing {
                 LayoutEditor(store: layout)
             } else {
-                ScrollView {
-                    VStack(spacing: 10) {
-                        ForEach(control.pending) { PermissionCard(request: $0, control: control) }
-                        if !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
-                        ForEach(layout.layout.visible) { block in
-                            view(block, sections: sections).contextMenu { blockMenu(block) }
-                        }
-                        if layout.layout.visible.isEmpty {
-                            Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
-                        }
-                    }.padding(.horizontal, 20).padding(.bottom, 16)
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            if let focus {
+                                focusedCard(row: selected, prompt: selectedPrompt).id(focus.id)
+                            }
+                            ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) { PermissionCard(request: $0, control: control) }
+                            if !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
+                            if let summary {
+                                ReturnSummaryView(summary: summary, select: { store.focusedSession = SessionFocus(identity: $0) },
+                                                  dismiss: { store.returnInterval = nil }, showAll: $showEntireSummary)
+                                    .id(summary.interval)
+                                    .onAppear {
+                                        if control.pending.isEmpty && !store.vpn.needsAttention {
+                                            reader.scrollTo(summary.interval, anchor: .top)
+                                        }
+                                    }
+                            }
+                            ForEach(layout.layout.visible) { block in
+                                view(block, sections: remaining, promoted: !promoted.isEmpty).contextMenu { blockMenu(block) }
+                            }
+                            if layout.layout.visible.isEmpty {
+                                Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
+                            }
+                        }.padding(.horizontal, 20).padding(.bottom, 16)
+                    }
+                    .onChange(of: store.focusedSession?.id) { id in
+                        if let id { reader.scrollTo(id, anchor: .top) }
+                    }
                 }
             }
 
@@ -95,14 +128,36 @@ struct DashboardView: View {
         }
         .frame(minWidth: 420, idealWidth: 440, maxWidth: .infinity)
         .frame(height: popover ? 650 : nil)
+        .onChange(of: store.focusedSession?.id) { id in
+            if id != nil { customizing = false }
+        }
+        .onChange(of: store.returnInterval) { _ in showEntireSummary = false }
         .onAppear { store.openDashboards.insert(dashboardID) }
         .onDisappear { store.openDashboards.remove(dashboardID) }
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections) -> some View {
+    private func focusedCard(row: SessionSections.Row?, prompt: ClaudePermissionRequest?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("Selected session", systemImage: "scope").font(.caption.bold()).foregroundStyle(.indigo)
+                Spacer()
+                Button("Done") { store.focusedSession = nil }.font(.caption).buttonStyle(.borderless)
+            }
+            if let prompt {
+                PermissionCard(request: prompt, control: control).id(prompt.id)
+            } else if layout.layout.isVisible(.agents), let row {
+                SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store,
+                           layout: layout, control: control, inspector: true)
+            } else {
+                Text("Session unavailable or hidden by your current filters.").font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.horizontal, 14).padding(.vertical, 10).cardBackground()
+    }
+
+    @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections, promoted: Bool) -> some View {
         switch block {
-        case .agents: AgentsBlock(store: store, layout: layout, sections: sections) { customizing = true }
+        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted) { customizing = true }
         case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
         case .limits: LimitsCard(store: store)
         case .usageByModel: UsageByModel(store: store)
@@ -199,6 +254,7 @@ private struct AgentsBlock: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var layout: DashboardLayoutStore
     let sections: SessionSections
+    let promoted: Bool
     let customize: () -> Void
     @State private var showsAll = false
 
@@ -207,7 +263,8 @@ private struct AgentsBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Agents").font(.system(size: 12, weight: .semibold))
+                Text(promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty
+                     ? "No other sessions" : (promoted ? "Other sessions" : "Agents")).font(.system(size: 12, weight: .semibold))
                 if let agent = store.agentFilter { Text("only \(agent.title)").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
                 Menu {
@@ -225,7 +282,7 @@ private struct AgentsBlock: View {
                     .help("Filter agents").accessibilityLabel("Filter agents")
             }
 
-            if sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty && sections.mutedCount == 0 {
+            if !promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty && sections.mutedCount == 0 {
                 VStack(spacing: 6) {
                     Text("No sessions to show").font(.system(size: 12, weight: .semibold))
                     Text(store.enabledAgents.isEmpty ? "All agents are turned off in Settings."
@@ -274,8 +331,10 @@ private struct SessionRow: View {
     @ObservedObject var layout: DashboardLayoutStore
     @ObservedObject var control: AgentControlStore
 
+    var inspector = false
+    @State private var inspectorOpen = true
     private var session: CodexSession { row.session }
-    private var expanded: Bool { layout.openSessions.contains(row.id) }
+    private var expanded: Bool { inspector ? inspectorOpen : layout.openSessions.contains(row.id) }
     private var target: AgentControlStore.Target? { control.target(for: session, load: store.load.report) }
 
     private func open() { control.open(session, load: store.load.report, codexHome: store.codexHome) }
@@ -285,7 +344,10 @@ private struct SessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 4) {
-                Button { layout.openSessions.formSymmetricDifference([row.id]) } label: { headline.contentShape(Rectangle()) }
+                Button {
+                    if inspector { inspectorOpen.toggle() }
+                    else { layout.openSessions.formSymmetricDifference([row.id]) }
+                } label: { headline.contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityHint(expanded ? "Hides session details" : "Shows session details")
                 if row.phase == .attention, let target {
                     Button("Open", action: open).controlSize(.small).help(target.title)

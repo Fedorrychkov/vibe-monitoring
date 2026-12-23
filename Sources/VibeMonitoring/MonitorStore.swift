@@ -15,6 +15,18 @@ final class MonitorStore: ObservableObject {
     @Published var notifyOnFinish: Bool
     @Published var notifyOnAttention: Bool
     @Published var notificationIssue: String?
+    @Published var focusedSession: SessionFocus?
+    @Published var returnInterval: DateInterval?
+    @Published var showReturnSummary: Bool {
+        didSet {
+            guard !isDemo else { return }
+            UserDefaults.standard.set(!showReturnSummary, forKey: "disableReturnSummary")
+            absence = AbsenceTracker()
+            returnInterval = nil
+        }
+    }
+    private var absence = AbsenceTracker()
+    private var sleepObservers = Set<AnyCancellable>()
     @Published var agentFilter: AgentKind?
     @Published var claudeLimits: AgentLimitReport?
     @Published var claudeBridgeInstalled = false
@@ -55,6 +67,7 @@ final class MonitorStore: ObservableObject {
 
     init(demo: Bool = false, startPolling: Bool = true) {
         isDemo = demo
+        showReturnSummary = demo || !UserDefaults.standard.bool(forKey: "disableReturnSummary")
         quickping = QuickpingStore(demo: demo)
         vpn = VPNStore(demo: demo)
         worktrees = WorktreeStore(demo: demo)
@@ -76,6 +89,10 @@ final class MonitorStore: ObservableObject {
             if !demo {
                 control.onRequest = { [weak self] request in self?.permissionRequested(request) }
                 control.start()
+                observeSleep()
+                NotificationRouter.selectSession = { [weak self] identity in
+                    self?.focusedSession = identity.map { SessionFocus(identity: $0) }
+                }
                 if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }
             }
             polling = Task { [weak self] in
@@ -88,6 +105,44 @@ final class MonitorStore: ObservableObject {
     }
 
     deinit { polling?.cancel(); teamTask?.cancel() }
+
+    private func observeSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.publisher(for: NSWorkspace.willSleepNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.showReturnSummary else { return }
+                self.absence.willSleep(at: Date())
+            }.store(in: &sleepObservers)
+        center.publisher(for: NSWorkspace.didWakeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.showReturnSummary else { return }
+                if let interval = self.absence.didWake(at: Date()) {
+                    self.presentReturn(interval)
+                    Task { await self.refresh(relist: true) }
+                }
+            }.store(in: &sleepObservers)
+    }
+
+    private func presentReturn(_ interval: DateInterval) {
+        // The first input after a break may itself be a notification click.
+        if let focus = focusedSession, focus.selectedAt < interval.start { focusedSession = nil }
+        returnInterval = interval
+    }
+
+    private func checkForReturn() {
+        guard showReturnSummary, !isDemo else { return }
+        let now = Date()
+        if let end = returnInterval?.end, now < end || now.timeIntervalSince(end) >= AbsenceTracker.lifetime {
+            returnInterval = nil
+        }
+        // kCGAnyInputEventType. Only query elapsed seconds, without listening to events.
+        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return }
+        let seconds = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
+        if let interval = absence.sample(idle: seconds, at: now) {
+            presentReturn(interval)
+            relistRequested = true
+        }
+    }
 
     @Published var period: UsagePeriod = .today
     @Published private(set) var history: UsageHistory?
@@ -183,6 +238,7 @@ final class MonitorStore: ObservableObject {
         if relist { relistRequested = true }
         guard !isRefreshing else { return }
         isRefreshing = true
+        checkForReturn()
         defer { isRefreshing = false }
         // A click during a background poll must still trigger a fresh directory walk.
         repeat {
@@ -235,9 +291,9 @@ final class MonitorStore: ObservableObject {
             let before = previous[session.identity]
             if notifyOnFinish, session.phase == .completed, before?.phase == .running,
                let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 {
-                await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")")
+                await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")", session: session.identity)
             } else if notifyOnAttention, session.needsAttentionNotification(previous: before, monitoringSince: monitoringSince) {
-                await notify("\(session.agent.title) needs you", session.projectName, id: Self.attentionID(session.identity))
+                await notify("\(session.agent.title) needs you", session.projectName, id: Self.attentionID(session.identity), session: session.identity)
             }
         }
     }
@@ -250,13 +306,14 @@ final class MonitorStore: ObservableObject {
         guard notifyOnAttention else { return }
         Task {
             await notify(request.isDecidable ? "Claude Code asks for permission" : "Claude Code needs you",
-                         "\(request.projectName) · \(request.tool)", id: Self.attentionID(request.identity))
+                         "\(request.projectName) · \(request.tool)", id: Self.attentionID(request.identity), session: request.identity)
         }
     }
 
-    private func notify(_ title: String, _ body: String, id: String) async {
+    private func notify(_ title: String, _ body: String, id: String, session: String? = nil) async {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let content = UNMutableNotificationContent()
+        if let session { content.userInfo[NotificationRouter.sessionKey] = session }
         content.title = title
         content.body = body
         content.sound = .default
@@ -331,6 +388,9 @@ final class MonitorStore: ObservableObject {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         resetHistory()
+        returnInterval = nil
+        absence = AbsenceTracker()
+        focusedSession = nil
         codexHome = NSString(string: trimmed).expandingTildeInPath
         UserDefaults.standard.set(codexHome, forKey: "codexHome")
         Task { await refresh(relist: true) }

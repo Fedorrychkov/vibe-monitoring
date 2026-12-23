@@ -73,7 +73,8 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
+        for (flag, render) in [("--render-return-demo", DemoPreview.writeReturn), ("--render-session-demo", DemoPreview.writeSelectedSession),
+                               ("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
                                ("--render-usage-demo", DemoPreview.writeUsage), ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
                                ("--render-settings-demo", DemoPreview.writeSettings), ("--render-control-demo", DemoPreview.writeControl)] {
             if let index = CommandLine.arguments.firstIndex(of: flag), CommandLine.arguments.indices.contains(index + 1) {
@@ -81,7 +82,9 @@ struct VibeMonitoringApp: App {
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
             }
         }
-        let monitor = MonitorStore(demo: CommandLine.arguments.contains("--demo"))
+        let returnDemo = CommandLine.arguments.contains("--demo-return")
+        let monitor = MonitorStore(demo: returnDemo || CommandLine.arguments.contains("--demo"), startPolling: !returnDemo)
+        if returnDemo { monitor.prepareReturnDemo() }
         _store = StateObject(wrappedValue: monitor)
         _menuBarLabel = StateObject(wrappedValue: MenuBarLabelModel(store: monitor, vpn: monitor.vpn))
     }
