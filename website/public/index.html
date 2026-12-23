@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VibeMonitoring — Coding agents in your Mac menu bar</title>
+  <meta name="description" content="Track local Codex, Claude Code and Cursor sessions from the macOS menu bar. Find waiting agents, check usage and see which processes are busy.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="pulse.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="frame">
+    <a class="brand" href="#top"><img src="pulse.svg" alt="" width="34" height="34">VibeMonitoring</a>
+    <nav>
+      <a href="#faq" data-ru="Вопросы">FAQ</a>
+      <a class="source" href="https://github.com/Fedorrychkov/vibe-monitoring">GitHub ↗</a>
+      <button id="lang" aria-label="На русском" hidden>RU</button>
+    </nav>
+  </header>
+  <main id="top">
+    <section class="frame hero">
+      <div class="copy">
+        <div class="eyebrow"><span class="dot"></span><span data-ru="В строке меню macOS">Native macOS menu bar app</span></div>
+        <h1><span data-ru="Все агенты.">Your agents.</span><br><em data-ru="Один взгляд.">One glance.</em></h1>
+        <p data-ru="Узнай, кому нужен ответ, какой агент закончил работу и что нагружает Mac. Codex, Claude Code и Cursor остаются там, где ты их запустил.">See who needs an answer, which tasks finished and what’s slowing down your Mac. Keep using Codex, Claude Code and Cursor where you already work.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/Fedorrychkov/vibe-monitoring/releases/download/v0.3.24/VibeMonitoring-0.3.24-arm64.dmg">
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            <span data-ru="Скачать для Mac">Download for Mac</span>
+          </a>
+          <a class="release" href="https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24" data-ru="О сборке ↗">Release notes ↗</a>
+        </div>
+        <small>0.3.24 Pre-release · Apple silicon · macOS 13+</small>
+        <div class="trust">
+          <span data-ru="Бесплатно">Free</span><span data-ru="Открытый код">Open source</span><span data-ru="Без регистрации">No account required</span>
+        </div>
+      </div>
+      <figure class="preview">
+        <div class="art" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="return.png" width="880" height="1300" alt="VibeMonitoring 0.4 demo with three updates and two running agents" data-alt="Демо VibeMonitoring 0.4 с тремя событиями и двумя работающими агентами">
+        <figcaption data-ru="Превью 0.4 · Демо «Пока тебя не было»">0.4 preview · While you were away · Demo</figcaption>
+      </figure>
+    </section>
+    <section class="frame tour" id="features">
+      <div>
+        <div class="eyebrow" data-ru="Уже в 0.3.24">Available in 0.3.24</div>
+        <h2 data-ru="Что происходит на Mac?">What’s happening on your Mac?</h2>
+        <div class="features">
+          <details open name="tour" data-photo="current">
+            <summary data-ru="Кому нужен ответ?">Who needs me?</summary>
+            <p data-ru="Выбери сессию, чтобы посмотреть её состояние и вернуться к работе. Включи уведомления о запросах и оставь сообщения о завершении выключенными.">Pick a session to check its status and jump back to work. Enable alerts for requests and leave routine completion notifications off.</p>
+          </details>
+          <details name="tour" data-photo="usage">
+            <summary data-ru="Куда уходят токены?">Where did the tokens go?</summary>
+            <p data-ru="Сравни модели за сегодня, 7 или 30 дней. Суммы в долларах показывают оценку по тарифам API. Списания по подписке могут отличаться.">Compare models over today, 7 days or 30 days. Dollar estimates use API rates. Subscription charges can differ.</p>
+          </details>
+          <details name="tour" data-photo="worktrees">
+            <summary data-ru="Где остались изменения?">Which branches need a look?</summary>
+            <p data-ru="Найди рабочие деревья Git с незакоммиченными изменениями и локальными коммитами. Открой нужную папку в Finder, редакторе или терминале.">Find Git worktrees with uncommitted changes or unpushed commits. Open the right folder in Finder, your editor or a terminal.</p>
+          </details>
+        </div>
+      </div>
+      <figure class="example">
+        <a href="current.png" id="zoom"><img id="photo" src="current.png" width="880" height="1300" loading="lazy" alt="Agent sessions" data-alt="Список сессий"></a>
+        <figcaption><span data-ru="Примеры с вымышленными данными">Fictional demo data</span><a id="full" href="current.png" data-ru="Увеличить ↗">Full image ↗</a></figcaption>
+      </figure>
+    </section>
+    <section class="frame faq" id="faq">
+      <h2 data-ru="Перед установкой">Before you install</h2>
+      <div class="questions">
+        <details><summary data-ru="Что остаётся на Mac?">What stays on my Mac?</summary>
+          <p data-ru="Базовый мониторинг читает локальные журналы агентов. Для этого не нужен аккаунт VibeMonitoring. TeamClaude, Quickping и VPN используют сеть при подключении.">Core monitoring reads local agent journals without a VibeMonitoring account. Optional integrations including TeamClaude, Quickping and VPN use the network when connected.</p>
+        </details>
+        <details><summary data-ru="Обязательно ли устанавливать VPN?">Do I need the VPN?</summary>
+          <p data-ru="Нет. Мониторинг работает без системных расширений. VPN и Network Lock пока экспериментальные. Проверки утечек и восстановления после сбоев ещё не завершены.">No. Agent monitoring works without system extensions. VPN and Network Lock are experimental. Leak and crash recovery testing is incomplete.</p>
+        </details>
+        <details><summary data-ru="Сводка уже есть в загрузке?">Is the return summary in the download?</summary>
+          <p data-ru="Она в разработке для версии 0.4. Сейчас доступна предварительная сборка 0.3.24 с мониторингом, уведомлениями, статистикой и группами VPN.">It’s in development for 0.4. The current download is 0.3.24 with monitoring, notifications, usage reports and VPN route groups.</p>
+        </details>
+        <details><summary data-ru="Как установить приложение?">How do I install it?</summary>
+          <p data-ru="Скачай DMG на Mac с чипом Apple и macOS 13 или новее. Контрольная сумма есть на странице релиза. Открой образ и перетащи приложение в «Программы». Если используешь встроенный VPN, сначала прочитай инструкцию по обновлению.">Use an Apple silicon Mac with macOS 13 or later. Verify the DMG checksum on the release page, then open the image and drag the app into Applications. Read the upgrade notes first if you use the built-in VPN.</p>
+          <a href="https://github.com/Fedorrychkov/vibe-monitoring/blob/v0.3.24/docs/releases.md" data-ru="Инструкция по обновлению ↗">Upgrade notes ↗</a>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="frame"><span>VibeMonitoring · MIT</span><a href="https://github.com/Fedorrychkov/vibe-monitoring/tree/v0.3.24" data-ru="Исходный код 0.3.24 ↗">Source code for 0.3.24 ↗</a></footer>
+</body>
+</html>
