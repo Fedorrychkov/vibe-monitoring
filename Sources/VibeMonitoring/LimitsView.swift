@@ -76,9 +76,10 @@ struct LimitsCard: View {
                 }
             } content: {
                 if team { TeamClaudeSection(store: store) }
-                UsageByModel(store: store)
-                ForEach(agents) { agent in
-                    if agent != .claude || !team || peak(.claude) != nil { row(agent) }
+                let rows = agents.filter { $0 != .claude || !team || peak(.claude) != nil }
+                ForEach(rows) { agent in
+                    if team || agent != rows.first { Divider() }
+                    row(agent)
                 }
                 if let issue = store.limitsIssue {
                     Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
@@ -243,7 +244,7 @@ private struct TeamClaudeSection: View {
                             .foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                DisclosureGroup("Accounts", isExpanded: $expanded) {
+                DisclosureGroup("TeamClaude accounts", isExpanded: $expanded) {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(report.accounts.enumerated()), id: \.offset) { index, account in
                             if index > 0 { Divider() }
@@ -287,8 +288,7 @@ private struct TeamClaudeSection: View {
 }
 
 extension DemoPreview {
-    static func writeTeam(to path: String) throws {
-        let monitor = MonitorStore(demo: true, startPolling: false)
+    static func configureTeam(_ monitor: MonitorStore) throws {
         monitor.teamClaudeEnabled = true
         monitor.teamReport = TeamClaudeReport(output: Data("""
         Demo → example.invalid
@@ -304,6 +304,11 @@ extension DemoPreview {
         {"rotation":2,"events":[{"model":"claude-opus-5-6","name":"Atlas","at":\(Date().timeIntervalSince1970 - 4)}]}
         """.utf8))
         guard monitor.teamReport != nil else { throw CocoaError(.fileReadCorruptFile) }
+    }
+
+    static func writeTeam(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        try configureTeam(monitor)
         try render(TeamClaudeSection(store: monitor, expanded: true).padding(14).cardBackground().padding(20),
                    size: NSSize(width: 440, height: 394), to: path)
     }

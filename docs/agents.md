@@ -27,6 +27,8 @@ Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model u
 
 ## Usage by model
 
+Open the **Usage by model** card on the dashboard. It starts just below **Usage limits** and has its own visibility, position and expansion settings. **TeamClaude accounts** stays inside **Usage limits** alongside the pool status.
+
 The period report scans local Codex sessions and top-level Claude journals modified during the last 30 calendar days. It uses response timestamps in the Mac's local time zone. The dashboard's 40-journal limit applies only to the live session list. The initial scan starts when the report opens and can continue with the panel closed. Indexes stay in memory. While expanded, the report checks for changes about every 30 seconds.
 
 - Codex uses individual response usage and deduplicates response IDs. A matching turn ID can supply the model when a response lacks one. Older journals with only token-count events use the last response counters keyed by cumulative total. Reasoning tokens are already part of output.

@@ -20,7 +20,26 @@ final class DashboardLayoutTests: XCTestCase {
 
     func testOrderAlwaysHoldsEveryBlockOnce() {
         let layout = DashboardLayout(order: [.load, .load, .vpn])
-        XCTAssertEqual(layout.order, [.load, .vpn, .agents, .limits, .quickping, .worktrees])
+        XCTAssertEqual(layout.order, [.load, .vpn, .agents, .limits, .usageByModel, .quickping, .worktrees])
+    }
+
+    func testExistingLayoutGetsSeparateUsageNextToLimits() throws {
+        let saved = Data(#"{"order":["vpn","worktrees","limits","agents","load","quickping"],"hidden":["load"],"expanded":["limits"]}"#.utf8)
+        let layout = try JSONDecoder().decode(DashboardLayout.self, from: saved)
+        XCTAssertEqual(layout.visible, [.vpn, .worktrees, .limits, .usageByModel, .agents, .quickping])
+        XCTAssertEqual(layout.expanded, [.limits])
+    }
+
+    func testUsageVisibilityExpansionAndPositionAreIndependentOfLimits() throws {
+        var layout = DashboardLayout()
+        layout.step(.usageByModel, up: true)
+        layout.setVisible(.limits, false)
+        layout.setExpanded(.usageByModel, true)
+        let restored = try JSONDecoder().decode(DashboardLayout.self, from: JSONEncoder().encode(layout))
+        XCTAssertEqual(restored.order, [.agents, .vpn, .usageByModel, .limits, .load, .quickping, .worktrees])
+        XCTAssertEqual(restored.expanded, [.usageByModel])
+        XCTAssertEqual(restored.hidden, [.limits])
+        XCTAssertTrue(restored.isVisible(.usageByModel))
     }
 
     func testMoveMatchesListSemantics() {
@@ -29,7 +48,7 @@ final class DashboardLayoutTests: XCTestCase {
         layout.move(from: IndexSet(integer: 0), to: 3)
         expected = [expected[1], expected[2], expected[0]] + expected[3...]
         XCTAssertEqual(layout.order, expected)
-        layout.move(from: IndexSet(integer: 5), to: 0)
+        layout.move(from: IndexSet(integer: layout.order.count - 1), to: 0)
         XCTAssertEqual(layout.order.first, .worktrees)
         layout.move(from: IndexSet(integer: 40), to: 90)
         XCTAssertEqual(Set(layout.order), Set(DashboardBlock.allCases))

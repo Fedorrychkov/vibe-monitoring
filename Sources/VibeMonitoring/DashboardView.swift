@@ -105,6 +105,7 @@ struct DashboardView: View {
         case .agents: AgentsBlock(store: store, layout: layout, sections: sections) { customizing = true }
         case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
         case .limits: LimitsCard(store: store)
+        case .usageByModel: UsageByModel(store: store)
         case .load: ProcessLoadCard(store: store.load, layout: layout)
         case .quickping: QuickpingView(store: store.quickping, layout: layout)
         case .worktrees: WorktreeSummaryCard(store: store.worktrees)

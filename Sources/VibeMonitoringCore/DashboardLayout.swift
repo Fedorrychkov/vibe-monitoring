@@ -2,7 +2,7 @@ import Foundation
 
 /// A part of the dashboard that can be moved, hidden or kept open.
 public enum DashboardBlock: String, Codable, CaseIterable, Identifiable, Sendable {
-    case agents, vpn, limits, load, quickping, worktrees
+    case agents, vpn, limits, usageByModel, load, quickping, worktrees
 
     public var id: String { rawValue }
 
@@ -11,6 +11,7 @@ public enum DashboardBlock: String, Codable, CaseIterable, Identifiable, Sendabl
         case .agents: return "Agents"
         case .vpn: return "VPN and protection"
         case .limits: return "Usage limits"
+        case .usageByModel: return "Usage by model"
         case .load: return "CPU and memory load"
         case .quickping: return "Quickping"
         case .worktrees: return "Agent worktrees"
@@ -38,10 +39,15 @@ public struct DashboardLayout: Equatable, Sendable {
         self.muted = muted
     }
 
-    /// Duplicates are dropped; blocks a newer version added go to their default place at the end.
+    /// Older layouts had model usage inside limits. Keep them adjacent until the user moves either card.
     private static func complete(_ order: [DashboardBlock]) -> [DashboardBlock] {
         var seen: Set<DashboardBlock> = []
-        return (order + DashboardBlock.allCases).filter { seen.insert($0).inserted }
+        var blocks = order.filter { seen.insert($0).inserted }
+        if !seen.contains(.usageByModel), let limits = blocks.firstIndex(of: .limits) {
+            blocks.insert(.usageByModel, at: limits + 1)
+            seen.insert(.usageByModel)
+        }
+        return blocks + DashboardBlock.allCases.filter { !seen.contains($0) }
     }
 
     public var visible: [DashboardBlock] { order.filter { !hidden.contains($0) } }

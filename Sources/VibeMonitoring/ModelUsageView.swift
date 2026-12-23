@@ -46,44 +46,54 @@ struct ModelUsageView: View {
 
 struct UsageByModel: View {
     @ObservedObject var store: MonitorStore
-    @State var expanded = false
     @State private var showDays = false
 
     var body: some View {
-        DisclosureGroup("Usage by model", isExpanded: $expanded) {
-            if expanded {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("Period", selection: $store.period) {
-                        Text("Today").tag(UsagePeriod.today)
-                        Text("7 days").tag(UsagePeriod.week)
-                        Text("30 days").tag(UsagePeriod.month)
-                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
-                    if let progress = store.historyProgress, store.history == nil {
-                        HStack {
-                            ProgressView().controlSize(.small)
-                            Text(progress)
-                            Spacer()
-                            Button("Cancel") { store.cancelHistory() }.buttonStyle(.borderless)
-                        }
-                        note("The first read can take a minute. You can close the panel.")
-                    }
-                    if let error = store.historyError {
-                        HStack {
-                            Text(error).foregroundStyle(.orange)
-                            Button("Retry") { store.refreshHistory(force: true) }.buttonStyle(.borderless)
-                        }
-                    }
-                    if let report = store.isDemo ? UsageHistory.demo() : store.history { periodView(report) }
+        let codex = store.enabledAgents.contains(.codex)
+        let claude = store.enabledAgents.contains(.claude)
+        if codex || claude {
+            BlockCard(block: .usageByModel, symbol: "chart.pie.fill",
+                      title: DashboardBlock.usageByModel.title, layout: store.layout) {
+                if codex && claude { Text("Across providers") }
+                else if codex { Text("Codex") }
+                else { Text(store.monitoringTeam ? "Claude & TeamClaude" : "Claude Code") }
+            } content: {
+                report
+            }
+        }
+    }
+
+    private var report: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Period", selection: $store.period) {
+                Text("Today").tag(UsagePeriod.today)
+                Text("7 days").tag(UsagePeriod.week)
+                Text("30 days").tag(UsagePeriod.month)
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
+            if let progress = store.historyProgress, store.history == nil {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(progress)
+                    Spacer()
+                    Button("Cancel") { store.cancelHistory() }.buttonStyle(.borderless)
                 }
-                .font(.system(size: 10)).monospacedDigit().padding(.top, 5)
-                .task {
-                    while !Task.isCancelled {
-                        store.refreshHistory()
-                        do { try await Task.sleep(for: .seconds(5)) } catch { break }
-                    }
+                note("The first read can take a minute. You can close the panel.")
+            }
+            if let error = store.historyError {
+                HStack {
+                    Text(error).foregroundStyle(.orange)
+                    Button("Retry") { store.refreshHistory(force: true) }.buttonStyle(.borderless)
                 }
             }
-        }.font(.system(size: 11))
+            if let report = store.isDemo ? UsageHistory.demo() : store.history { periodView(report) }
+        }
+        .font(.system(size: 10)).monospacedDigit().padding(.top, 5)
+        .task {
+            while !Task.isCancelled {
+                store.refreshHistory()
+                do { try await Task.sleep(for: .seconds(5)) } catch { break }
+            }
+        }
     }
 
     private func periodView(_ report: UsageHistory) -> some View {
@@ -189,7 +199,13 @@ extension DemoPreview {
     static func writeUsage(to path: String) throws {
         let store = MonitorStore(demo: true, startPolling: false)
         store.period = .week
-        let view = UsageByModel(store: store, expanded: true)
-        try render(view.padding(14).cardBackground().padding(20), size: NSSize(width: 440, height: 440), to: path)
+        try configureTeam(store)
+        store.layout.layout.setExpanded(.limits, true)
+        store.layout.layout.setExpanded(.usageByModel, true)
+        let view = VStack(spacing: 10) {
+            LimitsCard(store: store)
+            UsageByModel(store: store)
+        }
+        try render(view.padding(20), size: NSSize(width: 440, height: 820), to: path)
     }
 }

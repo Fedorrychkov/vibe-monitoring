@@ -20,6 +20,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 - Cumulative input, cached input and output token snapshots from Codex.
 - Last reported short and long usage windows, when present in the journals.
 - **Usage limits** card: Codex limits from its journals and Claude Code 5-hour/weekly limits through an optional status line bridge. Cursor does not store usage locally and is shown as unavailable.
+- **Usage by model** shows token counts and estimated API costs across providers. Move or hide this card independently of **Usage limits** in Customize panel.
 - **[TeamClaude in T3 Code](docs/agents.md#teamclaude-in-t3-code)** (opt-in) shows shared activity and rotation, pool restrictions, five-hour and weekly account usage, and your own seven-day request, token and share totals. Matched sessions use `tcclaude` for terminal resume.
 - **Agent worktrees** window: linked git worktrees of repositories agents work in, grouped by repository and by the agent that likely created them, with uncommitted/unpushed/merged state, active-session links, on-demand disk usage, Finder/Terminal/editor shortcuts and `git worktree prune` for records whose folders are gone.
 - **Open a session** where it lives: the app or terminal that shows it, Codex by link, or `--resume` in a terminal. A Claude Code session that is open elsewhere is not resumed twice.
@@ -118,7 +119,7 @@ Repositories are found from session project folders and from `~/.codex/worktrees
 
 ## Tokens and costs
 
-Open **Usage limits → Usage by model** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
+Open the separate **Usage by model** card below **Usage limits** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
 
 - The report uses dated Codex and Claude responses. It excludes shared pool statistics and session-wide cost snapshots. Matched T3 TeamClaude sessions, other T3 providers and sessions with unknown providers have separate rows when TeamClaude monitoring is enabled.
 - Dollar amounts estimate standard text API costs using a built-in rate table. Actual subscription or team charges can differ. The app counts tokens without a known rate and identifies them in partial estimates. See [sources and accounting scope](docs/agents.md#usage-by-model).
