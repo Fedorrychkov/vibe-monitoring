@@ -37,6 +37,11 @@ public extension JournalFormat {
     }
 }
 
+public enum JournalPolling {
+    /// How often a polling app walks the journal directories; known journals are still read on every poll.
+    public static let listingInterval: TimeInterval = 10
+}
+
 public actor JournalScanner<Format: JournalFormat> {
     private struct Cursor {
         var session: CodexSession
@@ -52,17 +57,26 @@ public actor JournalScanner<Format: JournalFormat> {
     private var currentHome: URL?
     private let tailBytes: Int
     private let maximumFiles: Int
+    private let listingInterval: TimeInterval
+    /// The files selected by the last directory walk. Walking thousands of old transcripts costs far more than
+    /// checking the selected ones, so polls between walks reuse it.
+    private var listing: (files: [(URL, [String])], at: Date)?
     private let fileManager = FileManager.default
 
-    public init(format: Format, tailBytes: Int = 2 * 1024 * 1024, maximumFiles: Int = 40) {
+    /// With a `listingInterval`, a new or resumed old transcript can appear that much later; known ones are read on
+    /// every scan. Zero walks the directory every time.
+    public init(format: Format, tailBytes: Int = 2 * 1024 * 1024, maximumFiles: Int = 40, listingInterval: TimeInterval = 0) {
         self.format = format
+        self.listingInterval = listingInterval
         self.tailBytes = max(1024, tailBytes)
         self.maximumFiles = max(1, maximumFiles)
     }
 
-    public func scan(home: URL, now: Date = Date()) -> ScanSnapshot {
+    /// `relist` walks the directory now, for an explicit refresh.
+    public func scan(home: URL, now: Date = Date(), relist: Bool = false) -> ScanSnapshot {
         if home != currentHome {
             cursors.removeAll()
+            listing = nil
             currentHome = home
         }
         let directory = format.root(home: home).standardizedFileURL
@@ -70,6 +84,9 @@ public actor JournalScanner<Format: JournalFormat> {
         guard fileManager.fileExists(atPath: directory.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             return ScanSnapshot(issue: format.missingIssue, unavailable: [format.agent])
         }
+
+        if !relist, let listing, listingInterval > 0, (0..<listingInterval).contains(now.timeIntervalSince(listing.at)),
+           let snapshot = rescan(listing.files, now: now) { return snapshot }
 
         var enumerationFailed = false
         guard let enumerator = fileManager.enumerator(
@@ -102,18 +119,35 @@ public actor JournalScanner<Format: JournalFormat> {
         for (url, _, components) in selected {
             do { try update(url, components: components) } catch { errors += 1 }
         }
-        let sessions = selected.compactMap { entry -> CodexSession? in
-            guard let cursor = cursors[entry.0] else { return nil }
-            var session = cursor.session
-            format.refresh(&session, file: entry.0, state: cursor.state, modified: cursor.modified, now: now)
-            return session
-        }
+        // A failed walk is repeated on the next poll, so its issue does not disappear in between.
+        listing = errors == 0 ? (selected.map { ($0.0, $0.2) }, now) : nil
+        let sessions = sessions(selected.map(\.0), now: now)
         let issue = errors == 0 ? nil : "Some local \(format.agent.title) journals could not be read. Their last known data may be stale."
         return ScanSnapshot(sessions: sessions, issue: issue)
     }
 
+    /// Nil when a known file is gone or unreadable: the caller walks the directory again.
+    private func rescan(_ files: [(URL, [String])], now: Date) -> ScanSnapshot? {
+        for (url, components) in files {
+            do { try update(url, components: components) } catch { return nil }
+        }
+        let newest = files.map(\.0).sorted { (cursors[$0]?.modified ?? .distantPast) > (cursors[$1]?.modified ?? .distantPast) }
+        return ScanSnapshot(sessions: sessions(newest, now: now))
+    }
+
+    private func sessions(_ files: [URL], now: Date) -> [CodexSession] {
+        files.compactMap { url in
+            guard let cursor = cursors[url] else { return nil }
+            var session = cursor.session
+            format.refresh(&session, file: url, state: cursor.state, modified: cursor.modified, now: now)
+            return session
+        }
+    }
+
     private func update(_ url: URL, components: [String]) throws {
         let attributes = try fileManager.attributesOfItem(atPath: url.path)
+        // A journal can be replaced by a link between directory walks; links are never followed.
+        guard attributes[.type] as? FileAttributeType == .typeRegular else { throw CocoaError(.fileReadUnknown) }
         let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
         let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
         let modified = attributes[.modificationDate] as? Date ?? .distantPast
@@ -213,8 +247,8 @@ public struct CodexJournalFormat: JournalFormat {
 public typealias CodexScanner = JournalScanner<CodexJournalFormat>
 
 public extension JournalScanner where Format == CodexJournalFormat {
-    init(tailBytes: Int = 2 * 1024 * 1024, maximumFiles: Int = 40) {
-        self.init(format: CodexJournalFormat(), tailBytes: tailBytes, maximumFiles: maximumFiles)
+    init(tailBytes: Int = 2 * 1024 * 1024, maximumFiles: Int = 40, listingInterval: TimeInterval = 0) {
+        self.init(format: CodexJournalFormat(), tailBytes: tailBytes, maximumFiles: maximumFiles, listingInterval: listingInterval)
     }
 
     static func defaultHome() -> URL { CodexJournalFormat.defaultHome() }

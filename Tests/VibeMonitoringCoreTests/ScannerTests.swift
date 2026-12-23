@@ -122,4 +122,59 @@ final class ScannerTests: XCTestCase {
         XCTAssertTrue(snapshot.sessions.isEmpty)
         XCTAssertNotNil(snapshot.issue)
     }
+
+    private func journal(_ name: String, in home: URL, turn: String = "task_started") throws -> URL {
+        let folder = home.appendingPathComponent("sessions")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("\(name).jsonl")
+        try Data("""
+        {"timestamp":"2026-12-01T10:00:00Z","type":"session_meta","payload":{"id":"\(name)","cwd":"/work/\(name)"}}
+        {"timestamp":"2026-12-01T10:00:01Z","type":"event_msg","payload":{"type":"\(turn)"}}
+
+        """.utf8).write(to: url)
+        return url
+    }
+
+    func testCachedListingReadsKnownJournalsAndFindsNewOnesAfterTheInterval() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let first = try journal("one", in: home)
+        let scanner = CodexScanner(listingInterval: 10)
+        let start = Date()
+        _ = await scanner.scan(home: home, now: start)
+
+        _ = try journal("two", in: home)
+        let handle = try FileHandle(forWritingTo: first)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{\"timestamp\":\"2026-12-01T10:05:00Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\"}}\n".utf8))
+        try handle.close()
+
+        let cached = await scanner.scan(home: home, now: start.addingTimeInterval(2))
+        XCTAssertEqual(cached.sessions.map(\.id), ["one"])
+        XCTAssertEqual(cached.sessions.first?.phase, .completed)
+        let explicit = await scanner.scan(home: home, now: start.addingTimeInterval(3), relist: true)
+        XCTAssertEqual(Set(explicit.sessions.map(\.id)), ["one", "two"])
+        _ = try journal("three", in: home)
+        let later = await scanner.scan(home: home, now: start.addingTimeInterval(14))
+        XCTAssertEqual(later.sessions.count, 3)
+    }
+
+    func testCachedListingNoticesDeletedAndLinkedJournals() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let first = try journal("one", in: home), second = try journal("two", in: home)
+        let scanner = CodexScanner(listingInterval: 10)
+        let start = Date()
+        _ = await scanner.scan(home: home, now: start)
+        try FileManager.default.removeItem(at: first)
+        let deleted = await scanner.scan(home: home, now: start.addingTimeInterval(1))
+        XCTAssertEqual(deleted.sessions.map(\.id), ["two"])
+        XCTAssertNil(deleted.issue)
+
+        let outside = home.appendingPathComponent("outside.jsonl")
+        try FileManager.default.moveItem(at: second, to: outside)
+        try FileManager.default.createSymbolicLink(at: second, withDestinationURL: outside)
+        let linked = await scanner.scan(home: home, now: start.addingTimeInterval(2))
+        XCTAssertTrue(linked.sessions.isEmpty)
+    }
 }

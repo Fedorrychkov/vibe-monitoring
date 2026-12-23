@@ -126,8 +126,9 @@ struct ScanCommand {
 /// Times warm rescans the way the app polls them: the first scan reads the journals, later ones mostly enumerate.
 func benchmark(rounds: Int, codexHome: URL, directory: @escaping (String, URL) -> URL) async {
     let home = FileManager.default.homeDirectoryForCurrentUser
-    let codex = CodexScanner(), claude = ClaudeScanner(format: ClaudeJournalFormat())
-    let cursor = CursorScanner(format: CursorJournalFormat()), gemini = GeminiScanner(format: GeminiJournalFormat())
+    let walk = JournalPolling.listingInterval
+    let codex = CodexScanner(listingInterval: walk), claude = ClaudeScanner(format: ClaudeJournalFormat(), listingInterval: walk)
+    let cursor = CursorScanner(format: CursorJournalFormat(), listingInterval: walk), gemini = GeminiScanner(format: GeminiJournalFormat())
     let qwen = QwenScanner(format: QwenJournalFormat()), openCode = OpenCodeScanner()
     let clineTasks = ClineTaskScanner(format: ClineTaskFormat()), clineSessions = ClineSessionScanner()
     let scans: [(String, () async -> Void)] = [
