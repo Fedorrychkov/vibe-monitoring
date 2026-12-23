@@ -7,7 +7,7 @@ The optional VPN build links the macOS slice of XTLS/libXray v26.11.9, which wra
 - Pinned release archive: `libxray-apple-cgo.zip`
 - Archive SHA-256: `7c58346709f1856782a48d8f9926fb815c8ad1bbaf9e5d9dec4ee0cd1f41ed6f`
 
-libXray is MIT licensed. Xray-core is Mozilla Public License 2.0 licensed. Their upstream sources include further dependency notices. Preserve the upstream source availability and notices when distributing VPN binaries. A complete dependency notice/SBOM review remains a release gate; this repository currently publishes source and build scripts, not a public prebuilt VPN release.
+libXray is MIT licensed. Xray-core is Mozilla Public License 2.0 licensed. Their upstream sources include further dependency notices. Preserve the upstream source availability and notices when distributing VPN binaries. The experimental VPN downloads include this notice. A complete dependency notice and SBOM review remains outstanding before a stable release.
 
 ## libXray MIT notice
 

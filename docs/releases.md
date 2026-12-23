@@ -1,15 +1,21 @@
 # Downloads and source builds
 
 
-## Unreleased: `calm-dashboard`
+## 0.3.20 (build 25) · experimental pre-release
 
-Based on the 0.3.19 candidate; the version is not changed yet. Agent-first panel with a customizable layout, Settings split into tabs, no panel redraws while it is closed, and journal directory walks every 10 seconds instead of every 2. Adds opening a session where it lives, *needs you* notifications, and opt-in agent control (Codex messages, Claude Code permission prompts); see [agent formats](agents.md#agent-control). VPN, network lock and routing logic is unchanged; only their views were touched. Checked with unit tests and demo renders, not yet on the installed app.
+[Download the signed Apple silicon build and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.20). Requires macOS 13 or later.
 
-## Local 0.3.19 candidate
+The panel puts waiting and working sessions first. Reorder or hide blocks, pin sessions, and configure notifications in the new tabbed settings. Known journals are checked every two seconds, with a directory scan every ten seconds or on manual refresh. The panel suspends rendering while closed.
+
+[Agent control](agents.md#agent-control) is optional. Codex messages can start a new turn and use quota. Connecting Claude Code adds a local permission hook and backs up the user settings file. Live agent interactions still need validation.
+
+Changes since 0.3.14 also include process load, foreground and background Claude subagent tracking, additional experimental agent readers, XHTTP import and the [packet-flow bridge](packet-flow.md). Device recovery and leak tests are still outstanding. If you use the optional VPN, update both components to build 25 before testing. Monitoring works without activating either component.
+
+## Previous local 0.3.19 candidate
 
 The `process-load` branch targets **0.3.19 (build 24)** in the monitoring app and both optional VPN components. It adds local CPU/memory sampling, marks ambiguous session attribution with `≈`, and uses the same process-aware status for session cards, sorting, active-turn counts and the menu bar. Only a fresh sample (at most 15 seconds old) with one eligible session and agent process in the project can extend a quiet running turn; completed, interrupted and attention states are not promoted by CPU activity.
 
-This is a local development candidate, not a published or notarized 0.3.19 release. No installed app or network configuration is changed by these source updates.
+0.3.19 was a local build and was never published on GitHub.
 
 Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). A release has a version tag, the matching source archives, a signed/notarized DMG and a SHA-256 checksum. Experimental builds are marked **Pre-release**. Drafts are visible only to repository maintainers until published.
 
@@ -33,7 +39,7 @@ The current binary architecture is **Apple silicon (arm64)**, requiring macOS 13
 
 Before replacing an existing experimental VPN build, choose **Allow direct Internet** and verify that your network works through your chosen connection. Wait for the app to finish before enabling Happ or another VPN. Updating the app/components can interrupt an active tunnel; do not update while relying on it.
 
-**0.3.14 (build 19) is an experimental pre-release.** It adds per-site/network routing, related-domain suggestions, connection history, optional server failover and recovery for stalled tunnels after sleep or network changes. Monitoring Codex, Claude Code and Cursor does not require enabling VPN or Network Lock.
+**Historical release 0.3.14 (build 19)** added per-site/network routing, related-domain suggestions, connection history, optional server failover and recovery for stalled tunnels after sleep or network changes. Monitoring Codex, Claude Code and Cursor does not require enabling VPN or Network Lock.
 
 The app and DMG are Developer ID signed and notarized. The ready-made binary is arm64, macOS 13+. Bundle versions match across the app, tunnel and lock. Upgrade both optional components before testing the new recovery logic; the previous filter does not implement the new resolver exception.
 
@@ -48,7 +54,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.14
+git checkout v0.3.20
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
