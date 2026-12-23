@@ -38,6 +38,7 @@ final class WorktreeTests: XCTestCase {
         XCTAssertEqual(status.behind, 1)
         XCTAssertEqual(status.changedFiles, 2)
         XCTAssertEqual(status.untrackedFiles, 1)
+        XCTAssertEqual(status.changes, [" M a.swift", "A  b.swift", "?? c.txt"])
         XCTAssertTrue(status.isDirty)
 
         status = WorktreeStatus.parse("## docs/y...origin/docs/y [gone]\n")
@@ -47,6 +48,15 @@ final class WorktreeTests: XCTestCase {
         status = WorktreeStatus.parse("## HEAD (no branch)\n")
         XCTAssertNil(status.upstream)
         XCTAssertEqual(status.ahead, 0)
+    }
+
+    func testChangePreviewIsBoundedWhileCountsIncludeAllEntries() {
+        let files = (1...80).map { "?? folder/file \($0)" }
+        let status = WorktreeStatus.parse((["## main", "R  старый -> новый", "!! ignored"] + files).joined(separator: "\n"))
+        XCTAssertEqual(status.changes.first, "R  старый -> новый")
+        XCTAssertEqual(status.changes.count, WorktreeStatus.previewLimit)
+        XCTAssertEqual(status.changedFiles, 1)
+        XCTAssertEqual(status.untrackedFiles, 80)
     }
 
     func testInfersOwnerFromPathThenBranch() {
@@ -135,7 +145,9 @@ final class WorktreeTests: XCTestCase {
         try FileManager.default.removeItem(at: removed)
 
         var session = CodexSession(id: "s", agent: .codex)
-        session.projectPath = dirty.path
+        let nested = dirty.appendingPathComponent("src")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        session.projectPath = nested.path
         session.phase = .running
         session.lastActivity = Date()
 
@@ -152,6 +164,11 @@ final class WorktreeTests: XCTestCase {
         XCTAssertEqual(byBranch["codex/done"]?.looksFinished, true)
         XCTAssertEqual(byBranch["codex/work"]?.status?.changedFiles, 1)
         XCTAssertEqual(byBranch["codex/work"]?.activeSessions, 1)
+        let projects = SessionSections(sessions: [session], phase: { $0.phase }).projects(in: snapshot)
+        XCTAssertEqual(projects.first?.id, "git:" + repository.commonDir)
+        XCTAssertEqual(projects.first?.checkouts.first?.worktree?.entry.branch, "codex/work")
+        XCTAssertEqual(projects.first?.checkouts.first?.worktree?.status?.changedFiles, 1)
+        XCTAssertEqual(projects.first?.checkouts.first?.worktree?.status?.changes, [" M a.txt"])
         XCTAssertEqual(byBranch["feat/gone"]?.entry.isPrunable, true)
         XCTAssertNotNil(byBranch["codex/done"]?.lastActivity)
 

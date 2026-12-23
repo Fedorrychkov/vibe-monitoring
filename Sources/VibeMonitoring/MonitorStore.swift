@@ -11,6 +11,7 @@ final class MonitorStore: ObservableObject {
     private var relistRequested = false
     private let monitoringSince = Date()
     @Published var showFinished = true
+    @Published var groupByProject = false
     @Published var codexHome: String
     @Published var notifyOnFinish: Bool
     @Published var notifyOnAttention: Bool

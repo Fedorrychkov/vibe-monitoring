@@ -267,6 +267,7 @@ public actor WorktreeScanner {
         // A session in <main>/.claude/worktrees/x belongs to that worktree, not to the main checkout.
         for (index, linked) in sessions.assign(to: worktrees.map(\.path)) {
             worktrees[index].sessionIdentities = linked.map(\.identity)
+            worktrees[index].sessionFolders = Set(linked.map(\.folder))
             worktrees[index].activeSessions = linked.filter { $0.active }.count
         }
         return WorktreeRepository(commonDir: commonDir, mainPath: mainPath, defaultBranch: defaultBranch, worktrees: worktrees)
@@ -287,7 +288,7 @@ public actor WorktreeScanner {
         var worktree = AgentWorktree(entry: entry, owner: .infer(path: entry.path, branch: entry.branch, isMain: isMain), isMain: isMain)
         guard !entry.isBare, !entry.isPrunable, fileManager.fileExists(atPath: entry.path) else { return worktree }
 
-        let status = await git.run(["-C", entry.path, "status", "--porcelain=v1", "--branch", "--untracked-files=normal"])
+        let status = await git.run(["-C", entry.path, "-c", "core.quotePath=false", "status", "--porcelain=v1", "--branch", "--untracked-files=normal"])
         if status.status == 0 { worktree.status = WorktreeStatus.parse(status.output) }
         else { worktree.issue = status.timedOut ? "git status timed out" : "git status failed" }
 
@@ -319,14 +320,14 @@ public actor WorktreeScanner {
 
 /// Matches observed sessions to worktree folders (also when a session ran in a subfolder).
 struct SessionIndex {
-    struct Item { var identity: String; var path: String; var active: Bool }
+    struct Item { var identity: String; var folder: String; var path: String; var active: Bool }
     private let items: [Item]
 
     init(_ sessions: [CodexSession], now: Date) {
         items = sessions.compactMap { session in
             guard let path = session.projectPath, !path.isEmpty else { return nil }
             let phase = session.displayPhase(at: now)
-            return Item(identity: session.identity, path: Self.normalize(path), active: phase == .running || phase == .attention)
+            return Item(identity: session.identity, folder: path, path: Self.normalize(path), active: phase == .running || phase == .attention)
         }
     }
 

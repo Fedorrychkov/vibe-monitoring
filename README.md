@@ -14,6 +14,10 @@ An **experimental VPN candidate** adds subscription import, server selection and
 
 [Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data. This preview is separate from the 0.3.24 download.
 
+Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent. The menu bar keeps its short status view.
+
+In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. **Usage by model** now reuses the journal index when T3 updates which provider handled a session.
+
 ## What works
 
 - Menu bar indicator with the number of recently observed active turns.
@@ -29,7 +33,7 @@ An **experimental VPN candidate** adds subscription import, server selection and
 - **Agent worktrees** window: linked git worktrees of repositories agents work in, grouped by repository and by the agent that likely created them, with uncommitted/unpushed/merged state, active-session links, on-demand disk usage, Finder/Terminal/editor shortcuts and `git worktree prune` for records whose folders are gone.
 - **Open a session** where it lives: the app or terminal that shows it, Codex by link, or `--resume` in a terminal. A Claude Code session that is open elsewhere is not resumed twice.
 - **Agent control, off by default** (Settings › Agents): send a message to a Codex session through `codex queue`, and answer Claude Code permission prompts with *Allow once* or *Deny*. Nothing is approved without a click; without an answer in a minute, or while the app is closed, Claude Code asks as usual. See [agent formats](docs/agents.md#agent-control). Not yet confirmed on live sessions.
-- **Load** card: CPU and memory of agent sessions (including the builds and tools they start), agent apps such as T3 Code, Claude, Codex or Cursor, and any other process that is heavy (25% of a core for about 10 seconds, or 1.5 GB). The **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. The session card shows its agent's load, and a quiet running session can stay *Running* while its processes are busy. Cards, sorting and active-turn counts use the same status. Ambiguous project/session matches are marked `≈` and do not change session status; process samples older than 15 seconds do not extend it. Can be turned off in Settings.
+- **Load** card: CPU and memory of agent sessions (including the builds and tools they start), agent apps such as T3 Code, Claude, Codex or Cursor, and any other process that is heavy (25% of a core for about 10 seconds, or 1.5 GB). The session card shows its agent's load, and a quiet running session can stay *Running* while its processes are busy. Cards, sorting and active-turn counts use the same status. Ambiguous project/session matches are marked `≈` and do not change session status; process samples older than 15 seconds do not extend it. Can be turned off in Settings.
 - Optional notifications when a turn observed as active finishes, and when an agent needs you.
 - Custom Codex home directory, refresh controls and a separate dashboard window.
 - A demo mode using fictional data for screenshots and development.
@@ -123,7 +127,7 @@ Repositories are found from session project folders and from `~/.codex/worktrees
 
 ## Tokens and costs
 
-Open the separate **Usage by model** card below **Usage limits** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index, including when T3 updates which provider handled a session.
+Open the separate **Usage by model** card below **Usage limits** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
 
 - The report uses dated Codex and Claude responses. It excludes shared pool statistics and session-wide cost snapshots. Matched T3 TeamClaude sessions, other T3 providers and sessions with unknown providers have separate rows when TeamClaude monitoring is enabled.
 - Dollar amounts estimate standard text API costs using a built-in rate table. Actual subscription or team charges can differ. The app counts tokens without a known rate and identifies them in partial estimates. See [sources and accounting scope](docs/agents.md#usage-by-model).

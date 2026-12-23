@@ -157,7 +157,7 @@ struct DashboardView: View {
 
     @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections, promoted: Bool) -> some View {
         switch block {
-        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted) { customizing = true }
+        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted, dashboard: !popover) { customizing = true }
         case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
         case .limits: LimitsCard(store: store)
         case .usageByModel: UsageByModel(store: store)
@@ -255,8 +255,10 @@ private struct AgentsBlock: View {
     @ObservedObject var layout: DashboardLayoutStore
     let sections: SessionSections
     let promoted: Bool
+    let dashboard: Bool
     let customize: () -> Void
     @State private var showsAll = false
+    private var projects: Bool { dashboard && store.groupByProject }
 
     private static let recentLimit = 5
 
@@ -267,6 +269,13 @@ private struct AgentsBlock: View {
                      ? "No other sessions" : (promoted ? "Other sessions" : "Agents")).font(.system(size: 12, weight: .semibold))
                 if let agent = store.agentFilter { Text("only \(agent.title)").font(.caption2).foregroundStyle(.secondary) }
                 Spacer()
+                if dashboard {
+                    Picker("Group sessions", selection: $store.groupByProject) {
+                        Text("Status").tag(false)
+                        Text("Projects").tag(true)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
+                }
                 Menu {
                     Picker("Agent", selection: $store.agentFilter) {
                         Text("All agents").tag(AgentKind?.none)
@@ -290,10 +299,14 @@ private struct AgentsBlock: View {
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity).padding(.vertical, 20)
             }
-            group("Needs you", sections.waiting)
-            group("Working", sections.working)
-            group("Recent", showsAll ? sections.recent : sections.recent(limit: Self.recentLimit))
-            let more = sections.recent.count - sections.recent(limit: Self.recentLimit).count
+            if projects {
+                ProjectList(store: store, worktrees: store.worktrees, sections: sections)
+            } else {
+                group("Needs you", sections.waiting)
+                group("Working", sections.working)
+                group("Recent", showsAll ? sections.recent : sections.recent(limit: Self.recentLimit))
+            }
+            let more = projects ? 0 : sections.recent.count - sections.recent(limit: Self.recentLimit).count
             if more > 0 || sections.mutedCount > 0 {
                 HStack {
                     if more > 0 {
@@ -324,7 +337,7 @@ private struct AgentsBlock: View {
 }
 
 /// Two short lines; everything else opens on click.
-private struct SessionRow: View {
+struct SessionRow: View {
     let row: SessionSections.Row
     let load: LoadGroup?
     @ObservedObject var store: MonitorStore
@@ -332,6 +345,7 @@ private struct SessionRow: View {
     @ObservedObject var control: AgentControlStore
 
     var inspector = false
+    var inProject = false
     @State private var inspectorOpen = true
     private var session: CodexSession { row.session }
     private var expanded: Bool { inspector ? inspectorOpen : layout.openSessions.contains(row.id) }
@@ -372,7 +386,10 @@ private struct SessionRow: View {
                 .help(row.phase.title)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(session.projectName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text(inProject ? agentTitle : session.projectName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    if inProject {
+                        Text(session.shortID).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                    }
                     if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
                     Spacer(minLength: 4)
                     if let date = session.statusTimestamp {
@@ -385,13 +402,14 @@ private struct SessionRow: View {
         }
     }
 
-    /// The section already names a working or finished state; only unusual ones are spelled out.
+    private var agentTitle: String { session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.agent.title }
+
     private var subtitle: String {
-        var parts = [session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.agent.title]
+        var parts = [inProject ? row.phase.title : agentTitle]
         if row.phase == .running, let matches = store.teamActivity?.candidates(for: session), !matches.isEmpty {
             parts.append(matches.count == 1 ? "Possible · \(matches[0])" : "\(matches.count) possible accounts")
         }
-        if ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
+        if !inProject && ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
         if session.activeSubagentCount > 0 {
             parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
         }

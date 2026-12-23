@@ -14,9 +14,16 @@ Selecting an entry or an agent notification focuses that session in the dashboar
 - [x] Render synthetic data with `swift run VibeMonitoring --render-return-demo /tmp/vibe-return.png`. Use `swift run VibeMonitoring --demo-return` to explore a fixed example.
 - [ ] Before release, test real lid sleep, wake, notification activation from a closed panel and overlapping Claude prompts. Check idle CPU and RAM on a large journal set.
 
-## 2. Projects and results · next
+## 2. Projects and results · local view implemented
 
-Group sessions by repository and worktree, preserving a separate bucket for unknown paths. Use the existing Git status reader. Link changed files to a worktree and only attribute authorship with explicit evidence. Add an optional read-only GitHub view for PRs and CI. Match by repository and commit SHA. Keep local information usable when access is missing, the network fails or checks are stale. A finished turn, green checks and a reviewed PR are three different states.
+Switch **Agents → Projects** in the full dashboard. The menu bar keeps the status view. The project list uses the same visibility rules, session actions and attention signals. Projects waiting for input appear first. Recent projects start collapsed. The choice lasts for the current app run.
+
+Worktree discovery reuses the existing local Git scan. A new session can appear under its folder until the next scan. If Worktrees is off, the view uses local folders alone. Missing paths appear under **Unknown project**. A checkout can show its branch, changed and untracked entries, and ahead or behind counts when known. Select the counts to see up to 50 Git status lines per checkout. A new untracked directory can occupy one line. The preview stays in memory and covers all contributors. It never opens the files.
+
+- [x] Test independent worktrees, subdirectories, overlapping repositories, duplicate folder names, filtered rows, unavailable status and the preview limit.
+- [x] Render a fictional example with `swift run VibeMonitoring --render-projects-demo /tmp/vibe-projects.png`.
+- [x] Show CPU on both scales and reuse journal counters across T3 mapping changes. Check the three usage windows against the previous parser at a fixed cutoff.
+- [ ] Next, add an optional read-only GitHub view for PRs and CI. Match by repository and commit SHA. Keep local information usable when access is missing, the network fails or checks are stale. A finished turn, green checks and a reviewed PR are three different states.
 
 ## 3. Understand interruptions and costs
 

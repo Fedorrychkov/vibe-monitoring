@@ -1,0 +1,138 @@
+import SwiftUI
+import VibeMonitoringCore
+
+struct ProjectList: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var worktrees: WorktreeStore
+    let sections: SessionSections
+
+    var body: some View {
+        let snapshot = worktrees.enabled && worktrees.hasScanned ? worktrees.snapshot : nil
+        let projects = sections.projects(in: snapshot)
+        if !projects.isEmpty {
+            HStack(spacing: 5) {
+                if let snapshot {
+                    Text("Local Git · \(snapshot.updatedAt.formatted(date: .omitted, time: .shortened))")
+                    if let issue = snapshot.issue { Text(issue).foregroundStyle(.orange) }
+                } else {
+                    Text(worktrees.enabled ? "Matching folders to worktrees…" : "Grouped by folder · Worktrees off")
+                }
+                Spacer()
+                if worktrees.isScanning { ProgressView().controlSize(.mini) }
+            }
+            .font(.system(size: 10)).foregroundStyle(.secondary)
+            .help("Changes belong to the whole checkout. Git status cannot tell which agent or person made them.")
+            let names = Dictionary(grouping: projects, by: \.title)
+            ForEach(projects) { project in
+                Divider()
+                ProjectSection(project: project, showPath: (names[project.title]?.count ?? 0) > 1, store: store)
+            }
+        }
+    }
+}
+
+private struct ProjectSection: View {
+    let project: SessionProject
+    let showPath: Bool
+    @ObservedObject var store: MonitorStore
+    @State private var expanded: Bool?
+    @State private var openChanges: Set<String> = []
+
+    var body: some View {
+        let rows = project.checkouts.flatMap(\.rows)
+        let waiting = rows.filter { $0.phase == .attention }.count
+        let active = rows.filter { $0.phase == .running }.count
+        let open = expanded ?? (waiting + active > 0 || rows.contains(where: \.isPinned))
+        VStack(alignment: .leading, spacing: 4) {
+            Button { expanded = !open } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).frame(width: 10)
+                    Text(showPath ? project.path ?? project.title : project.title)
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+                    Spacer(minLength: 2)
+                    if waiting > 0 { Text(waiting == 1 ? "1 needs you" : "\(waiting) need you").foregroundStyle(.orange) }
+                    if active > 0 { Text("\(active) working").foregroundStyle(.indigo) }
+                    if waiting + active == 0 { Text("Recent").foregroundStyle(.secondary) }
+                }
+                .font(.system(size: 10)).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(project.path ?? "No local folder recorded")
+            if open {
+                ForEach(project.checkouts) { checkout in
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let tree = checkout.worktree { branch(tree) }
+                        ForEach(checkout.rows) { row in
+                            SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store,
+                                       layout: store.layout, control: store.control, inProject: true)
+                        }
+                    }
+                    .padding(.leading, 14)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder private func branch(_ tree: AgentWorktree) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "arrow.triangle.branch")
+            Text(tree.branchTitle).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            if let status = tree.status {
+                if status.isDirty {
+                    Button { openChanges.formSymmetricDifference([tree.id]) } label: {
+                        HStack(spacing: 5) {
+                            if status.changedFiles > 0 { Text("\(status.changedFiles) changed") }
+                            if status.untrackedFiles > 0 { Text("\(status.untrackedFiles) untracked") }
+                            Image(systemName: openChanges.contains(tree.id) ? "chevron.up" : "chevron.down")
+                        }.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.indigo)
+                    .help("Show or hide Git changes across this checkout")
+                } else { Text("Clean") }
+                if status.upstreamGone { Text("Upstream gone") }
+                if status.ahead > 0 { Text("↑\(status.ahead)").help("Commits ahead of upstream") }
+                if status.behind > 0 { Text("↓\(status.behind)").help("Commits behind upstream") }
+            } else { Text("Status unavailable") }
+        }
+        .font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
+        .padding(.horizontal, 7).padding(.vertical, 4)
+        .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+        .help(tree.path)
+        if let status = tree.status, status.isDirty, openChanges.contains(tree.id) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Checkout changes · all contributors").foregroundStyle(.secondary)
+                Text(verbatim: status.changes.joined(separator: "\n"))
+                    .font(.system(size: 10, design: .monospaced)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                let more = status.changedFiles + status.untrackedFiles - status.changes.count
+                if more > 0 { Text("\(more) more entries in Git").foregroundStyle(.secondary) }
+            }
+            .font(.system(size: 10))
+            .padding(7).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+extension DemoPreview {
+    static func writeProjects(to path: String) throws {
+        let store = MonitorStore(demo: true, startPolling: false)
+        store.vpn.failover = .none
+        store.groupByProject = true
+        for block in DashboardBlock.allCases where block != .agents && block != .load {
+            store.layout.layout.setVisible(block, false)
+        }
+        store.layout.layout.setExpanded(.load, true)
+        var waiting = CodexSession(id: "81bf5cc0", agent: .claude)
+        waiting.projectPath = "/demo/home/.codex/worktrees/invoices/orbit-api"
+        waiting.phase = .attention
+        waiting.lastActivity = Date().addingTimeInterval(-90)
+        waiting.stateChangedAt = waiting.lastActivity
+        store.snapshot.sessions.removeAll { $0.phase == .attention || $0.id == "demo-stale" }
+        store.snapshot.sessions.append(waiting)
+        try render(DashboardView(store: store), size: NSSize(width: 520, height: 760), to: path)
+    }
+}

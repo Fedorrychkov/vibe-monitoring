@@ -92,6 +92,10 @@ public struct WorktreeStatus: Equatable, Sendable {
     public var upstreamGone = false
     public var changedFiles = 0
     public var untrackedFiles = 0
+    /// A bounded, display-only preview. Retain git's quoting for special characters
+    /// and its "old -> new" notation for renames. Never use these strings as paths.
+    public private(set) var changes: [String] = []
+    public static let previewLimit = 50
 
     public init() {}
 
@@ -103,10 +107,10 @@ public struct WorktreeStatus: Equatable, Sendable {
             let line = String(raw)
             if line.hasPrefix("## ") {
                 status.parseBranchLine(String(line.dropFirst(3)))
-            } else if line.hasPrefix("??") {
-                status.untrackedFiles += 1
-            } else if line.count >= 2, !line.hasPrefix("!!") {
-                status.changedFiles += 1
+            } else if line.utf8.count >= 2, !line.hasPrefix("!!") {
+                if line.hasPrefix("??") { status.untrackedFiles += 1 }
+                else { status.changedFiles += 1 }
+                if status.changes.count < Self.previewLimit { status.changes.append(line) }
             }
         }
         return status
@@ -143,6 +147,8 @@ public struct AgentWorktree: Identifiable, Sendable {
     public var lastTouchedAt: Date?
     /// Identities of observed agent sessions whose project folder is this worktree.
     public var sessionIdentities: [String] = []
+    /// Original project folders matched by the scanner, including symlinks and subdirectories.
+    var sessionFolders: Set<String> = []
     public var activeSessions = 0
     public var issue: String?
 

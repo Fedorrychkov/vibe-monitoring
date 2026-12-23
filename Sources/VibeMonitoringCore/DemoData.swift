@@ -84,7 +84,7 @@ public enum DemoData {
             value.sessionIdentities = active > 0 ? ["demo"] : []
             return value
         }
-        var dirty = WorktreeStatus(); dirty.changedFiles = 4; dirty.untrackedFiles = 1; dirty.upstream = "origin/feat/invoices"
+        let dirty = WorktreeStatus.parse("## feat/invoices...origin/feat/invoices\n M src/api.swift\n M src/invoice.swift\nA  src/total.swift\n M tests/api.swift\n?? tests/fixtures/")
         var ahead = WorktreeStatus(); ahead.ahead = 2; ahead.upstream = "origin/fix/retry"
         var gone = WorktreeStatus(); gone.upstreamGone = true; gone.upstream = "origin/docs/readme"
         let orbit = WorktreeRepository(commonDir: "/demo/projects/orbit-api/.git", mainPath: "/demo/projects/orbit-api",
