@@ -52,6 +52,7 @@ final class MonitorStore: ObservableObject {
     let quickping: QuickpingStore
     let vpn: VPNStore
     let worktrees: WorktreeStore
+    let github = GitHubStore()
     let load: ProcessLoadStore
     let layout: DashboardLayoutStore
     let control: AgentControlStore

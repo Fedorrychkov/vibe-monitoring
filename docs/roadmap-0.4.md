@@ -14,7 +14,7 @@ Selecting an entry or an agent notification focuses that session in the dashboar
 - [x] Render synthetic data with `swift run VibeMonitoring --render-return-demo /tmp/vibe-return.png`. Use `swift run VibeMonitoring --demo-return` to explore a fixed example.
 - [ ] Before release, test real lid sleep, wake, notification activation from a closed panel and overlapping Claude prompts. Check idle CPU and RAM on a large journal set.
 
-## 2. Projects and results · local view implemented
+## 2. Projects and results · implemented in the development branch
 
 Switch **Agents → Projects** in the full dashboard. The menu bar keeps the status view. The project list uses the same visibility rules, session actions and attention signals. Projects waiting for input appear first. Recent projects start collapsed. The choice lasts for the current app run.
 
@@ -23,12 +23,13 @@ Worktree discovery reuses the existing local Git scan. A new session can appear 
 - [x] Test independent worktrees, subdirectories, overlapping repositories, duplicate folder names, filtered rows, unavailable status and the preview limit.
 - [x] Render a fictional example with `swift run VibeMonitoring --render-projects-demo /tmp/vibe-projects.png`.
 - [x] Show CPU on both scales and reuse journal counters across T3 mapping changes. Check the three usage windows against the previous parser at a fixed cutoff.
-- [ ] Next, add an optional read-only GitHub view for PRs and CI. Match by repository and commit SHA. Keep local information usable when access is missing, the network fails or checks are stale. A finished turn, green checks and a reviewed PR are three different states.
+- [x] Add an optional [read-only GitHub view](agents.md#github-prs-and-ci) for PRs and CI. Match by repository and commit SHA. Keep local information usable when access is missing, the network fails or checks are stale. A finished turn, green checks and a reviewed PR are three different states.
 
 ## 3. Understand interruptions and costs
 
 - Offer user-initiated network checks independent of VPN installation. Separate local process, DNS, HTTP, reported quota and provider status. Preserve unknown results. Never switch routes in response to a diagnostic.
-- Compare usage by project using the same calendar windows and token accounting as model totals. Keep unattributed usage, estimated API value and actual reported charges distinct. Add forecasts only with enough history.
+- [x] Compare [usage by project](agents.md#usage-by-project) using the same calendar windows and token accounting as model totals. Keep unknown folders and unpriced tokens visible. Render with `swift run VibeMonitoring --render-costs-demo /tmp/vibe-costs.png`.
+- [ ] Consider forecasts only with enough history. Keep API estimates separate from reported charges.
 - Show lingering processes with attribution confidence. Start with navigation to the project or Activity Monitor. Avoid automatically killing processes.
 
 ## 4. Prepare one release

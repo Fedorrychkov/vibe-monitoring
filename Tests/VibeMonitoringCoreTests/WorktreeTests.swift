@@ -145,6 +145,7 @@ final class WorktreeTests: XCTestCase {
         try FileManager.default.removeItem(at: removed)
 
         var session = CodexSession(id: "s", agent: .codex)
+        try git("remote", "add", "origin", "git@github.com:example/demo.git", in: repo)
         let nested = dirty.appendingPathComponent("src")
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
         session.projectPath = nested.path
@@ -166,6 +167,7 @@ final class WorktreeTests: XCTestCase {
         XCTAssertEqual(byBranch["codex/work"]?.activeSessions, 1)
         let projects = SessionSections(sessions: [session], phase: { $0.phase }).projects(in: snapshot)
         XCTAssertEqual(projects.first?.id, "git:" + repository.commonDir)
+        XCTAssertEqual(projects.first?.github?.slug, "example/demo")
         XCTAssertEqual(projects.first?.checkouts.first?.worktree?.entry.branch, "codex/work")
         XCTAssertEqual(projects.first?.checkouts.first?.worktree?.status?.changedFiles, 1)
         XCTAssertEqual(projects.first?.checkouts.first?.worktree?.status?.changes, [" M a.txt"])

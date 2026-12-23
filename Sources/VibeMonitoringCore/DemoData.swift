@@ -74,7 +74,7 @@ public enum DemoData {
                       prunable: Bool = false, active: Int = 0) -> AgentWorktree {
             var entry = WorktreeEntry(path: path)
             entry.branch = branch
-            entry.head = "0123456789abcdef"
+            entry.head = String(repeating: isMain ? "01234567" : "9abcdef0", count: 5)
             entry.isPrunable = prunable
             var value = AgentWorktree(entry: entry, owner: owner, isMain: isMain)
             value.status = prunable ? nil : status
@@ -87,7 +87,7 @@ public enum DemoData {
         let dirty = WorktreeStatus.parse("## feat/invoices...origin/feat/invoices\n M src/api.swift\n M src/invoice.swift\nA  src/total.swift\n M tests/api.swift\n?? tests/fixtures/")
         var ahead = WorktreeStatus(); ahead.ahead = 2; ahead.upstream = "origin/fix/retry"
         var gone = WorktreeStatus(); gone.upstreamGone = true; gone.upstream = "origin/docs/readme"
-        let orbit = WorktreeRepository(commonDir: "/demo/projects/orbit-api/.git", mainPath: "/demo/projects/orbit-api",
+        var orbit = WorktreeRepository(commonDir: "/demo/projects/orbit-api/.git", mainPath: "/demo/projects/orbit-api",
                                        defaultBranch: "origin/main", worktrees: [
             worktree("/demo/projects/orbit-api", branch: "main", owner: .main, isMain: true, age: 600),
             worktree("/demo/home/.codex/worktrees/invoices/orbit-api", branch: "feat/invoices", owner: .codex, status: dirty, age: 40, active: 1),
@@ -95,6 +95,7 @@ public enum DemoData {
             worktree("/demo/home/.codex/worktrees/readme/orbit-api", branch: "docs/readme", owner: .codex, status: gone, age: 260_000),
             worktree("/demo/tmp/orbit-review-42", branch: nil, owner: .other, age: 900_000, prunable: true),
         ])
+        orbit.github = GitHubRepository(origin: "https://github.com/example/orbit-api.git")
         let billing = WorktreeRepository(commonDir: "/demo/projects/billing-core/.git", mainPath: "/demo/projects/billing-core",
                                          defaultBranch: "origin/main", worktrees: [
             worktree("/demo/projects/billing-core", branch: "main", owner: .main, isMain: true, age: 3_000),

@@ -25,7 +25,7 @@ struct ProjectList: View {
             let names = Dictionary(grouping: projects, by: \.title)
             ForEach(projects) { project in
                 Divider()
-                ProjectSection(project: project, showPath: (names[project.title]?.count ?? 0) > 1, store: store)
+                ProjectSection(project: project, showPath: (names[project.title]?.count ?? 0) > 1, store: store, github: store.github)
             }
         }
     }
@@ -35,6 +35,7 @@ private struct ProjectSection: View {
     let project: SessionProject
     let showPath: Bool
     @ObservedObject var store: MonitorStore
+    @ObservedObject var github: GitHubStore
     @State private var expanded: Bool?
     @State private var openChanges: Set<String> = []
 
@@ -61,9 +62,27 @@ private struct ProjectSection: View {
             .buttonStyle(.plain)
             .help(project.path ?? "No local folder recorded")
             if open {
+                if let repository = project.github {
+                    Toggle(isOn: Binding(get: { store.isDemo || github.watching[project.id] == repository },
+                                         set: { github.watching[project.id] = $0 ? repository : nil })) {
+                        Text("GitHub PRs & CI · \(repository.slug)").lineLimit(1).truncationMode(.middle)
+                    }
+                    .toggleStyle(.checkbox).controlSize(.small).font(.system(size: 10))
+                    .disabled(store.isDemo).padding(.leading, 14).padding(.bottom, 3)
+                    .help("Read PRs and checks via gh for this app run. Sends the repository and commit IDs to github.com while expanded.")
+                }
                 ForEach(project.checkouts) { checkout in
                     VStack(alignment: .leading, spacing: 0) {
-                        if let tree = checkout.worktree { branch(tree) }
+                        if let tree = checkout.worktree {
+                            branch(tree)
+                            if let repo = project.github, store.isDemo || github.watching[project.id] == repo {
+                                if let target = GitHubCommit(repository: repo, sha: tree.entry.head ?? "") {
+                                    GitHubRow(store: github, project: project.id, commit: target, demo: store.isDemo)
+                                } else {
+                                    Text("No commit to check").font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                         ForEach(checkout.rows) { row in
                             SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store,
                                        layout: store.layout, control: store.control, inProject: true)
@@ -133,6 +152,13 @@ extension DemoPreview {
         waiting.stateChangedAt = waiting.lastActivity
         store.snapshot.sessions.removeAll { $0.phase == .attention || $0.id == "demo-stale" }
         store.snapshot.sessions.append(waiting)
-        try render(DashboardView(store: store), size: NSSize(width: 520, height: 760), to: path)
+        try render(DashboardView(store: store), size: NSSize(width: 520, height: 860), to: path)
+    }
+
+    static func writeCosts(to path: String) throws {
+        let store = MonitorStore(demo: true, startPolling: false)
+        store.period = .week
+        store.layout.layout.setExpanded(.usageByModel, true)
+        try render(UsageByModel(store: store, projects: true).padding(20), size: NSSize(width: 440, height: 420), to: path)
     }
 }

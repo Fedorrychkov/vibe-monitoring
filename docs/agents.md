@@ -27,7 +27,7 @@ Models are not agents. DeepSeek, Llama, Qwen or a local Ollama/LM Studio model u
 
 ## Usage by model
 
-Open the **Usage by model** card on the dashboard. It starts just below **Usage limits** and has its own visibility, position and expansion settings. **TeamClaude accounts** stays inside **Usage limits** alongside the pool status.
+Open the **Usage & costs** card and choose **Models** on the dashboard. It starts just below **Usage limits** and has its own visibility, position and expansion settings. **TeamClaude accounts** stays inside **Usage limits** alongside the pool status.
 
 The period report scans local Codex sessions and top-level Claude journals modified during the last 30 calendar days. It uses response timestamps in the Mac's local time zone. The dashboard's 40-journal limit applies only to the live session list. The initial scan starts when the report opens and can continue with the panel closed. Indexes stay in memory. While expanded, the report checks for changes about every 30 seconds.
 
@@ -38,6 +38,24 @@ The period report scans local Codex sessions and top-level Claude journals modif
 Standard text API rates were checked on 2026-12-23. The app prices each response separately before adding results. It applies the documented long-context thresholds, counts cached input once and assumes the shorter cache-write duration unless Claude supplies hourly counters. Unknown rates and incomplete price inputs are excluded from USD. Speed tiers, non-text rates, tools, discounts, subscriptions and pooled billing are outside this estimate.
 
 Rate sources include [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing) and OpenAI model pages for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra), [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra), [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol), [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol), [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) and [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol).
+
+## Usage by project
+
+Choose **Projects** in **Usage & costs**. The first six rows are ordered by estimated USD. Search matches full local paths. The overall total includes rows outside the filter. Select a row to inspect that project's token categories, providers and models. For 7 or 30 days, expand **Daily totals** to see days with activity.
+
+The same deduplicated and priced response contributes once to the overall total and once to a project in each applicable period. For Codex, an explicit response folder takes priority over the current turn context and session metadata. A conflicting turn ID prevents use of that turn's context. Claude uses the assistant record's working folder. Missing or unusable paths remain under **Unknown project**. A folder can be known even when the Claude provider is unknown.
+
+Known worktrees and their subfolders share a total under the main project folder. This uses the current local Git snapshot. Old or deleted worktrees may remain separate. With Worktrees off, totals are grouped by recorded folder. Names alone never establish a match. Project paths stay in memory, and changing the grouping needs no extra scan of agent files.
+
+## GitHub PRs and CI
+
+Open **Dashboard → Agents → Projects**. Enable Worktrees in Settings if needed. For a recognized GitHub.com origin, expand a project and turn on **GitHub PRs & CI**. This applies to the local repository and matching origin until quit. Use the same checkbox to stop polling. A request already in flight may finish.
+
+The app uses the signed-in [GitHub CLI](https://cli.github.com/manual/gh_api) from a standard system, Homebrew or MacPorts location. Run `gh auth status --hostname github.com` to check your sign-in. Supported origins use HTTPS, `git@github.com:owner/repo.git` or `ssh://git@github.com/owner/repo.git`. Other hosts, custom SSH aliases and origins with embedded passwords are skipped.
+
+Each read-only [commit query](https://docs.github.com/en/graphql/reference/commits) uses the owner, repository and full local HEAD SHA. The check count is the total number of reported contexts. It includes commit statuses and check runs. PRs must match the base repository and either the [PR head](https://docs.github.com/en/graphql/reference/pulls) or the merge commit of a merged PR. The app checks up to 20 associated PRs and flags a truncated result. A missing commit, no reported checks, CI success and review approval have separate meanings. Uncommitted changes are outside CI coverage.
+
+While the project is expanded in the open dashboard, pending checks refresh after two minutes, other results after four, and failures to fetch after five. The refresh button requests an immediate update. The cache uses the repository and full SHA. Results older than five minutes or affected by a refresh error are marked stale. Local monitoring works without the CLI or a network connection.
 
 ## SQLite databases
 

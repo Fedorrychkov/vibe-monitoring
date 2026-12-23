@@ -270,7 +270,12 @@ public actor WorktreeScanner {
             worktrees[index].sessionFolders = Set(linked.map(\.folder))
             worktrees[index].activeSessions = linked.filter { $0.active }.count
         }
-        return WorktreeRepository(commonDir: commonDir, mainPath: mainPath, defaultBranch: defaultBranch, worktrees: worktrees)
+        var repository = WorktreeRepository(commonDir: commonDir, mainPath: mainPath, defaultBranch: defaultBranch, worktrees: worktrees)
+        let origin = await git.run(["--git-dir=\(commonDir)", "config", "--local", "--get", "remote.origin.url"])
+        if origin.status == 0, !origin.timedOut {
+            repository.github = GitHubRepository(origin: origin.output.trimmingCharacters(in: .newlines))
+        }
+        return repository
     }
 
     private func defaultBranch(commonDir: String) async -> String? {

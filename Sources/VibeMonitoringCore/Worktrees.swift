@@ -213,6 +213,7 @@ public struct PrunePlan: Sendable {
 }
 
 public struct WorktreeRepository: Identifiable, Sendable {
+    public var github: GitHubRepository?
     /// Absolute path of the shared git directory; stable across worktrees.
     public var commonDir: String
     public var mainPath: String

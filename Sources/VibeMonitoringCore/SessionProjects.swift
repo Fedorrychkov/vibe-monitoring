@@ -12,6 +12,7 @@ public struct SessionProject: Identifiable, Sendable {
     public let id: String
     public let path: String?
     public let title: String
+    public let github: GitHubRepository?
     public fileprivate(set) var checkouts: [Checkout]
 }
 
@@ -31,7 +32,7 @@ public extension SessionSections {
             if index == projects.count {
                 indices[key] = index
                 let title = path.map { ($0 as NSString).lastPathComponent } ?? "Unknown project"
-                projects.append(SessionProject(id: key, path: path, title: title, checkouts: []))
+                projects.append(SessionProject(id: key, path: path, title: title, github: match?.repository.github, checkouts: []))
             }
             if let checkout = projects[index].checkouts.firstIndex(where: { $0.worktree?.path == match?.tree.path }) {
                 projects[index].checkouts[checkout].rows.append(row)

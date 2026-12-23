@@ -16,7 +16,11 @@ An **experimental VPN candidate** adds subscription import, server selection and
 
 Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent. The menu bar keeps its short status view.
 
-In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. **Usage by model** now reuses the journal index when T3 updates which provider handled a session.
+For a GitHub.com project, expand the repository and enable **GitHub PRs & CI**. The app uses your installed, signed-in GitHub CLI to check each displayed commit. Select the CI result or PR number to open GitHub. See [matching rules and refresh intervals](docs/agents.md#github-prs-and-ci).
+
+In **Usage & costs** (called **Usage by model** in 0.3.24), choose **Projects** to compare estimates. Select any row to see its models, providers and daily totals. The app uses the same local responses for both views.
+
+In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. **Usage & costs** now reuses the journal index when T3 updates which provider handled a session.
 
 ## What works
 
@@ -28,7 +32,7 @@ In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** 
 - Cumulative input, cached input and output token snapshots from Codex.
 - Last reported short and long usage windows, when present in the journals.
 - **Usage limits** card: Codex limits from its journals and Claude Code 5-hour/weekly limits through an optional status line bridge. Cursor does not store usage locally and is shown as unavailable.
-- **Usage by model** shows token counts and estimated API costs across providers. Move or hide this card independently of **Usage limits** in Customize panel.
+- **Usage & costs** shows token counts and estimated API costs across providers. Move or hide this card independently of **Usage limits** in Customize panel.
 - **[TeamClaude in T3 Code](docs/agents.md#teamclaude-in-t3-code)** (opt-in) shows shared activity and rotation, pool restrictions, five-hour and weekly account usage, and your own seven-day request, token and share totals. Matched sessions use `tcclaude` for terminal resume.
 - **Agent worktrees** window: linked git worktrees of repositories agents work in, grouped by repository and by the agent that likely created them, with uncommitted/unpushed/merged state, active-session links, on-demand disk usage, Finder/Terminal/editor shortcuts and `git worktree prune` for records whose folders are gone.
 - **Open a session** where it lives: the app or terminal that shows it, Codex by link, or `--resume` in a terminal. A Claude Code session that is open elsewhere is not resumed twice.
@@ -127,7 +131,7 @@ Repositories are found from session project folders and from `~/.codex/worktrees
 
 ## Tokens and costs
 
-Open the separate **Usage by model** card below **Usage limits** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
+Open the separate **Usage & costs** card below **Usage limits** and select **Today**, **7 days** or **30 days**. Days start at local midnight and include today through the displayed time. Expand **Daily totals** to see days with activity. New input, cache reads, cache writes and output each show tokens and estimated USD. The first read scans local journals and can take a minute. Subsequent reads reuse the in-memory index.
 
 - The report uses dated Codex and Claude responses. It excludes shared pool statistics and session-wide cost snapshots. Matched T3 TeamClaude sessions, other T3 providers and sessions with unknown providers have separate rows when TeamClaude monitoring is enabled.
 - Dollar amounts estimate standard text API costs using a built-in rate table. Actual subscription or team charges can differ. The app counts tokens without a known rate and identifies them in partial estimates. See [sources and accounting scope](docs/agents.md#usage-by-model).
@@ -135,6 +139,7 @@ Open the separate **Usage by model** card below **Usage limits** and select **To
 
 ## Privacy
 
+- GitHub checks are off by default. Enabling them for a project sends its GitHub repository name and commit IDs through the local GitHub CLI for the current app run. Session transcripts, local paths and costs stay local. The app does not request or store a GitHub token.
 - Journal scanning is local. Optional TeamClaude monitoring uses the installed client to contact its configured service. Saved Quickping connections resume polling every 30 seconds on launch.
 - Quickping authorization and monitoring contact only the selected server. API redirects are rejected, browser cookies are not copied into API requests, and the read-only token is stored in macOS Keychain. Disconnect removes local access and attempts server revocation; if offline, the app explains how to revoke it on the website.
 - No telemetry, analytics or crash-upload SDK.
