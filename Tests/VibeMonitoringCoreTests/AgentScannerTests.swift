@@ -378,12 +378,15 @@ private struct TailOnlyFormat: JournalFormat {
 
 extension AgentScannerTests {
     func testCursorResolvesDottedHomeUnlessAnotherExistingPathMatches() throws {
-        let home = directory.appendingPathComponent("dev.user")
+        // macOS may put underscores in the random temporary directory name.
+        // Encode the whole prefix and place both conflicting paths under the same home.
+        let home = directory.appendingPathComponent("temp_folder/dev.user")
         let root = home.appendingPathComponent("projects/demo-app")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let encoded = directory.path.dropFirst().replacingOccurrences(of: "/", with: "-") + "-dev-user-projects-demo-app"
+        let prefix = directory.path.dropFirst().replacingOccurrences(of: "[^a-zA-Z0-9-]", with: "-", options: .regularExpression)
+        let encoded = prefix + "-temp-folder-dev-user-projects-demo-app"
         XCTAssertEqual(CursorJournalFormat.resolveWorkspace(encoded, home: home), root.path)
-        let other = directory.appendingPathComponent("dev-user/projects/demo-app")
+        let other = home.appendingPathComponent("projects/demo/app")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         XCTAssertNil(CursorJournalFormat.resolveWorkspace(encoded, home: home))
     }
