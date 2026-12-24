@@ -1,7 +1,11 @@
 # Downloads and source builds
 
 
-## 0.4.1 (build 31) · local preview
+## 0.4.1 (build 31) · experimental pre-release
+
+[Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.1) · macOS 13 or later.
+
+The application and disk image are Developer ID signed and notarized by Apple. The optional VPN and Network Lock components both carry build 31. See the [upgrade precautions](#install-a-downloaded-build) before replacing an active VPN installation.
 
 - Switch **Status / Projects** in the menu bar panel. The **Dashboard** button opens the full view using the same grouping. The panel limits recent history per checkout with a button to reveal the rest.
 - Returning users get a dismissible **What’s new in 0.4** card. The **?** button opens the guide in place. Existing layouts stay intact unless you explicitly change them.
@@ -104,7 +108,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.4.0
+git checkout v0.4.1
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
