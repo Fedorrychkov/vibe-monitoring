@@ -28,7 +28,7 @@ On first open, choose **Use compact view** for agents, usage and load or **Keep 
 
 [Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data.
 
-Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent.
+Choose **Agents → Projects** in the panel or dashboard to see related sessions together. With Worktrees enabled, 0.4.2 also [matches past T3 sessions and Cursor workspaces](docs/agents.md#project-matching-in-042) to their projects. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent.
 
 For a GitHub.com project, expand the repository and enable **GitHub PRs & CI**. The app uses your installed, signed-in GitHub CLI to check each displayed commit. Select the CI result or PR number to open GitHub. See [matching rules and refresh intervals](docs/agents.md#github-prs-and-ci).
 

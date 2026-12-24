@@ -92,6 +92,7 @@ public struct CodexSession: Identifiable, Sendable {
     /// Shown when no project path is known (e.g. a Cursor folder name that does not resolve on disk).
     public var fallbackName: String?
     public var projectPath: String?
+    var cursorWorkspaceKey: String?
     public var model: String?
     public var origin: String?
     public enum ClaudeRoute: Sendable { case standard, team, unavailable }

@@ -5,7 +5,8 @@ import Foundation
 public struct SessionProject: Identifiable, Sendable {
     public struct Checkout: Identifiable, Sendable {
         public let worktree: AgentWorktree?
-        public var id: String { worktree?.path ?? "folder" }
+        public let isT3History: Bool
+        public var id: String { worktree?.path ?? (isT3History ? "t3-history" : "folder") }
         public fileprivate(set) var rows: [SessionSections.Row]
 
         /// Keep active and pinned sessions visible even in a checkout with a long history.
@@ -36,19 +37,22 @@ public extension SessionSections {
         var indices: [String: Int] = [:]
         for row in waiting + working + recent {
             let folder = row.session.projectPath.flatMap { $0.hasPrefix("/") ? $0 : nil }
-            let match = folder.flatMap { locations.match($0) }
-            let path = match?.repository.mainPath ?? folder
-            let key = match.map { "git:" + $0.repository.id } ?? folder.map { "folder:" + $0 } ?? "unknown"
+                ?? row.session.cursorWorkspaceKey.flatMap { locations.metadata.cursor[$0] }
+            let location = folder.map { locations.resolve($0) }
+            let path = location?.path
+            let key = location?.repository.map { "git:" + $0.id } ?? path.map { "folder:" + $0 } ?? "unknown"
+            let tree = location?.tree
+            let history = location?.isT3History ?? false
             let index = indices[key] ?? projects.count
             if index == projects.count {
                 indices[key] = index
                 let title = path.map { ($0 as NSString).lastPathComponent } ?? "Unknown project"
-                projects.append(SessionProject(id: key, path: path, title: title, github: match?.repository.github, checkouts: []))
+                projects.append(SessionProject(id: key, path: path, title: title, github: location?.repository?.github, checkouts: []))
             }
-            if let checkout = projects[index].checkouts.firstIndex(where: { $0.worktree?.path == match?.tree.path }) {
+            if let checkout = projects[index].checkouts.firstIndex(where: { $0.worktree?.path == tree?.path && $0.isT3History == history }) {
                 projects[index].checkouts[checkout].rows.append(row)
             } else {
-                projects[index].checkouts.append(.init(worktree: match?.tree, rows: [row]))
+                projects[index].checkouts.append(.init(worktree: tree, isT3History: history, rows: [row]))
             }
         }
         return projects
@@ -62,7 +66,10 @@ struct ProjectLocations {
     private var folders: [String: Match] = [:]
     private var roots: [String: Match] = [:]
 
+    let metadata: ProjectMetadata
+
     init(_ snapshot: WorktreeSnapshot?) {
+        metadata = snapshot?.metadata ?? ProjectMetadata()
         for repository in snapshot?.repositories ?? [] {
             for tree in repository.worktrees where !tree.entry.isBare && !tree.entry.isPrunable {
                 roots[tree.path] = (repository, tree)
@@ -74,14 +81,36 @@ struct ProjectLocations {
         }
     }
 
-    func match(_ folder: String) -> Match? {
-        if let root = roots[folder] { return root }
-        if let exact = folders[folder] { return exact }
-        guard !roots.isEmpty, folder.hasPrefix("/"), !folder.split(separator: "/").contains("..") else { return nil }
+    struct Location {
+        let path: String
+        let repository: WorktreeRepository?
+        let tree: AgentWorktree?
+        let isT3History: Bool
+    }
+
+    func resolve(_ folder: String) -> Location {
+        if let live = match(folder) {
+            return Location(path: live.repository.mainPath, repository: live.repository, tree: live.tree, isT3History: false)
+        }
+        if let root = nearest(folder, in: metadata.t3) {
+            let repository = match(root)?.repository
+            return Location(path: repository?.mainPath ?? root, repository: repository, tree: nil, isT3History: true)
+        }
+        return Location(path: folder, repository: nil, tree: nil, isT3History: false)
+    }
+
+    private func match(_ folder: String) -> Match? {
+        roots[folder] ?? folders[folder] ?? nearest(folder, in: roots)
+    }
+
+    private func nearest<T>(_ folder: String, in index: [String: T]) -> T? {
+        guard !index.isEmpty, folder.hasPrefix("/"),
+              !folder.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
         var parent = folder
-        while let slash = parent.lastIndex(of: "/"), slash != parent.startIndex {
-            parent = String(parent[..<slash])
-            if let root = roots[parent] { return root }
+        while !parent.isEmpty {
+            if let value = index[parent] { return value }
+            guard let slash = parent.lastIndex(of: "/") else { break }
+            parent.removeSubrange(slash...)
         }
         return nil
     }

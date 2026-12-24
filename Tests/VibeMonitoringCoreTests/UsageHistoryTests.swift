@@ -210,3 +210,28 @@ extension UsageHistoryTests {
         XCTAssertEqual(projects[.unknown]?.total.responses, 2)
     }
 }
+
+extension UsageHistoryTests {
+    func testRegroupingDeletedT3WorktreePreservesCachedUsage() async throws {
+        let path = "/home/.t3/worktrees/group/t3-old"
+        try write("sessions/one.jsonl", [
+            #"{"type":"session_meta","payload":{"cwd":"/demo/projects/orbit-api"}}"#,
+            record("a", "2026-12-23T09:00:00Z"),
+            #"{"type":"turn_context","payload":{"turn_id":"turn","cwd":"\#(path)/Sources"}}"#,
+            record("b", "2026-12-23T10:00:00Z")
+        ])
+        let scanner = UsageHistoryScanner()
+        let first = try await read(scanner)
+        XCTAssertEqual(first.byProject(.today).count, 2)
+        var snapshot = DemoData.worktrees()
+        snapshot.metadata.t3[path] = "/demo/projects/orbit-api"
+        let report = try await scanner.scan(codexHome: root, claudeHome: root, teamEnabled: false,
+            mapping: nil, now: now, calendar: calendar, worktrees: snapshot)
+        let groups = report.byProject(.today)
+        XCTAssertEqual(groups.count, 1)
+        let total = try XCTUnwrap(groups[UsageProject(path: "/demo/projects/orbit-api")]?.total)
+        XCTAssertEqual(total.responses, 2)
+        XCTAssertEqual(total.tokens.total, first[.today].total.tokens.total)
+        XCTAssertEqual(total.usd, first[.today].total.usd)
+    }
+}

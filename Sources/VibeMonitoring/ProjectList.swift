@@ -85,6 +85,10 @@ private struct ProjectSection: View {
                                     Text("No commit to check").font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
+                        } else if checkout.isT3History {
+                            Label("T3 · project history", systemImage: "clock")
+                                .font(.caption).foregroundStyle(.secondary).padding(.vertical, 3)
+                                .help("Matched through T3 Code. No live checkout found for these sessions.")
                         }
                         let preview = compact ? checkout.previewRows(recentLimit: 3) : checkout.rows
                         let showAll = allSessions.contains(checkout.id)

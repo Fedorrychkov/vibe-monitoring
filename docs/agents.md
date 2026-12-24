@@ -45,7 +45,13 @@ Choose **Projects** in **Usage & costs**. The first six rows are ordered by esti
 
 The same deduplicated and priced response contributes once to the overall total and once to a project in each applicable period. For Codex, an explicit response folder takes priority over the current turn context and session metadata. A conflicting turn ID prevents use of that turn's context. Claude uses the assistant record's working folder. Missing or unusable paths remain under **Unknown project**. A folder can be known even when the Claude provider is unknown.
 
-Known worktrees and their subfolders share a total under the main project folder. This uses the current local Git snapshot. Old or deleted worktrees may remain separate. With Worktrees off, totals are grouped by recorded folder. Names alone never establish a match. Project paths stay in memory, and changing the grouping needs no extra scan of agent files.
+Known worktrees and their subfolders share a total under the main project folder. This uses the current local Git snapshot. With Worktrees off, totals are grouped by recorded folder. Names alone never establish a match. Project paths stay in memory, and changing the grouping needs no extra scan of agent files.
+
+### Project matching in 0.4.2
+
+With Worktrees enabled, both Projects views and the usage report can recover past T3 checkouts. Live Git matches take priority. For a folder under `~/.t3/worktrees`, a read-only query of `~/.t3/userdata/statev2.sqlite` matches the worktree path to a unique project root, including archived threads. **T3 · project history** keeps these sessions together without showing a current branch or changes for a missing checkout. This local lookup is independent of TeamClaude pool monitoring. Missing or conflicting records leave the original folder visible.
+
+Cursor can replace punctuation in the home folder with dashes. The reader checks the actual home path as well as dashed folder names. When a path cannot be resolved on disk, Worktrees also checks the local folder URLs in `~/Library/Application Support/Cursor/User/workspaceStorage/*/workspace.json`. Conflicting workspace records and remote URLs are ignored. Sessions without a match stay under **Unknown project**. Neither T3 nor Cursor metadata overrides the working directory for agent actions.
 
 ## GitHub PRs and CI
 

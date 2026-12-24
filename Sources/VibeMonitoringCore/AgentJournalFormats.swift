@@ -345,7 +345,7 @@ public struct CursorJournalFormat: JournalFormat, @unchecked Sendable {
     private let resolver: @Sendable (String) -> String?
 
     public init(quietPeriod: TimeInterval = 20, abandonedAfter: TimeInterval = 600,
-                resolveWorkspace: @escaping @Sendable (String) -> String? = CursorJournalFormat.resolveWorkspace) {
+                resolveWorkspace: @escaping @Sendable (String) -> String? = { CursorJournalFormat.resolveWorkspace($0) }) {
         self.quietPeriod = quietPeriod
         self.abandonedAfter = abandonedAfter
         resolver = resolveWorkspace
@@ -371,6 +371,7 @@ public struct CursorJournalFormat: JournalFormat, @unchecked Sendable {
         let folder = components.first ?? ""
         session.projectPath = resolver(folder)
         if session.projectPath == nil, folder.range(of: "^[0-9]+$", options: .regularExpression) == nil {
+            session.cursorWorkspaceKey = folder
             session.fallbackName = folder.split(separator: "-").last.map(String.init)
         }
         return session
@@ -423,9 +424,14 @@ public struct CursorJournalFormat: JournalFormat, @unchecked Sendable {
         }
     }
 
-    /// Cursor encodes the workspace path by replacing "/" with "-", which is ambiguous for names that
-    /// contain "-". Resolve it against existing directories; nil if no unique existing path matches.
     public static func resolveWorkspace(_ encoded: String) -> String? {
+        resolveWorkspace(encoded, home: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    /// Cursor also replaces punctuation in the account name with dashes.
+    /// Search both spellings and keep only a unique existing directory.
+    static func resolveWorkspace(_ encoded: String, home: URL) -> String? {
+        guard !encoded.contains("/") else { return nil }
         let tokens = encoded.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
         guard !tokens.isEmpty, tokens.count <= 40, !tokens.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return nil }
         let fileManager = FileManager.default
@@ -446,6 +452,11 @@ public struct CursorJournalFormat: JournalFormat, @unchecked Sendable {
             }
         }
         search(0, "")
+        let prefix = CursorWorkspaces.key(home.path)
+        if prefix != home.path.dropFirst().replacingOccurrences(of: "/", with: "-"),
+           encoded == prefix || encoded.hasPrefix(prefix + "-") {
+            search(prefix.split(separator: "-", omittingEmptySubsequences: false).count, home.path)
+        }
         return matches.count == 1 && budget > 0 ? matches.first : nil
     }
 }

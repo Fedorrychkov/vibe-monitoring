@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import VibeMonitoringCore
 
@@ -84,5 +85,76 @@ final class SessionProjectTests: XCTestCase {
             XCTAssertEqual(projects.map(\.path), ["/repo/subdir"])
             XCTAssertNil(projects.first?.checkouts.first?.worktree?.status)
         }
+    }
+}
+
+extension SessionProjectTests {
+    func testT3HistorySharesProjectWithoutInheritingBranchOrChangingWorkingDirectory() throws {
+        let main = "/demo/projects/orbit-api"
+        let linked = "/demo/home/.codex/worktrees/invoices/orbit-api"
+        let old = "/demo/home/.t3/worktrees/group/t3-old"
+        var snapshot = DemoData.worktrees()
+        snapshot.metadata.t3 = [old: main, linked: "/wrong"]
+        let rows = [session("old", old + "/src", .running), session("main", main, .completed),
+                    session("live", linked, .completed)]
+        let projects = SessionSections(sessions: rows, phase: { $0.phase }).projects(in: snapshot)
+        XCTAssertEqual(projects.map(\.path), [main])
+        let checkouts = try XCTUnwrap(projects.first?.checkouts)
+        XCTAssertEqual(checkouts.count, 3)
+        let history = try XCTUnwrap(checkouts.first(where: \.isT3History))
+        XCTAssertNil(history.worktree)
+        XCTAssertEqual(history.rows.first?.session.projectPath, old + "/src")
+        XCTAssertEqual(Set(checkouts.compactMap { $0.worktree?.path }), [main, linked])
+        XCTAssertEqual(ProjectLocations(snapshot).resolve(old + "/../sibling").path, old + "/../sibling")
+    }
+
+    func testT3ReadOnlyIndexExcludesConflictsAndUnrelatedFolders() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let db = home.appendingPathComponent(".t3/userdata/statev2.sqlite")
+        try FileManager.default.createDirectory(at: db.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent(".t3/worktrees")
+        let path = root.path + "/group/t3-old"
+        XCTAssertTrue(ProjectMetadata.t3Projects(worktrees: root).isEmpty)
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(db.path, &handle), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        let sql = """
+            CREATE TABLE projection_projects(project_id TEXT, workspace_root TEXT);
+            CREATE TABLE orchestration_v2_projection_threads(project_id TEXT, payload_json TEXT);
+            INSERT INTO projection_projects VALUES('a','/projects/main'),('b','/projects/other');
+            INSERT INTO orchestration_v2_projection_threads VALUES
+              ('a','{"worktreePath":"\(path)"}'),('a','{"worktreePath":"\(path)"}'),
+              ('a','{"worktreePath":"\(path)-conflict"}'),('b','{"worktreePath":"\(path)-conflict"}'),
+              ('b','{"worktreePath":"/outside/t3-old"}'),('b','{"worktreePath":"\(root.path)/../escape"}'),
+              ('b','invalid');
+            """
+        XCTAssertEqual(sqlite3_exec(handle, sql, nil, nil, nil), SQLITE_OK)
+        let snapshot = await WorktreeScanner().scan(sessions: [], roots: [root])
+        XCTAssertEqual(snapshot.metadata.t3, [path: "/projects/main"])
+        let rows = [session("old", path, .running), session("main", "/projects/main", .completed)]
+        let projects = SessionSections(sessions: rows, phase: { $0.phase }).projects(in: snapshot)
+        XCTAssertEqual(projects.map(\.title), ["main"])
+        XCTAssertEqual(Set(projects.flatMap(\.checkouts).map(\.id)).count, 2)
+    }
+
+    func testCursorMetadataGroupsMissingPathButRejectsCollisionsAndRemoteWorkspaces() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let storage = home.appendingPathComponent("Library/Application Support/Cursor/User/workspaceStorage")
+        for (i, folder) in ["file:///work/my%20app", "file:///work/a-b", "file:///work/a/b",
+                            "file://remote/work/remote", "vscode-remote://host/work/test"].enumerated() {
+            let child = storage.appendingPathComponent(String(i))
+            try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+            try JSONSerialization.data(withJSONObject: ["folder": folder]).write(to: child.appendingPathComponent("workspace.json"))
+        }
+        let format = CursorJournalFormat(resolveWorkspace: { _ in nil })
+        let cursor = format.makeSession(for: home.appendingPathComponent("c.jsonl"), components: ["work-my-app"])
+        let rows = [cursor, session("main", "/work/my app", .completed)]
+        let snapshot = await WorktreeScanner().scan(sessions: [cursor], roots: [home.appendingPathComponent(".cursor/worktrees")])
+        XCTAssertEqual(snapshot.metadata.cursor, ["work-my-app": "/work/my app"])
+        let projects = SessionSections(sessions: rows, phase: { $0.phase }).projects(in: snapshot)
+        XCTAssertEqual(projects.map(\.path), ["/work/my app"])
+        XCTAssertNil(cursor.projectPath)
     }
 }

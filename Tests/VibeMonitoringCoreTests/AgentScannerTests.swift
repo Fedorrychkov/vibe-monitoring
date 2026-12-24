@@ -375,3 +375,16 @@ private struct TailOnlyFormat: JournalFormat {
     }
     func turnEvent(in line: Data) -> Bool? { calls.record(); return nil }
 }
+
+extension AgentScannerTests {
+    func testCursorResolvesDottedHomeUnlessAnotherExistingPathMatches() throws {
+        let home = directory.appendingPathComponent("dev.user")
+        let root = home.appendingPathComponent("projects/demo-app")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let encoded = directory.path.dropFirst().replacingOccurrences(of: "/", with: "-") + "-dev-user-projects-demo-app"
+        XCTAssertEqual(CursorJournalFormat.resolveWorkspace(encoded, home: home), root.path)
+        let other = directory.appendingPathComponent("dev-user/projects/demo-app")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        XCTAssertNil(CursorJournalFormat.resolveWorkspace(encoded, home: home))
+    }
+}

@@ -65,6 +65,7 @@ private final class Flag: @unchecked Sendable {
 /// `prune` is a separate, explicit call.
 public actor WorktreeScanner {
     private let git: GitRunner
+    private var cursorWorkspaces = CursorWorkspaces()
     private let fileManager = FileManager.default
     private struct Discovery { var commonDir: String?; var checkedAt: Date }
     /// Seed folder → shared git directory, so unchanged seeds cost no git call on later scans.
@@ -102,8 +103,19 @@ public actor WorktreeScanner {
             return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
         }
         let failed = result.filter { $0.issue != nil }.count
-        return WorktreeSnapshot(repositories: result, updatedAt: now,
-                                issue: failed > 0 ? "\(failed) repositor\(failed == 1 ? "y" : "ies") could not be read." : nil)
+        var snapshot = WorktreeSnapshot(repositories: result, updatedAt: now,
+                                        issue: failed > 0 ? "\(failed) repositor\(failed == 1 ? "y" : "ies") could not be read." : nil)
+        for root in roots where root.lastPathComponent == "worktrees" {
+            let agent = root.deletingLastPathComponent()
+            if agent.lastPathComponent == ".t3" {
+                snapshot.metadata.t3 = ProjectMetadata.t3Projects(worktrees: root)
+            } else if agent.lastPathComponent == ".cursor", sessions.contains(where: { $0.cursorWorkspaceKey != nil }) {
+                let storage = agent.deletingLastPathComponent()
+                    .appendingPathComponent("Library/Application Support/Cursor/User/workspaceStorage")
+                snapshot.metadata.cursor = cursorWorkspaces.index(in: storage)
+            }
+        }
+        return snapshot
     }
 
     /// What a prune would do: git's dry-run list, plus records whose HEAD is the only reference to its commits.

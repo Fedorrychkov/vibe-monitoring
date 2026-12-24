@@ -112,7 +112,7 @@ public actor UsageHistoryScanner {
                     if let folder = event.folder {
                         if let cached = resolved[folder] { project = cached }
                         else {
-                            project = UsageProject(path: locations.match(folder)?.repository.mainPath ?? folder)
+                            project = UsageProject(path: locations.resolve(folder).path)
                             resolved[folder] = project
                         }
                     } else { project = .unknown }

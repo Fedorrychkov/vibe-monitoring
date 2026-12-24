@@ -188,7 +188,7 @@ final class MonitorStore: ObservableObject {
         let claude = enabledAgents.contains(.claude) ? ClaudeJournalFormat.defaultHome() : nil
         historyError = nil
         historyProgress = "Reading local journals…"
-        let projects = worktrees.enabled ? worktrees.snapshot : nil
+        let projects = worktrees.enabled && worktrees.hasScanned ? worktrees.snapshot : nil
         historyTask = Task(priority: .utility) { [weak self, historyScanner, monitoringTeam, teamMapping] in
             do {
                 let report = try await historyScanner.scan(codexHome: codex, claudeHome: claude, teamEnabled: monitoringTeam, mapping: teamMapping, worktrees: projects) { [weak self] i, count in
@@ -199,9 +199,10 @@ final class MonitorStore: ObservableObject {
                     }
                 }
                 guard !Task.isCancelled else { return }
-                // T3 may have changed during the initial read. Reuse the now populated
-                // index and group the events again before publishing provider totals.
-                if let self, self.teamMapping != teamMapping {
+                // Both provider and project metadata may arrive during the initial read.
+                // Reuse the event index before publishing totals.
+                if let self, self.teamMapping != teamMapping ||
+                    (projects == nil && self.worktrees.enabled && self.worktrees.hasScanned) {
                     self.historyTask = nil
                     self.refreshHistory(force: true)
                     return
@@ -306,7 +307,14 @@ final class MonitorStore: ObservableObject {
         snapshot = next
         refreshTeam(force: relist)
         if enabledAgents.contains(.claude) { refreshClaudeLimits() }
-        Task { [worktrees] in await worktrees.refreshIfDue(sessions: next.sessions) }
+        Task { [weak self, worktrees] in
+            let firstScan = !worktrees.hasScanned
+            await worktrees.refreshIfDue(sessions: next.sessions)
+            if firstScan, worktrees.enabled, worktrees.hasScanned, let self,
+               self.history != nil, self.historyError == nil {
+                self.refreshHistory(force: true)
+            }
+        }
         for session in next.sessions {
             let before = previous[session.identity]
             if notifyOnFinish, session.phase == .completed, before?.phase == .running,

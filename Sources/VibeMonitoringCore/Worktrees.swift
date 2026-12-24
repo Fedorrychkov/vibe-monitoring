@@ -237,6 +237,7 @@ public struct WorktreeRepository: Identifiable, Sendable {
 }
 
 public struct WorktreeSnapshot: Sendable {
+    var metadata = ProjectMetadata()
     public var repositories: [WorktreeRepository]
     public var updatedAt: Date
     public var issue: String?
