@@ -4,9 +4,9 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-[Download 0.3.24 for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+[Download 0.4.0 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.0) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**0.4.0 development preview** · Fictional sessions in the menu bar and the Projects dashboard
+**0.4.0 Pre-release** · Fictional sessions in the menu bar and the Projects dashboard
 
 <img src="docs/welcome-0.4.png" width="42%" alt="First run with a compact panel option and dashboard shortcut"> <img src="docs/projects-0.4.png" width="50%" alt="Projects with a waiting session, local changes and optional GitHub checks">
 
@@ -14,13 +14,13 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-## 0.4 development preview
+## New in 0.4.0
 
 On first open, choose **Use compact view** for agents, usage and load or **Keep layout** for all available blocks. The sliders restore individual blocks. Hiding a block only changes the view. Choose the sources to monitor under **Settings → Agents**. Existing layouts are preserved.
 
 **Settings → Panel → Dashboard shortcut** can open the full dashboard from any app with Control–Option–V, M or D. The shortcut starts off. macOS registers only the chosen combination. If the combination is taken, the previous shortcut stays active. **Show guide** reopens the introduction.
 
-[Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data. This preview is separate from the 0.3.24 download.
+[Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data.
 
 Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent. The menu bar keeps its short status view.
 

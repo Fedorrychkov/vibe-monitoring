@@ -1,9 +1,11 @@
 # Downloads and source builds
 
 
-## 0.4.0 (build 30) · local preview
+## 0.4.0 (build 30) · experimental pre-release
 
-The current download remains [0.3.24](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24). The 0.4.0 builds are for local testing. Distribution signing and notarization are pending.
+[Download the signed Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.0) · macOS 13 or later.
+
+The application and disk image are Developer ID signed and notarized by Apple. The DMG includes the optional VPN and Network Lock components. Follow the [upgrade precautions](#install-a-downloaded-build) and update both components to build 30 before using VPN features. Monitoring works without activating either extension. Device leak and recovery checks are still outstanding.
 
 - Use the [first-run guide](welcome-0.4.png) to keep the current layout or switch to agents, usage and load. Reopen it in **Settings → Panel**. A global dashboard shortcut is optional and starts off.
 - After time away, review requests, interrupted turns and completions in the return summary. Select an entry to open its session.
@@ -97,7 +99,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.24
+git checkout v0.4.0
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
