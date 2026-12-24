@@ -17,11 +17,31 @@ final class DashboardLayoutStore: ObservableObject {
     /// Sessions with open details; kept while a session moves between sections.
     @Published var openSessions: Set<String> = []
     private let demo: Bool
+    private static let welcomeKey = "panelGuideDismissed"
+    @Published var showWelcome: Bool
+
+    var defaultLayout: DashboardLayout {
+        var value = DashboardLayout()
+        value.vpnAvailable = layout.vpnAvailable
+        return value
+    }
 
     init(demo: Bool) {
         self.demo = demo
         let saved = demo ? nil : UserDefaults.standard.data(forKey: Self.key)
-        layout = saved.flatMap { try? JSONDecoder().decode(DashboardLayout.self, from: $0) } ?? DashboardLayout()
+        let knownSettings = [Self.welcomeKey, Self.key, "disabledAgents", "codexHome", "teamClaudeEnabled",
+                             "quickpingServer", "vpnProtectionRequested", "networkLockRequested", "notifyOnFinish",
+                             "notifyOnAttention", "processLoadDisabled", "worktreesDisabled"]
+        showWelcome = !demo && !knownSettings.contains { UserDefaults.standard.object(forKey: $0) != nil }
+        var initial = saved.flatMap { try? JSONDecoder().decode(DashboardLayout.self, from: $0) } ?? DashboardLayout()
+        initial.vpnAvailable = demo || VPNStore.includesVPN
+        layout = initial
+    }
+
+    func finishWelcome(compact: Bool = false) {
+        if compact { layout.useCompactPanel() }
+        showWelcome = false
+        if !demo { UserDefaults.standard.set(true, forKey: Self.welcomeKey) }
     }
 
     func isOpen(_ block: DashboardBlock, problem: Bool) -> Bool {
@@ -86,7 +106,7 @@ struct LayoutEditor: View {
     var body: some View {
         List {
             Section("Drag to reorder, untick to hide") {
-                ForEach(store.layout.order) { block in
+                ForEach(store.layout.available) { block in
                     HStack(spacing: 8) {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
                         Toggle(block.title, isOn: Binding(
@@ -97,13 +117,13 @@ struct LayoutEditor: View {
                         step(block, up: false)
                     }.padding(.vertical, 2)
                 }.onMove { store.layout.move(from: $0, to: $1) }
-                Text("Hiding changes only this view: monitoring, notifications and VPN keep working. A VPN problem is shown even when its block is hidden.")
+                Text(store.layout.vpnAvailable ? "Hidden blocks keep monitoring. VPN warnings stay visible." : "Hiding a block keeps monitoring and notifications on.")
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             keys("Hidden projects and sessions", store.layout.muted, action: "Show") { store.layout.setMuted($0, false) }
             keys("Pinned projects and sessions", store.layout.pinned, action: "Unpin") { store.layout.setPinned($0, false) }
-            if store.layout != DashboardLayout() {
-                Button("Reset to default") { store.layout = DashboardLayout() }.font(.caption)
+            if store.layout != store.defaultLayout {
+                Button("Reset to default") { store.layout = store.defaultLayout }.font(.caption)
             }
         }
         .listStyle(.inset)

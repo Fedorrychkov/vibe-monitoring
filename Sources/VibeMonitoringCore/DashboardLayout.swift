@@ -50,9 +50,18 @@ public struct DashboardLayout: Equatable, Sendable {
         return blocks + DashboardBlock.allCases.filter { !seen.contains($0) }
     }
 
-    public var visible: [DashboardBlock] { order.filter { !hidden.contains($0) } }
+    /// Runtime capability only. Both editions share preferences, including the saved VPN position.
+    public var vpnAvailable = true
+    public var available: [DashboardBlock] { vpnAvailable ? order : order.filter { $0 != .vpn } }
+    public var visible: [DashboardBlock] { order.filter(isVisible) }
 
-    public func isVisible(_ block: DashboardBlock) -> Bool { !hidden.contains(block) }
+    public mutating func useCompactPanel() {
+        for block in available {
+            setVisible(block, [.agents, .load, .limits, .usageByModel].contains(block))
+        }
+    }
+
+    public func isVisible(_ block: DashboardBlock) -> Bool { (vpnAvailable || block != .vpn) && !hidden.contains(block) }
 
     public mutating func setVisible(_ block: DashboardBlock, _ visible: Bool) {
         if visible { hidden.remove(block) } else { hidden.insert(block) }
@@ -64,20 +73,30 @@ public struct DashboardLayout: Equatable, Sendable {
 
     /// `offsets` and `destination` follow SwiftUI's `onMove`.
     public mutating func move(from offsets: IndexSet, to destination: Int) {
-        let valid = offsets.filter { order.indices.contains($0) }
-        let moving = valid.map { order[$0] }
-        let target = min(max(0, destination), order.count) - valid.filter { $0 < destination }.count
-        order.removeAll { moving.contains($0) }
-        order.insert(contentsOf: moving, at: target)
+        var blocks = available
+        let valid = offsets.filter { blocks.indices.contains($0) }
+        let moving = valid.map { blocks[$0] }
+        let target = min(max(0, destination), blocks.count) - valid.filter { $0 < destination }.count
+        blocks.removeAll { moving.contains($0) }
+        blocks.insert(contentsOf: moving, at: target)
+        replaceAvailable(blocks)
+    }
+
+    private mutating func replaceAvailable(_ blocks: [DashboardBlock]) {
+        let vpnIndex = vpnAvailable ? nil : order.firstIndex(of: .vpn)
+        order = blocks
+        if let vpnIndex { order.insert(.vpn, at: vpnIndex) }
     }
 
     /// Swaps with the nearest visible neighbour, so one step always changes what is on screen.
     public mutating func step(_ block: DashboardBlock, up: Bool) {
-        let shown = order.filter { !hidden.contains($0) || $0 == block }
+        var blocks = available
+        let shown = blocks.filter { !hidden.contains($0) || $0 == block }
         guard let place = shown.firstIndex(of: block), shown.indices.contains(place + (up ? -1 : 1)),
-              let from = order.firstIndex(of: block), let to = order.firstIndex(of: shown[place + (up ? -1 : 1)]) else { return }
-        order.remove(at: from)
-        order.insert(block, at: to)
+              let from = blocks.firstIndex(of: block), let to = blocks.firstIndex(of: shown[place + (up ? -1 : 1)]) else { return }
+        blocks.remove(at: from)
+        blocks.insert(block, at: to)
+        replaceAvailable(blocks)
     }
 
     public func canStep(_ block: DashboardBlock, up: Bool) -> Bool {

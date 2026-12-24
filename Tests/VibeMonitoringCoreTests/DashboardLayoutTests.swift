@@ -18,6 +18,48 @@ final class DashboardLayoutTests: XCTestCase {
         SessionSections(sessions: sessions, layout: layout, agent: agent, showFinished: showFinished, now: now) { $0.displayPhase(at: now) }
     }
 
+    func testCompactPanelKeepsSessionChoicesAndExpansion() {
+        var layout = DashboardLayout(hidden: [.agents], expanded: [.worktrees], pinned: ["a"], muted: ["b"])
+        layout.useCompactPanel()
+        XCTAssertEqual(layout.visible, [.agents, .limits, .usageByModel, .load])
+        XCTAssertEqual(layout.pinned, ["a"])
+        XCTAssertEqual(layout.muted, ["b"])
+        XCTAssertEqual(layout.expanded, [.worktrees])
+        layout.setVisible(.worktrees, true)
+        XCTAssertTrue(layout.isVisible(.worktrees))
+    }
+
+    func testMonitoringEditionPreservesVPNPreferencesAcrossReorderAndSave() throws {
+        for hidden in [true, false] {
+            var layout = DashboardLayout(expanded: [.vpn])
+            layout.setVisible(.vpn, !hidden)
+            layout.vpnAvailable = false
+            XCTAssertFalse(layout.isVisible(.vpn))
+            XCTAssertFalse(layout.available.contains(.vpn))
+            layout.step(.limits, up: true)
+            XCTAssertEqual(layout.visible.prefix(2), [.limits, .agents])
+            layout.move(from: [0, 1], to: layout.available.count)
+            XCTAssertEqual(layout.available.suffix(2), [.limits, .agents])
+            layout.useCompactPanel()
+            let restored = try JSONDecoder().decode(DashboardLayout.self, from: JSONEncoder().encode(layout))
+            XCTAssertEqual(restored.isVisible(.vpn), !hidden)
+            XCTAssertTrue(restored.expanded.contains(.vpn))
+            XCTAssertEqual(restored.order[1], .vpn)
+            XCTAssertEqual(restored.order, layout.order)
+        }
+    }
+
+    func testMonitoringEditionMovingPastHiddenBlocks() {
+        var layout = DashboardLayout(hidden: [.limits])
+        layout.vpnAvailable = false
+        XCTAssertFalse(layout.canStep(.vpn, up: false))
+        XCTAssertFalse(layout.canStep(.agents, up: true))
+        layout.step(.agents, up: false)
+        XCTAssertEqual(layout.visible.prefix(2), [.usageByModel, .agents])
+        layout.move(from: [0], to: 2)
+        XCTAssertEqual(layout.available.prefix(2), [.usageByModel, .limits])
+    }
+
     func testOrderAlwaysHoldsEveryBlockOnce() {
         let layout = DashboardLayout(order: [.load, .load, .vpn])
         XCTAssertEqual(layout.order, [.load, .vpn, .agents, .limits, .usageByModel, .quickping, .worktrees])

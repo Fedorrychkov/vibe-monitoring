@@ -73,7 +73,8 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
+        for (flag, render) in [("--render-welcome-demo", DemoPreview.writeWelcome),
+                               ("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
                                ("--render-projects-demo", DemoPreview.writeProjects), ("--render-costs-demo", DemoPreview.writeCosts),
                                ("--render-return-demo", DemoPreview.writeReturn), ("--render-session-demo", DemoPreview.writeSelectedSession),
                                ("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),

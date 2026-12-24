@@ -8,14 +8,48 @@ struct PreferencesView: View {
     @ObservedObject var worktrees: WorktreeStore
     @ObservedObject var load: ProcessLoadStore
     @AppStorage(SettingsTab.key) private var tab = SettingsTab.panel
+    @Environment(\.openWindow) private var openWindow
     @State private var path = ""
     @State private var choosingDirectory = false
 
+    private var selectedTab: SettingsTab {
+        tab == .vpn && !store.layout.layout.vpnAvailable ? .panel : tab
+    }
+
     var body: some View {
-        TabView(selection: $tab) {
+        VStack(spacing: 8) {
+            Picker("Settings", selection: Binding(get: { selectedTab }, set: { tab = $0 })) {
+                Text("Panel").tag(SettingsTab.panel)
+                Text("Agents").tag(SettingsTab.agents)
+                if store.layout.layout.vpnAvailable { Text("VPN").tag(SettingsTab.vpn) }
+                Text("Services").tag(SettingsTab.services)
+                Text("Privacy").tag(SettingsTab.privacy)
+            }
+            .labelsHidden().pickerStyle(.segmented).padding(.horizontal, 12)
+            content.formStyle(.grouped)
+        }
+        .padding(12).frame(width: 570, height: 610)
+        .onAppear { path = store.codexHome }
+        .fileImporter(isPresented: $choosingDirectory, allowedContentTypes: [.folder]) { result in
+            if case let .success(url) = result { path = url.path; store.applyHome(path) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch selectedTab {
+        case .panel:
             Form {
+                Section("Dashboard") {
+                    DashboardShortcutPicker(demo: store.isDemo)
+                    LabeledContent("Open the dashboard from any app.") {
+                        Button("Show guide") {
+                            store.layout.showWelcome = true
+                            openWindow(id: "dashboard")
+                        }
+                    }.font(.caption)
+                }
                 Section("Blocks") {
-                    LayoutEditor(store: store.layout).frame(height: 330)
+                    LayoutEditor(store: store.layout).frame(height: store.layout.layout.vpnAvailable ? 296 : 264)
                 }
                 Section("While you were away") {
                     Toggle("Summarize agent changes after 5 minutes away", isOn: $store.showReturnSummary)
@@ -31,7 +65,8 @@ struct PreferencesView: View {
                     ))
                     if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
                 }
-            }.formStyle(.grouped).tabItem { Label("Panel", systemImage: "slider.horizontal.3") }.tag(SettingsTab.panel)
+            }
+        case .agents:
             Form {
                 Section("Agents") {
                     ForEach(AgentKind.allCases) { agent in
@@ -107,17 +142,22 @@ struct PreferencesView: View {
                     Text("Choose the directory containing sessions/, normally ~/.codex. Only recent journal tails are read; unchanged files are skipped.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }.formStyle(.grouped).tabItem { Label("Agents", systemImage: "terminal") }.tag(SettingsTab.agents)
-            Form {
-                VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount)
-            }.formStyle(.grouped).tabItem { Label("VPN", systemImage: "shield") }.tag(SettingsTab.vpn)
-            Form {
-                QuickpingPreferencesView(store: store.quickping)
-            }.formStyle(.grouped).tabItem { Label("Services", systemImage: "server.rack") }.tag(SettingsTab.services)
+            }
+        case .vpn:
+            Form { VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount) }
+        case .services:
+            Form { QuickpingPreferencesView(store: store.quickping) }
+        case .privacy:
             Form {
                 Section("Privacy") {
-                    Text("Agent monitoring is local. Quickping contacts its selected server for authorization and monitoring. VPN subscription requests contact the subscription provider; an enabled VPN routes traffic through the selected server. Agent transcripts and conversation content are never uploaded by the monitor.")
+                    Text("Session monitoring reads local files. Optional GitHub checks send repository and commit identifiers via gh. TeamClaude and Quickping contact their configured services when enabled. Running a network check contacts the selected destination.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if store.layout.layout.vpnAvailable {
+                    Section("VPN") {
+                        Text("Refreshing a subscription contacts its provider. An enabled VPN routes traffic through the selected server according to your rules.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Section("Browser · optional") {
                     Text("Brave can keep a separate browser profile for your web tools and offers WebRTC privacy controls. Browser settings apply to browser traffic; system VPN protection also covers CLI tools and other apps.")
@@ -129,12 +169,7 @@ struct PreferencesView: View {
                     Text("For a browser proxy, review WebRTC's Disable Non-Proxied UDP option. With the built-in system VPN, DNS belongs to the tunnel configuration. Brave is optional and is not bundled with VibeMonitoring.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }.formStyle(.grouped).tabItem { Label("Privacy", systemImage: "lock.shield") }.tag(SettingsTab.privacy)
-        }
-        .padding(12).frame(width: 570, height: 610)
-        .onAppear { path = store.codexHome }
-        .fileImporter(isPresented: $choosingDirectory, allowedContentTypes: [.folder]) { result in
-            if case let .success(url) = result { path = url.path; store.applyHome(path) }
+            }
         }
     }
 }

@@ -8,15 +8,17 @@ import VibeMonitoringCore
 @MainActor
 final class MenuBarLabelModel: ObservableObject {
     struct Content: Equatable {
-        var state: VPNProtectionState
+        var state: VPNProtectionState?
         var help: String
         var text: String
     }
 
     @Published private(set) var content: Content
+    let demo: Bool
     private var observation: AnyCancellable?
 
     init(store: MonitorStore, vpn: VPNStore) {
+        demo = store.isDemo
         content = Self.content(store: store, vpn: vpn)
         // objectWillChange fires before the new value is stored; reading on the next run loop turn sees it.
         observation = store.objectWillChange.merge(with: vpn.objectWillChange)
@@ -31,7 +33,9 @@ final class MenuBarLabelModel: ObservableObject {
     private static func content(store: MonitorStore, vpn: VPNStore) -> Content {
         let active = store.activeCount
         let text = [vpn.traffic?.title, active > 0 ? "\(active)" : nil].compactMap { $0 }.joined(separator: " · ")
-        return Content(state: vpn.state, help: vpn.statusTitle, text: text)
+        let shield = vpn.engineAvailable || store.isDemo || vpn.needsAttention
+        let help = active == 1 ? "1 working" : "\(active) working"
+        return Content(state: shield ? vpn.state : nil, help: shield ? "\(help) · \(vpn.statusTitle)" : help, text: text)
     }
 }
 
@@ -40,8 +44,17 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(nsImage: VPNMenuIcon.image(model.content.state)).renderingMode(.original)
-            .onAppear { NotificationRouter.openDashboard = { openWindow(id: "dashboard") } }
+        Group {
+            if let state = model.content.state {
+                Image(nsImage: VPNMenuIcon.image(state)).renderingMode(.original)
+            } else {
+                Image(systemName: "waveform.path.ecg")
+            }
+        }
+            .onAppear {
+                NotificationRouter.openDashboard = { openWindow(id: "dashboard") }
+                if !model.demo { DashboardShortcut.shared.start() }
+            }
             .accessibilityLabel(model.content.help).help(model.content.help)
         Text(model.content.text).monospacedDigit()
     }

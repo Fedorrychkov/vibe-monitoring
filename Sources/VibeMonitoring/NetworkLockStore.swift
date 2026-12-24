@@ -30,7 +30,7 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
 
     init(demo: Bool) {
         self.demo = demo
-        signingReady = !demo && VPNInstallation.ready(providerID: Self.identifier, capability: "content-filter-provider-systemextension")
+        signingReady = !demo && VPNStore.includesVPN && VPNInstallation.ready(providerID: Self.identifier, capability: "content-filter-provider-systemextension")
         super.init()
         if !demo, ready {
             let request = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: Self.identifier, queue: .main)

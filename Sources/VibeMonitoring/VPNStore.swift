@@ -72,7 +72,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     private let client = VPNSubscriptionClient()
     private let signed: Bool
 
-    var engineAvailable: Bool {
+    static var includesVPN: Bool {
         #if VIBE_VPN
         return true
         #else
@@ -80,17 +80,20 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         #endif
     }
 
+    var engineAvailable: Bool { Self.includesVPN }
+
     init(demo: Bool) {
         self.demo = demo
         networkLock = NetworkLockStore(demo: demo)
-        signed = !demo && VPNInstallation.signingReady
+        signed = !demo && Self.includesVPN && VPNInstallation.signingReady
         super.init()
         lockObservation = networkLock.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         guard !demo else { state = .off; loadDemoRouting(); return }
         requested = UserDefaults.standard.bool(forKey: "vpnProtectionRequested")
+        state = requested || networkLock.wantsLock ? .unverified : .off
+        guard engineAvailable else { return }
         do { subscription = try VPNKeychain.loadSubscription() }
         catch { issue = "Saved subscription is unavailable. Unlock Keychain or import it again." }
-        state = requested || networkLock.wantsLock ? .unverified : .off
         loadRoutingAndHistory()
         if signed {
             let query = OSSystemExtensionRequest.propertiesRequest(forExtensionWithIdentifier: VPNInstallation.providerID, queue: .main)

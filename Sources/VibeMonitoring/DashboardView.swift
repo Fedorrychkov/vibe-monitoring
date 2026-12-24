@@ -99,6 +99,7 @@ struct DashboardView: View {
 
             if customizing {
                 LayoutEditor(store: layout)
+                    .onChange(of: layout.showWelcome) { if $0 { customizing = false } }
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
@@ -118,6 +119,9 @@ struct DashboardView: View {
                                         }
                                     }
                             }
+                            if layout.showWelcome {
+                                PanelGuide(layout: layout, demo: store.isDemo).id("panel-guide")
+                            }
                             ForEach(layout.layout.visible) { block in
                                 view(block, sections: remaining, promoted: !promoted.isEmpty).contextMenu { blockMenu(block) }
                             }
@@ -125,6 +129,9 @@ struct DashboardView: View {
                                 Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
                             }
                         }.padding(.horizontal, 20).padding(.bottom, 16)
+                    }
+                    .onChange(of: layout.showWelcome) { shown in
+                        if shown { reader.scrollTo("panel-guide", anchor: .top) }
                     }
                     .onChange(of: store.focusedSession?.id) { id in
                         if let id { reader.scrollTo(id, anchor: .top) }
@@ -200,14 +207,19 @@ struct DashboardView: View {
             Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") } label: {
                 Image(systemName: "gearshape")
             }.help("Settings")
-            Menu {
-                Button("Quit · keep current network mode") { NSApp.terminate(nil) }
-                Button("Quit and allow direct Internet…") {
-                    VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
-                        store.vpn.allowDirect(quit: true)
-                    }
-                }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
-            } label: { Image(systemName: "power") }.menuStyle(.borderlessButton).fixedSize().help("Quit and network access options")
+            if layout.layout.vpnAvailable {
+                Menu {
+                    Button("Quit · keep current network mode") { NSApp.terminate(nil) }
+                    Button("Quit and allow direct Internet…") {
+                        VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
+                            store.vpn.allowDirect(quit: true)
+                        }
+                    }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
+                } label: { Image(systemName: "power") }.menuStyle(.borderlessButton).fixedSize().help("Quit and network access options")
+            } else {
+                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
+                    .help("Quit VibeMonitoring").accessibilityLabel("Quit VibeMonitoring")
+            }
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 20).padding(.vertical, 10).background(.secondary.opacity(0.04))
@@ -254,7 +266,15 @@ private struct HiddenVPNAlert: View {
     var activeTurns: Int
 
     var body: some View {
-        if store.needsAttention { VPNView(store: store, activeTurns: activeTurns) }
+        if store.needsAttention {
+            if store.engineAvailable || store.demo {
+                VPNView(store: store, activeTurns: activeTurns)
+            } else {
+                Label("Protection was requested. Open the VPN edition to check VPN and Network Lock status.",
+                      systemImage: "exclamationmark.shield.fill")
+                    .font(.callout).foregroundStyle(.orange).padding(12).cardBackground()
+            }
+        }
     }
 }
 
@@ -537,6 +557,14 @@ extension CodexSession {
 
 @MainActor
 enum DemoPreview {
+    static func writeWelcome(to path: String) throws {
+        let monitor = MonitorStore(demo: true, startPolling: false)
+        monitor.vpn.failover = .none
+        monitor.layout.layout.vpnAvailable = VPNStore.includesVPN
+        monitor.layout.showWelcome = true
+        try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 650), to: path)
+    }
+
     static func writeDashboard(to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)
         monitor.refreshClaudeLimits()
@@ -561,7 +589,10 @@ enum DemoPreview {
 
     static func writeSettings(to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)
-        try render(PreferencesView(store: monitor, control: monitor.control, worktrees: monitor.worktrees, load: monitor.load), size: NSSize(width: 594, height: 634), to: path)
+        monitor.layout.layout.vpnAvailable = VPNStore.includesVPN
+        let view = PreferencesView(store: monitor, control: monitor.control, worktrees: monitor.worktrees, load: monitor.load)
+            .defaultAppStorage(UserDefaults(suiteName: UUID().uuidString)!)
+        try render(view, size: NSSize(width: 594, height: 634), to: path)
     }
 
     static func writeLayout(to path: String) throws {
