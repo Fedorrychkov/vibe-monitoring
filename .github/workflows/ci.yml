@@ -3,17 +3,28 @@ name: Swift checks
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS test host
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.runner && format('-{0}', inputs.runner) || '' }}
   cancel-in-progress: true
 
 jobs:
   test:
-    runs-on: macos-15
+    # Hosted ARM machines have repeatedly timed out before checkout.
+    # Run every test on Intel by default and keep native ARM runs available on demand.
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,3 +38,13 @@ jobs:
         run: bash scripts/build-app.sh
       - name: Compile optional VPN candidate without installing it
         run: bash scripts/build-vpn-app.sh
+      - name: Cross-compile both editions for Apple silicon
+        if: runner.arch == 'X64'
+        shell: bash
+        run: |
+          swift build -c release --arch arm64 --product VibeMonitoring
+          VIBE_BUILD_VPN=1 swift build -c release --arch arm64
+          bin="$(VIBE_BUILD_VPN=1 swift build -c release --arch arm64 --show-bin-path)"
+          for product in VibeMonitoring VibeTunnel VibeLock vibe-vpn-check; do
+            lipo -verify_arch arm64 "$bin/$product"
+          done
