@@ -4,13 +4,21 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-![VibeMonitoring components rendered with fictional demo data](docs/demo-preview.png)
+[Download 0.3.24 for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+
+**0.4.0 development preview** · Fictional sessions in the menu bar and the Projects dashboard
+
+<img src="docs/welcome-0.4.png" width="42%" alt="First run with a compact panel option and dashboard shortcut"> <img src="docs/projects-0.4.png" width="50%" alt="Projects with a waiting session, local changes and optional GitHub checks">
 
 VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to Quickping for read-only service monitoring. Quickping defaults to `https://quickping.tech`; self-hosted origins are supported. The server needs [the desktop integration endpoints](docs/quickping-integration.md).
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
 ## 0.4 development preview
+
+On first open, choose **Use compact view** for agents, usage and load or **Keep layout** for all available blocks. The sliders restore individual blocks. Hiding a block only changes the view. Choose the sources to monitor under **Settings → Agents**. Existing layouts are preserved.
+
+**Settings → Panel → Dashboard shortcut** can open the full dashboard from any app with Control–Option–V, M or D. The shortcut starts off. macOS registers only the chosen combination. If the combination is taken, the previous shortcut stays active. **Show guide** reopens the introduction.
 
 [Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data. This preview is separate from the 0.3.24 download.
 
@@ -62,7 +70,7 @@ cd vibe-monitoring
 open dist/VibeMonitoring.app
 ```
 
-The script builds and ad-hoc signs the monitoring-only `.app`. It does not install a helper, change login items or modify system networking. Ready-made downloads, when published, are listed on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). Experimental builds are labeled pre-release; drafts are visible only to maintainers. See [installation, release status and source builds](docs/releases.md). The VPN candidate has a separate build command and certificate requirements in [the VPN guide](docs/vpn.md).
+The script builds and ad-hoc signs the monitoring-only `.app`. It leaves out both VPN extensions and skips loading VPN credentials. A previous protection request still shows a warning. Use the VPN edition to check its status. It does not install a helper, change login items or modify system networking. Ready-made downloads, when published, are listed on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). Experimental builds are labeled pre-release; drafts are visible only to maintainers. See [installation, release status and source builds](docs/releases.md). The VPN candidate has a separate build command and certificate requirements in [the VPN guide](docs/vpn.md).
 
 Distribution is through this open-source repository and GitHub Releases only. The ready-to-install format is a Developer ID-signed, notarized DMG; there is no App Store release planned. People downloading that build will not need Xcode or an Apple Developer account.
 
@@ -149,7 +157,7 @@ Open the separate **Usage & costs** card below **Usage limits** and select **Tod
 - The local scanner skips `auth.json`, API keys, Claude/Cursor sign-in tokens and subscription links. TeamClaude authentication stays in the client process.
 - Agent folders are only written on explicit request: *Prune* (git worktree metadata) and the Claude status line bridge (`~/.claude/settings.json`).
 - Conversation text, command arguments and tool outputs are not displayed, persisted or uploaded. The JSONL files themselves contain these fields; the parser extracts only the metadata it needs.
-- Preferences store the selected Codex directory, notification toggle and non-secret Quickping server origin in macOS UserDefaults.
+- macOS UserDefaults stores panel layout, pinned and hidden identifiers, guide dismissal, shortcut choice, agent settings, notification preferences and the non-secret Quickping server origin.
 - VPN routing suggestions are off by default. When on, the app reads the active browser tab's address via Apple Events and the tunnel reads site names from Xray's log through a FIFO; both stay in memory for 30 minutes and are never written or sent. Connection history (`~/Library/Application Support/VibeMonitoring/vpn-history.json`) holds check results and server names only.
 - The VPN candidate stores the subscription in the user's Keychain. Before enabling a VPN configuration, the app resolves the selected server and sends its credentials to the system extension over XPC with signing requirements on both peers. The system extension writes credentials to the file-based System Keychain, accessible to its own signed code. VPN preferences contain a persistent Keychain reference, a non-secret node ID and validated server IP addresses; no subscription URLs or credential UUIDs are written there.
 - Claude Code permission prompts, only after you connect them, are passed to the app over a Unix socket that only your user can open. The complete tool input is shown on screen, kept in memory until answered, and never written to disk, logs or notifications. Messages you type for Codex are handed to the local `codex` command and not stored by the app.

@@ -34,7 +34,12 @@ Worktree discovery reuses the existing local Git scan. A new session can appear 
 
 ## 4. Prepare one release
 
-Keep the menu bar short. Use the dashboard for the fuller project view. Check permission prompts, optional features, first-run experience, a keyboard shortcut and a monitoring-only installation path. Test both build variants. Update README, release notes, screenshots and links together. Keep the 0.4 preview clearly marked until a signed, notarized package is available. The static landing page can be previewed locally without Firebase credentials. Hosting and publication are separate decisions.
+- [x] Add an inline guide and a compact layout. Keep existing preferences and show protection warnings in both editions.
+- [x] Register a single opt-in macOS shortcut for the full dashboard. Check initial registration, conflicts, opening, replacement and release in an isolated app.
+- [x] Build both editions from the shared version in `scripts/version.sh`. Set `VIBE_DIST_DIR` to an absolute path for separate staging. Verify ad-hoc signatures, extension inventory and matching build numbers.
+- [x] Refresh the [release notes](releases.md), README and fictional previews. Render with `--render-welcome-demo`, `--render-projects-demo` or `--render-settings-demo` followed by a PNG path.
+- [ ] Verify first launch and the shortcut on a physical keyboard with the menu closed. Check real permission prompts, sleep and wake, notifications and the VPN upgrade path on device.
+- [ ] Sign and notarize the distribution artifacts. Update public links only once the files are available. Firebase hosting is a separate decision.
 
 ## Optional analytics · design only
 

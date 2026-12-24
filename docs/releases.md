@@ -1,6 +1,23 @@
 # Downloads and source builds
 
 
+## 0.4.0 (build 30) · local preview
+
+The current download remains [0.3.24](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24). The 0.4.0 builds are for local testing. Distribution signing and notarization are pending.
+
+- Use the [first-run guide](welcome-0.4.png) to keep the current layout or switch to agents, usage and load. Reopen it in **Settings → Panel**. A global dashboard shortcut is optional and starts off.
+- After time away, review requests, interrupted turns and completions in the return summary. Select an entry to open its session.
+- Switch to [Projects](projects-0.4.png) in the dashboard to inspect local Git changes. Enable [GitHub PRs & CI](agents.md#github-prs-and-ci) per repository using an authenticated GitHub CLI.
+- Compare [usage by project](agents.md#usage-by-project) or model across today, seven days and 30 days. Dollar values estimate API usage. **Load** shows both one-core and whole-Mac CPU percentages.
+- Use [Agent diagnostics](agents.md#agent-diagnostics) to check a connection on demand and review processes with signs of prolonged activity. The checks leave processes and network routes alone.
+- The monitoring app excludes the VPN extensions and hides the associated controls. If a previous installation requested protection, open the VPN edition to verify it. Both editions use the same bundle ID and settings. Run one at a time.
+
+## 0.3.24 (build 29) · experimental pre-release
+
+[Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.24) · macOS 13 or later.
+
+**Usage by model** has its own panel block across providers. TeamClaude accounts stay with their provider. Refresh a compatible subscription to import [Happ route groups](vpn.md#happ-route-groups). Personal routes and routes marked **TCP only** stay manual. See [upgrade precautions](#install-a-downloaded-build).
+
 ## 0.3.23 (build 28) · experimental pre-release
 
 [Apple silicon download and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.3.23) · macOS 13 or later.
@@ -45,7 +62,7 @@ The `process-load` branch targets **0.3.19 (build 24)** in the monitoring app an
 
 Release files live on [GitHub Releases](https://github.com/Fedorrychkov/vibe-monitoring/releases). A release has a version tag, the matching source archives, a signed/notarized DMG and a SHA-256 checksum. Experimental builds are marked **Pre-release**. Drafts are visible only to repository maintainers until published.
 
-## Development candidate
+## Earlier development candidates
 
 The local `release/0.3.18` candidate targets **0.3.18 (build 23)**. It fixes a missed case in 0.3.17: active Claude Code `foreground` subagents are now counted alongside background subagents. A terminal response in the child transcript also closes its activity when metadata is not updated. The footer badge is now “subagents”, with separate foreground/background counters in the CLI.
 
@@ -80,7 +97,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.3.23
+git checkout v0.3.24
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
