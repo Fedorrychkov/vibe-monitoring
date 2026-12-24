@@ -9,6 +9,21 @@ final class SessionProjectTests: XCTestCase {
         return value
     }
 
+    func testMenuPreviewKeepsWaitingWorkingAndPinnedSessionsBeyondRecentLimit() throws {
+        var sessions = (1...8).map { session("recent-\($0)", "/repo", .completed) }
+        sessions.append(session("working", "/repo", .running))
+        sessions.append(session("waiting", "/repo", .attention, agent: .claude))
+        let layout = DashboardLayout(pinned: ["session:codex:recent-8"], muted: ["session:codex:recent-1"])
+        let sections = SessionSections(sessions: sessions, layout: layout, phase: { $0.phase })
+        let checkout = try XCTUnwrap(sections.projects(in: nil).first?.checkouts.first)
+        let priority = ["claude:waiting", "codex:working", "codex:recent-8"]
+        XCTAssertEqual(checkout.previewRows(recentLimit: 0).map(\.id), priority)
+        XCTAssertEqual(checkout.previewRows(recentLimit: 3).map(\.id),
+                       priority + ["codex:recent-2", "codex:recent-3", "codex:recent-4"])
+        XCTAssertEqual(checkout.rows.count, 9)
+        XCTAssertEqual(checkout.previewRows(recentLimit: 20).map(\.id), checkout.rows.map(\.id))
+    }
+
     func testProjectsKeepWorktreesAndSessionStatesSeparate() throws {
         let snapshot = DemoData.worktrees()
         let main = "/demo/projects/orbit-api"

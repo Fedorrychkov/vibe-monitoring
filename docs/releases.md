@@ -1,6 +1,11 @@
 # Downloads and source builds
 
 
+## 0.4.1 (build 31) · local preview
+
+- Switch **Status / Projects** in the menu bar panel. The **Dashboard** button opens the full view using the same grouping. The panel limits recent history per checkout with a button to reveal the rest.
+- Returning users get a dismissible **What’s new in 0.4** card. The **?** button opens the guide in place. Existing layouts stay intact unless you explicitly change them.
+
 ## 0.4.0 (build 30) · experimental pre-release
 
 [Download the signed Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.0) · macOS 13 or later.

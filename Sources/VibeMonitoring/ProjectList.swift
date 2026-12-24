@@ -5,6 +5,7 @@ struct ProjectList: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var worktrees: WorktreeStore
     let sections: SessionSections
+    let compact: Bool
 
     var body: some View {
         let snapshot = worktrees.enabled && worktrees.hasScanned ? worktrees.snapshot : nil
@@ -25,7 +26,7 @@ struct ProjectList: View {
             let names = Dictionary(grouping: projects, by: \.title)
             ForEach(projects) { project in
                 Divider()
-                ProjectSection(project: project, showPath: (names[project.title]?.count ?? 0) > 1, store: store, github: store.github)
+                ProjectSection(project: project, showPath: (names[project.title]?.count ?? 0) > 1, store: store, github: store.github, compact: compact)
             }
         }
     }
@@ -36,6 +37,8 @@ private struct ProjectSection: View {
     let showPath: Bool
     @ObservedObject var store: MonitorStore
     @ObservedObject var github: GitHubStore
+    let compact: Bool
+    @State private var allSessions: Set<String> = []
     @State private var expanded: Bool?
     @State private var openChanges: Set<String> = []
 
@@ -50,8 +53,8 @@ private struct ProjectSection: View {
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).frame(width: 10)
                     Text(showPath ? project.path ?? project.title : project.title)
-                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                    Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                    Text("\(rows.count)").monospacedDigit().foregroundStyle(.secondary).fixedSize()
                     Spacer(minLength: 2)
                     if waiting > 0 { Text(waiting == 1 ? "1 needs you" : "\(waiting) need you").foregroundStyle(.orange) }
                     if active > 0 { Text("\(active) working").foregroundStyle(.indigo) }
@@ -83,9 +86,17 @@ private struct ProjectSection: View {
                                 }
                             }
                         }
-                        ForEach(checkout.rows) { row in
+                        let preview = compact ? checkout.previewRows(recentLimit: 3) : checkout.rows
+                        let showAll = allSessions.contains(checkout.id)
+                        ForEach(showAll ? checkout.rows : preview) { row in
                             SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store,
                                        layout: store.layout, control: store.control, inProject: true)
+                        }
+                        if preview.count < checkout.rows.count {
+                            Button(showAll ? "Show fewer" : "Show \(checkout.rows.count - preview.count) more sessions") {
+                                allSessions.formSymmetricDifference([checkout.id])
+                            }
+                            .buttonStyle(.borderless).font(.caption).padding(.vertical, 3)
                         }
                     }
                     .padding(.leading, 14)
@@ -98,7 +109,7 @@ private struct ProjectSection: View {
     @ViewBuilder private func branch(_ tree: AgentWorktree) -> some View {
         HStack(spacing: 5) {
             Image(systemName: "arrow.triangle.branch")
-            Text(tree.branchTitle).lineLimit(1).truncationMode(.middle)
+            Text(tree.branchTitle).lineLimit(1).truncationMode(.middle).layoutPriority(-1).help(tree.branchTitle)
             Spacer(minLength: 4)
             if let status = tree.status {
                 if status.isDirty {
@@ -137,7 +148,10 @@ private struct ProjectSection: View {
 }
 
 extension DemoPreview {
-    static func writeProjects(to path: String) throws {
+    static func writeProjects(to path: String) throws { try renderProjects(path, popover: false) }
+    static func writePanelProjects(to path: String) throws { try renderProjects(path, popover: true) }
+
+    private static func renderProjects(_ path: String, popover: Bool) throws {
         let store = MonitorStore(demo: true, startPolling: false)
         store.vpn.failover = .none
         store.groupByProject = true
@@ -152,7 +166,8 @@ extension DemoPreview {
         waiting.stateChangedAt = waiting.lastActivity
         store.snapshot.sessions.removeAll { $0.phase == .attention || $0.id == "demo-stale" }
         store.snapshot.sessions.append(waiting)
-        try render(DashboardView(store: store), size: NSSize(width: 520, height: 860), to: path)
+        let size = popover ? NSSize(width: 440, height: 650) : NSSize(width: 520, height: 860)
+        try render(DashboardView(store: store, popover: popover), size: size, to: path)
     }
 
     static func writeCosts(to path: String) throws {

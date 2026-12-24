@@ -83,6 +83,8 @@ struct DashboardView: View {
                         Image(systemName: "stethoscope").foregroundStyle(store.load.findings.isEmpty ? Color.secondary : .orange)
                     }
                     .buttonStyle(.borderless).help("Agent diagnostics and process review").accessibilityLabel("Agent diagnostics")
+                    Button { layout.showGuide() } label: { Image(systemName: "questionmark.circle") }
+                        .buttonStyle(.borderless).help("Show panel guide").accessibilityLabel("Show panel guide")
                     Button { customizing = true } label: { Image(systemName: "slider.horizontal.3") }
                         .buttonStyle(.borderless).help("Choose, hide and reorder blocks").accessibilityLabel("Customize panel")
                 }
@@ -99,7 +101,7 @@ struct DashboardView: View {
 
             if customizing {
                 LayoutEditor(store: layout)
-                    .onChange(of: layout.showWelcome) { if $0 { customizing = false } }
+                    .onChange(of: layout.guide?.id) { if $0 != nil { customizing = false } }
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
@@ -119,19 +121,25 @@ struct DashboardView: View {
                                         }
                                     }
                             }
-                            if layout.showWelcome {
-                                PanelGuide(layout: layout, demo: store.isDemo).id("panel-guide")
+                            if let guide = layout.guide {
+                                PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind) {
+                                    if !layout.layout.isVisible(.agents) { layout.layout.setVisible(.agents, true) }
+                                    store.groupByProject = true
+                                    layout.finishWelcome()
+                                    DispatchQueue.main.async { reader.scrollTo(DashboardBlock.agents, anchor: .top) }
+                                }
+                                .id(guide.id)
                             }
                             ForEach(layout.layout.visible) { block in
-                                view(block, sections: remaining, promoted: !promoted.isEmpty).contextMenu { blockMenu(block) }
+                                view(block, sections: remaining, promoted: !promoted.isEmpty).id(block).contextMenu { blockMenu(block) }
                             }
                             if layout.layout.visible.isEmpty {
                                 Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
                             }
                         }.padding(.horizontal, 20).padding(.bottom, 16)
                     }
-                    .onChange(of: layout.showWelcome) { shown in
-                        if shown { reader.scrollTo("panel-guide", anchor: .top) }
+                    .onChange(of: layout.guide?.id) { id in
+                        if let id { reader.scrollTo(id, anchor: .top) }
                     }
                     .onChange(of: store.focusedSession?.id) { id in
                         if let id { reader.scrollTo(id, anchor: .top) }
@@ -172,7 +180,7 @@ struct DashboardView: View {
 
     @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections, promoted: Bool) -> some View {
         switch block {
-        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted, dashboard: !popover) { customizing = true }
+        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted, compact: popover) { customizing = true }
         case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
         case .limits: LimitsCard(store: store)
         case .usageByModel: UsageByModel(store: store)
@@ -201,8 +209,9 @@ struct DashboardView: View {
             }.help("Refresh journals and Quickping")
             if popover {
                 Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                }.help("Open dashboard")
+                    Label("Dashboard", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.caption.weight(.medium)).fixedSize()
+                }.foregroundStyle(.indigo).help("Open dashboard").accessibilityLabel("Open dashboard")
             }
             Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") } label: {
                 Image(systemName: "gearshape")
@@ -283,10 +292,10 @@ private struct AgentsBlock: View {
     @ObservedObject var layout: DashboardLayoutStore
     let sections: SessionSections
     let promoted: Bool
-    let dashboard: Bool
+    let compact: Bool
     let customize: () -> Void
     @State private var showsAll = false
-    private var projects: Bool { dashboard && store.groupByProject }
+    private var projects: Bool { store.groupByProject }
 
     private static let recentLimit = 5
 
@@ -295,15 +304,12 @@ private struct AgentsBlock: View {
             HStack {
                 Text(promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty
                      ? "No other sessions" : (promoted ? "Other sessions" : "Agents")).font(.system(size: 12, weight: .semibold))
-                if let agent = store.agentFilter { Text("only \(agent.title)").font(.caption2).foregroundStyle(.secondary) }
-                Spacer()
-                if dashboard {
-                    Picker("Group sessions", selection: $store.groupByProject) {
-                        Text("Status").tag(false)
-                        Text("Projects").tag(true)
-                    }
-                    .labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
+                Spacer(minLength: 3)
+                Picker("Group sessions", selection: $store.groupByProject) {
+                    Text("Status").tag(false)
+                    Text("Projects").tag(true)
                 }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
                 Menu {
                     Picker("Agent", selection: $store.agentFilter) {
                         Text("All agents").tag(AgentKind?.none)
@@ -319,6 +325,12 @@ private struct AgentsBlock: View {
                     .help("Filter agents").accessibilityLabel("Filter agents")
             }
 
+            if let agent = store.agentFilter {
+                Button { store.agentFilter = nil } label: {
+                    Label("Only \(agent.title)", systemImage: "xmark.circle.fill")
+                }.font(.caption).buttonStyle(.borderless).help("Show all agents")
+            }
+
             if !promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty && sections.mutedCount == 0 {
                 VStack(spacing: 6) {
                     Text("No sessions to show").font(.system(size: 12, weight: .semibold))
@@ -328,7 +340,7 @@ private struct AgentsBlock: View {
                 }.frame(maxWidth: .infinity).padding(.vertical, 20)
             }
             if projects {
-                ProjectList(store: store, worktrees: store.worktrees, sections: sections)
+                ProjectList(store: store, worktrees: store.worktrees, sections: sections, compact: compact)
             } else {
                 group("Needs you", sections.waiting)
                 group("Working", sections.working)
@@ -557,11 +569,14 @@ extension CodexSession {
 
 @MainActor
 enum DemoPreview {
-    static func writeWelcome(to path: String) throws {
+    static func writeWelcome(to path: String) throws { try writeGuide(.welcome, to: path) }
+    static func writeUpgrade(to path: String) throws { try writeGuide(.whatsNew, to: path) }
+
+    private static func writeGuide(_ kind: PanelIntroduction, to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)
         monitor.vpn.failover = .none
         monitor.layout.layout.vpnAvailable = VPNStore.includesVPN
-        monitor.layout.showWelcome = true
+        monitor.layout.guide = .init(kind: kind)
         try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 650), to: path)
     }
 

@@ -14,6 +14,12 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
+## 0.4.1 development preview
+
+Choose **Agents → Projects** directly in the menu bar panel. Switch back to **Status** at any time. The **Dashboard** button opens a larger window with the same grouping. The panel keeps active, waiting and pinned sessions visible in expanded projects and shows up to three other sessions per checkout. Select **Show more sessions** for the rest.
+
+Upgrading from 0.4.0 or earlier? **What’s new in 0.4** links straight to Projects. Close the card to dismiss it for the 0.4 series. **?** reopens the full guide. The published 0.4.0 build still has the grouping switch in the full dashboard.
+
 ## New in 0.4.0
 
 On first open, choose **Use compact view** for agents, usage and load or **Keep layout** for all available blocks. The sliders restore individual blocks. Hiding a block only changes the view. Choose the sources to monitor under **Settings → Agents**. Existing layouts are preserved.
@@ -22,7 +28,7 @@ On first open, choose **Use compact view** for agents, usage and load or **Keep 
 
 [Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data.
 
-Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent. The menu bar keeps its short status view.
+Open the full dashboard and switch **Agents → Projects** to see related sessions together. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent.
 
 For a GitHub.com project, expand the repository and enable **GitHub PRs & CI**. The app uses your installed, signed-in GitHub CLI to check each displayed commit. Select the CI result or PR number to open GitHub. See [matching rules and refresh intervals](docs/agents.md#github-prs-and-ci).
 

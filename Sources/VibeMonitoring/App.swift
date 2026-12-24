@@ -74,6 +74,8 @@ struct VibeMonitoringApp: App {
             }
         }
         for (flag, render) in [("--render-welcome-demo", DemoPreview.writeWelcome),
+                               ("--render-upgrade-demo", DemoPreview.writeUpgrade),
+                               ("--render-panel-projects-demo", DemoPreview.writePanelProjects),
                                ("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
                                ("--render-projects-demo", DemoPreview.writeProjects), ("--render-costs-demo", DemoPreview.writeCosts),
                                ("--render-return-demo", DemoPreview.writeReturn), ("--render-session-demo", DemoPreview.writeSelectedSession),

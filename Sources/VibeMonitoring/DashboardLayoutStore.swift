@@ -17,8 +17,13 @@ final class DashboardLayoutStore: ObservableObject {
     /// Sessions with open details; kept while a session moves between sections.
     @Published var openSessions: Set<String> = []
     private let demo: Bool
-    private static let welcomeKey = "panelGuideDismissed"
-    @Published var showWelcome: Bool
+    struct Guide: Identifiable {
+        let id = UUID()
+        let kind: PanelIntroduction
+    }
+    @Published var guide: Guide?
+
+    func showGuide() { guide = Guide(kind: .welcome) }
 
     var defaultLayout: DashboardLayout {
         var value = DashboardLayout()
@@ -29,10 +34,7 @@ final class DashboardLayoutStore: ObservableObject {
     init(demo: Bool) {
         self.demo = demo
         let saved = demo ? nil : UserDefaults.standard.data(forKey: Self.key)
-        let knownSettings = [Self.welcomeKey, Self.key, "disabledAgents", "codexHome", "teamClaudeEnabled",
-                             "quickpingServer", "vpnProtectionRequested", "networkLockRequested", "notifyOnFinish",
-                             "notifyOnAttention", "processLoadDisabled", "worktreesDisabled"]
-        showWelcome = !demo && !knownSettings.contains { UserDefaults.standard.object(forKey: $0) != nil }
+        guide = demo ? nil : PanelIntroduction.initial(in: .standard).map { Guide(kind: $0) }
         var initial = saved.flatMap { try? JSONDecoder().decode(DashboardLayout.self, from: $0) } ?? DashboardLayout()
         initial.vpnAvailable = demo || VPNStore.includesVPN
         layout = initial
@@ -40,8 +42,8 @@ final class DashboardLayoutStore: ObservableObject {
 
     func finishWelcome(compact: Bool = false) {
         if compact { layout.useCompactPanel() }
-        showWelcome = false
-        if !demo { UserDefaults.standard.set(true, forKey: Self.welcomeKey) }
+        guide = nil
+        if !demo { PanelIntroduction.dismiss(in: .standard) }
     }
 
     func isOpen(_ block: DashboardBlock, problem: Bool) -> Bool {

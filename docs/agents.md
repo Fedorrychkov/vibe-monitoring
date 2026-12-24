@@ -49,13 +49,13 @@ Known worktrees and their subfolders share a total under the main project folder
 
 ## GitHub PRs and CI
 
-Open **Dashboard → Agents → Projects**. Enable Worktrees in Settings if needed. For a recognized GitHub.com origin, expand a project and turn on **GitHub PRs & CI**. This applies to the local repository and matching origin until quit. Use the same checkbox to stop polling. A request already in flight may finish.
+Choose **Agents → Projects** in the menu bar panel (0.4.1+) or the full dashboard. Enable Worktrees in Settings if needed. For a recognized GitHub.com origin, expand a project and turn on **GitHub PRs & CI**. This applies to the local repository and matching origin until quit. Use the same checkbox to stop polling. A request already in flight may finish.
 
 The app uses the signed-in [GitHub CLI](https://cli.github.com/manual/gh_api) from a standard system, Homebrew or MacPorts location. Run `gh auth status --hostname github.com` to check your sign-in. Supported origins use HTTPS, `git@github.com:owner/repo.git` or `ssh://git@github.com/owner/repo.git`. Other hosts, custom SSH aliases and origins with embedded passwords are skipped.
 
 Each read-only [commit query](https://docs.github.com/en/graphql/reference/commits) uses the owner, repository and full local HEAD SHA. The check count is the total number of reported contexts. It includes commit statuses and check runs. PRs must match the base repository and either the [PR head](https://docs.github.com/en/graphql/reference/pulls) or the merge commit of a merged PR. The app checks up to 20 associated PRs and flags a truncated result. A missing commit, no reported checks, CI success and review approval have separate meanings. Uncommitted changes are outside CI coverage.
 
-While the project is expanded in the open dashboard, pending checks refresh after two minutes, other results after four, and failures to fetch after five. The refresh button requests an immediate update. The cache uses the repository and full SHA. Results older than five minutes or affected by a refresh error are marked stale. Local monitoring works without the CLI or a network connection.
+While the project is expanded in the open panel or dashboard, pending checks refresh after two minutes, other results after four, and failures to fetch after five. The refresh button requests an immediate update. The cache uses the repository and full SHA. Results older than five minutes or affected by a refresh error are marked stale. Local monitoring works without the CLI or a network connection.
 
 ## Agent diagnostics
 

@@ -16,7 +16,7 @@ Selecting an entry or an agent notification focuses that session in the dashboar
 
 ## 2. Projects and results · implemented in the development branch
 
-Switch **Agents → Projects** in the full dashboard. The menu bar keeps the status view. The project list uses the same visibility rules, session actions and attention signals. Projects waiting for input appear first. Recent projects start collapsed. The choice lasts for the current app run.
+In 0.4.1, switch **Agents → Projects** in the menu bar panel or the full dashboard. The two views share the selection. In the panel, expanded checkouts show active, waiting and pinned sessions plus up to three recent sessions. Expand the list to see more. The project list uses the same visibility rules, session actions and attention signals. Projects waiting for input appear first. Recent projects start collapsed. The choice lasts for the current app run.
 
 Worktree discovery reuses the existing local Git scan. A new session can appear under its folder until the next scan. If Worktrees is off, the view uses local folders alone. Missing paths appear under **Unknown project**. A checkout can show its branch, changed and untracked entries, and ahead or behind counts when known. Select the counts to see up to 50 Git status lines per checkout. A new untracked directory can occupy one line. The preview stays in memory and covers all contributors. It never opens the files.
 
@@ -37,7 +37,7 @@ Worktree discovery reuses the existing local Git scan. A new session can appear 
 - [x] Add an inline guide and a compact layout. Keep existing preferences and show protection warnings in both editions.
 - [x] Register a single opt-in macOS shortcut for the full dashboard. Check initial registration, conflicts, opening, replacement and release in an isolated app.
 - [x] Build both editions from the shared version in `scripts/version.sh`. Set `VIBE_DIST_DIR` to an absolute path for separate staging. Verify ad-hoc signatures, extension inventory and matching build numbers.
-- [x] Refresh the [release notes](releases.md), README and fictional previews. Render with `--render-welcome-demo`, `--render-projects-demo` or `--render-settings-demo` followed by a PNG path.
+- [x] Refresh the [release notes](releases.md), README and fictional previews. Render with `--render-welcome-demo`, `--render-upgrade-demo`, `--render-panel-projects-demo`, `--render-projects-demo` or `--render-settings-demo` followed by a PNG path.
 - [ ] Verify first launch and the shortcut on a physical keyboard with the menu closed. Check real permission prompts, sleep and wake, notifications and the VPN upgrade path on device.
 - [x] Sign and notarize the distribution artifacts. Update links for the GitHub pre-release. Firebase hosting is a separate decision.
 

@@ -7,6 +7,17 @@ public struct SessionProject: Identifiable, Sendable {
         public let worktree: AgentWorktree?
         public var id: String { worktree?.path ?? "folder" }
         public fileprivate(set) var rows: [SessionSections.Row]
+
+        /// Keep active and pinned sessions visible even in a checkout with a long history.
+        public func previewRows(recentLimit: Int) -> [SessionSections.Row] {
+            var remaining = recentLimit
+            return rows.filter { row in
+                if row.isPinned || row.phase == .running || row.phase == .attention { return true }
+                guard remaining > 0 else { return false }
+                remaining -= 1
+                return true
+            }
+        }
     }
 
     public let id: String
