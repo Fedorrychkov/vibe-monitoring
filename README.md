@@ -4,9 +4,9 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-[Download 0.4.1 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.1) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+[Download 0.4.2 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.2) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**0.4.1 Pre-release** · Fictional sessions in the menu bar panel
+**Menu bar preview** · Fictional sessions from 0.4.1
 
 <img src="docs/upgrade-0.4.1.png" width="46%" alt="Upgrade card and the Status view"> <img src="website/public/current.png" width="46%" alt="Projects in the menu bar panel with local changes and optional GitHub checks">
 
@@ -14,7 +14,11 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-## New in 0.4.1
+## New in 0.4.2
+
+**Agents → Projects** groups past T3 sessions under the original repository when their worktrees are gone. **Usage & costs → Projects** uses the same mapping. Cursor sessions can now find projects even when the account name contains a dot. Keep Worktrees enabled for [local project matching](docs/agents.md#project-matching-in-042).
+
+## Using the menu bar panel
 
 Choose **Agents → Projects** directly in the menu bar panel. Switch back to **Status** at any time. The **Dashboard** button opens a larger window with the same grouping. The panel keeps active, waiting and pinned sessions visible in expanded projects and shows up to three other sessions per checkout. Select **Show more sessions** for the rest.
 

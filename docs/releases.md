@@ -1,6 +1,16 @@
 # Downloads and source builds
 
 
+## 0.4.2 (build 32) · experimental pre-release
+
+[Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.2) · macOS 13 or later.
+
+- **Agents → Projects** and **Usage & costs → Projects** can recover the parent repository of a removed T3 worktree. Expand a project to see **T3 · project history**. Branch status stays with live checkouts.
+- Cursor project matching now handles dots in account names and can recover missing paths from local workspace records. See [matching rules](agents.md#project-matching-in-042).
+- The first usage report regroups cached events when project discovery finishes. Token counts and estimates stay the same.
+
+The app and disk image are Developer ID signed and notarized by Apple. The optional VPN and Network Lock components both carry build 32. See the [upgrade precautions](#install-a-downloaded-build).
+
 ## 0.4.1 (build 31) · experimental pre-release
 
 [Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.1) · macOS 13 or later.
@@ -108,7 +118,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.4.1
+git checkout v0.4.2
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
