@@ -135,3 +135,39 @@ struct ProjectLocations {
         return nil
     }
 }
+
+/// Activity filters span all projects. Navigating to a project always opens its history.
+public enum WorkSelection: Equatable, Sendable {
+    case all, project(String), activity(WorkScope)
+
+    public var project: String? {
+        get { if case let .project(id) = self { return id }; return nil }
+        set { self = newValue.map(Self.project) ?? .all }
+    }
+
+    public var scope: WorkScope? {
+        get { if case let .activity(filter) = self { return filter }; return nil }
+        set {
+            if let newValue { self = .activity(newValue) }
+            else if scope != nil { self = .all }
+        }
+    }
+
+    /// The original sections remain the source of the project sidebar, including
+    /// sessions promoted to cards. Only the board omits those duplicate rows.
+    public func board(_ sections: SessionSections, promoted: Set<String>) -> SessionSections {
+        let visible = sections.excluding(promoted)
+        return scope?.apply(to: visible) ?? visible
+    }
+}
+
+public enum WorkScope: String, CaseIterable, Sendable {
+    case waiting = "Your turn", working = "Working", results = "New"
+    public func apply(to source: SessionSections) -> SessionSections {
+        var copy = source
+        if self != .waiting { copy.waiting = []; copy.check = [] }
+        if self != .working { copy.working = [] }
+        copy.recent = self == .results ? source.newResults : []
+        return copy
+    }
+}

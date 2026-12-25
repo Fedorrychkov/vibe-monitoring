@@ -169,3 +169,24 @@ extension SessionProjectTests {
         XCTAssertNil(cursor.projectPath)
     }
 }
+
+extension SessionProjectTests {
+    func testActivityFilterDoesNotReplaceProjectHistoryWithManualFolders() {
+        let catalog = SessionSections(sessions: [
+            session("history", "/older", .completed), session("active", "/current", .running)
+        ], phase: { $0.phase })
+        var work = WorkSelection.activity(.results)
+        XCTAssertTrue(work.board(catalog, promoted: []).all.isEmpty)
+        let projects = catalog.projects(in: nil, folders: ["/manual"])
+        XCTAssertEqual(projects.map(\.path), ["/current", "/older", "/manual"])
+        work.project = projects[1].id
+        XCTAssertNil(work.scope)
+        XCTAssertEqual(work.board(catalog, promoted: ["codex:active"]).all.map(\.id), ["codex:history"])
+        work.scope = .working
+        XCTAssertNil(work.project)
+        XCTAssertEqual(work.board(catalog, promoted: []).all.map(\.id), ["codex:active"])
+        work.project = nil
+        XCTAssertEqual(work, .all)
+        XCTAssertEqual(work.board(catalog, promoted: []).all.count, 2)
+    }
+}

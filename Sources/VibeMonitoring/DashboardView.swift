@@ -32,18 +32,17 @@ struct DashboardView: View {
     @State private var dashboardID = UUID()
     @State private var customizing = false
     @State private var selection: String?
-    @State private var scope: WorkScope?
+    @State private var work: WorkSelection
     @State private var stepIDs: [String] = []
     @ObservedObject private var worktrees: WorktreeStore
     @ObservedObject private var vpn: VPNStore
-    @State private var project: String?
     var popover = false
 
     init(store: MonitorStore, popover: Bool = false, project: String? = nil) {
         self.store = store
         self.popover = popover
         let last = !popover && store.remembersProject ? UserDefaults.standard.string(forKey: "lastDashboardProject") : nil
-        _project = State(initialValue: project ?? last)
+        _work = State(initialValue: (project ?? last).map(WorkSelection.project) ?? .all)
         layout = store.layout
         control = store.control
         worktrees = store.worktrees
@@ -54,8 +53,7 @@ struct DashboardView: View {
         let sections = store.sections
         // A request card names its session; the same row below it would count twice.
         let promoted = Set(control.pending.map(\.identity) + [store.focusedSession?.identity].compactMap { $0 })
-        let visible = sections.excluding(promoted)
-        let list = scope?.apply(to: visible) ?? visible
+        let list = work.board(sections, promoted: promoted)
         VStack(spacing: 0) {
             header(sections)
             if let issue = store.snapshot.issue {
@@ -71,7 +69,7 @@ struct DashboardView: View {
             } else {
                 GeometryReader { space in
                     if !popover, space.size.width >= 860 {
-                        WideDashboard(store: store, layout: layout, github: store.github, sections: list, scope: scope, project: $project, selection: selection,
+                        WideDashboard(store: store, layout: layout, github: store.github, catalog: sections, sections: list, scope: work.scope, project: $work.project, selection: selection,
                                       cards: { cards(sections) }, block: { tab in blocks(tab, sections: list) })
                     } else {
                         VStack(spacing: 0) {
@@ -89,12 +87,9 @@ struct DashboardView: View {
             stepIDs = ids
             if let selection, !ids.contains(selection) { self.selection = nil }
         }
-        .onChange(of: scope) { _ in
-            selection = nil
-            project = nil
-        }
-        .onChange(of: store.workspace.home.counts) { enabled in if !enabled { scope = nil } }
-        .onChange(of: project) { value in
+        .onChange(of: work.scope) { _ in selection = nil }
+        .onChange(of: store.workspace.home.counts) { enabled in if !enabled { work.scope = nil } }
+        .onChange(of: work.project) { value in
             selection = nil
             if !popover, store.remembersProject { UserDefaults.standard.set(value, forKey: "lastDashboardProject") }
         }
@@ -109,7 +104,7 @@ struct DashboardView: View {
             guard id != nil else { return }
             selection = nil
             customizing = false
-            project = nil
+            work = .all
             store.tab = .work
         }
         .onAppear { store.openDashboards.insert(dashboardID) }
@@ -147,7 +142,7 @@ struct DashboardView: View {
         ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) {
             PermissionCard(request: $0, control: control, title: title(of: $0, in: sections))
         }
-        WorkspaceSummary(store: store, sections: sections, scope: $scope)
+        WorkspaceSummary(store: store, sections: sections, scope: $work.scope)
         if let guide = layout.guide {
             PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind).id(guide.id)
         }

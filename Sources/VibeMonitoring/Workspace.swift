@@ -66,17 +66,9 @@ extension DashboardTab {
     }
 }
 
-enum WorkScope: String, CaseIterable {
-    case waiting = "Your turn", working = "Working", results = "New"
+extension WorkScope {
     var tint: Color { self == .waiting ? .attention : self == .working ? .indigo : .good }
     var icon: String { self == .waiting ? "hand.raised.fill" : self == .working ? "bolt.fill" : "tray.fill" }
-    func apply(to source: SessionSections) -> SessionSections {
-        var copy = source
-        if self != .waiting { copy.waiting = []; copy.check = [] }
-        if self != .working { copy.working = [] }
-        copy.recent = self == .results ? source.newResults : []
-        return copy
-    }
 }
 
 struct WorkspaceSummary: View {
@@ -123,6 +115,14 @@ struct WorkspaceSummary: View {
                     ForEach(WorkScope.allCases, id: \.self) { item in
                         count(item, item.apply(to: sections).all.count)
                     }
+                }
+            }
+            if let scope {
+                HStack {
+                    Label("Only showing · " + scope.rawValue, systemImage: "line.3.horizontal.decrease.circle")
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Show all sessions") { self.scope = nil }
                 }
             }
             if showProducts {
@@ -176,7 +176,7 @@ struct WorkspaceSummary: View {
             .background(color.opacity(active ? 0.18 : 0.08), in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(color.opacity(active ? 0.75 : 0)))
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(active ? "Show all sessions" : "Filter all projects by \(item.rawValue.lowercased())")
+        }.buttonStyle(.plain).disabled(amount == 0 && !active).help(active ? "Show all sessions" : "Filter all projects by \(item.rawValue.lowercased())")
             .accessibilityAddTraits(active ? .isSelected : [])
     }
 

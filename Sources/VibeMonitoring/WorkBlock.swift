@@ -114,6 +114,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var layout: DashboardLayoutStore
     @ObservedObject var github: GitHubStore
+    let catalog: SessionSections
     let sections: SessionSections
     let scope: WorkScope?
     @Binding var project: String?
@@ -122,7 +123,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     @ViewBuilder let block: (DashboardTab) -> Blocks
 
     var body: some View {
-        let projects = layout.layout.isVisible(.agents) ? store.projects(sections) : []
+        let projects = layout.layout.isVisible(.agents) ? store.projects(catalog) : []
         let current = projects.first { $0.id == project }
         HStack(spacing: 0) {
             sidebar(projects)
@@ -162,7 +163,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     private func sidebar(_ projects: [SessionProject]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
-                item("All projects", icon: "square.grid.2x2", on: store.activeTab == .work && project == nil, waiting: sections.waiting.count) { store.tab = .work; project = nil }
+                item("All projects", icon: "square.grid.2x2", on: store.activeTab == .work && project == nil, waiting: catalog.waiting.count) { store.tab = .work; project = nil }
                 Text("Projects").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
                 ForEach(projects) { value in
                     item(value.title, on: store.activeTab == .work && project == value.id, waiting: value.count(.attention), working: value.count(.running)) {
@@ -214,7 +215,8 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
 
     @ViewBuilder private func work(_ current: SessionProject?, projects: [SessionProject]) -> some View {
         let context = rowContexts(current.map { [$0] } ?? projects)
-        let rows = current?.rows ?? sections.all
+        let visible = Set(sections.all.map(\.id))
+        let rows = current?.rows.filter { visible.contains($0.id) } ?? sections.all
         WorkBar(store: store, sections: sections, results: rows.filter(\.isNew)) { SettingsTab.panel.open(openWindow) }
         if let current {
             Text(current.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
@@ -229,7 +231,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                 lane("In progress", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", context: context)
             }
             if scope == nil || scope == .results {
-                lane("To review", review, color: .good, empty: "No results yet", context: context)
+                lane(scope == .results ? "New results" : "To review", review, color: .good, empty: scope == .results ? "No unread results" : "No results yet", context: context)
             }
         }
     }
