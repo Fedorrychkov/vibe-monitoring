@@ -110,15 +110,14 @@ struct ProductsView: View {
                     TextField("New product", text: $name).textFieldStyle(.roundedBorder).onSubmit(create)
                     Button(action: create) { Image(systemName: "plus") }.disabled(name.isEmpty)
                 }
-                if !store.isDemo {
+                if !store.isDemo, !library.products.isEmpty {
                     newFromFolder
-                    if !library.products.isEmpty {
-                        Menu("Open from Work") {
-                            ForEach(workFolders, id: \.self) { path in
-                                Button(path) { library.add([path]) }
-                            }
-                        }.disabled(workFolders.isEmpty)
-                    }
+                    let paths = workFolders
+                    Menu("Open from Work") {
+                        ForEach(paths, id: \.self) { path in
+                            Button(path) { library.add([path]) }
+                        }
+                    }.disabled(paths.isEmpty)
                 }
                 Divider().padding(.vertical, 4)
                 ScrollView {
@@ -144,7 +143,7 @@ struct ProductsView: View {
                 ProductDetail(store: store, library: library, openChat: openChat, product: product).id(product.id)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    LazyVStack(alignment: .leading, spacing: 16) {
                         Label("Start with a project folder", systemImage: "folder.badge.plus").font(.title2.bold())
                         Text("Choose a folder to create a product. Add more repositories to it later, or start with a name on the left.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -217,6 +216,7 @@ private struct ProductDetail: View {
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 Spacer()
+                ProductChatButton(chat: store.control.chat, product: product, openChat: openChat)
                 if !store.isDemo {
                     Button { library.chooseFolders(in: store.workspace, for: product) } label: {
                         Label("Add folder…", systemImage: "folder.badge.plus")

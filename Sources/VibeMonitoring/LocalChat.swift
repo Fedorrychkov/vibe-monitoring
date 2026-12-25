@@ -15,6 +15,8 @@ final class ChatSession: ObservableObject {
     private var running: CommandRunner.Request?
     private var cancelled = false
 
+    var hasContent: Bool { pending || !conversation.exchanges.isEmpty || !draft.isEmpty }
+
     func clear() {
         guard !pending else { return }
         issue = nil
@@ -68,6 +70,34 @@ final class ChatSession: ObservableObject {
     }
 }
 
+struct ProductChatButton: View {
+    @ObservedObject var chat: ChatSession
+    let product: ProductBook
+    let openChat: () -> Void
+    @State private var confirm = false
+
+    var body: some View {
+        Button {
+            if chat.productID == product.id { openChat() }
+            else if chat.hasContent { confirm = true }
+            else { start() }
+        } label: { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
+        .help("Open chat for this product. Notes are optional.")
+        .confirmationDialog("Another conversation is open. Starting a new one clears its messages and draft.",
+                            isPresented: $confirm, titleVisibility: .visible) {
+            Button("View current chat", action: openChat)
+            if !chat.pending { Button("Clear and start with \(product.name)", role: .destructive, action: start) }
+        }
+    }
+
+    private func start() {
+        guard !chat.pending else { return }
+        chat.clear()
+        chat.productID = product.id
+        openChat()
+    }
+}
+
 struct LocalChat: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var control: AgentControlStore
@@ -75,43 +105,88 @@ struct LocalChat: View {
     @ObservedObject var library: ProductLibrary
     @ObservedObject var vpn: VPNStore
     @State private var preview: ChatSession.Preview?
-    @State private var binary: String?
+    @State private var binaries: [LocalAssistant: String]?
+    @State private var confirmingClear = false
+    @State private var discovery = UUID()
+    private var binary: String? { binaries?[chat.agent] }
     @FocusState private var typing: Bool
     private var selected: ProductBook? { library.products.first { $0.id == chat.productID } }
-    private var hasContent: Bool { !chat.conversation.exchanges.isEmpty || !chat.draft.isEmpty }
+
+    private var choices: some View {
+        HStack {
+            Picker("Agent", selection: $chat.agent) {
+                ForEach(LocalAssistant.allCases, id: \.self) { assistant in
+                    let missing = binaries != nil && binaries?[assistant] == nil
+                    Text(assistant.rawValue + (missing ? " · missing" : "")).tag(assistant)
+                }
+            }.frame(maxWidth: 216).disabled(!chat.conversation.exchanges.isEmpty)
+            Picker("Product", selection: $chat.productID) {
+                Text("No product").tag(UUID?.none)
+                if selected == nil, let id = chat.productID { Text("Deleted product").tag(Optional(id)) }
+                ForEach(library.products) { Text($0.name).tag(Optional($0.id)) }
+            }.frame(maxWidth: 300).disabled(chat.hasContent)
+                .onChange(of: chat.productID) { _ in chat.includeNotes = false }
+            Spacer()
+            Button("New chat…") { confirmingClear = true }
+                .disabled(!chat.hasContent)
+                .confirmationDialog("Clear this conversation and draft?", isPresented: $confirmingClear, titleVisibility: .visible) {
+                    Button("Clear and start over", role: .destructive) { chat.clear(); chat.productID = nil; typing = true }
+                }
+        }.disabled(chat.pending)
+    }
+
+    private var introduction: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "bubble.left.and.bubble.right").font(.title2).foregroundStyle(.indigo)
+            Text(selected.map { "Chat about " + $0.name } ?? "Ask a local agent").font(.title2.bold()).lineLimit(1)
+            Text("Start a separate text conversation here. Find existing agent sessions in Work.")
+            Text(selected == nil
+                 ? "Paste a snippet, or select a product before typing to attach notes. No project files are attached."
+                 : "Paste a snippet or attach notes. The agent starts in an empty folder without your repository.")
+                .foregroundStyle(.secondary)
+            HStack {
+                ForEach(["Plan the next step", "Review a change", "Identify open questions"], id: \.self) { prompt in
+                    Button(prompt) { chat.draft = prompt + "\n"; typing = true }.disabled(!chat.draft.isEmpty || chat.pending)
+                }
+            }
+        }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 16)
+    }
+
+    @ViewBuilder private var connection: some View {
+        if store.isDemo {
+            Text("Preview only · Sending is disabled.").foregroundStyle(.secondary)
+        } else if binaries == nil {
+            Text("Looking for local agents…").foregroundStyle(.secondary)
+        } else if binary == nil {
+            HStack {
+                Text(chat.agent == .team ? "TeamClaude needs Claude Code and a recognized T3 wrapper." : "Agent not found. Choose another or check its path in Dev Doctor.")
+                    .foregroundStyle(Color.attention)
+                Button("Check again") { binaries = nil; discovery = UUID() }
+                Button("Dev Doctor") { store.workspace.developmentPage = .doctor }
+            }
+        } else if !vpn.mayPollServices {
+            HStack {
+                Text("Sending paused until network access is confirmed.").foregroundStyle(Color.attention)
+                if control.localChat { Button("Disable chat") { control.localChat = false } }
+            }
+        } else {
+            HStack {
+                Toggle("Enable chat until quit", isOn: $control.localChat).toggleStyle(.switch).controlSize(.small)
+                Text("Review each message before sending. Your provider may use your plan.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Picker("Agent", selection: $chat.agent) {
-                    ForEach(LocalAssistant.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.frame(maxWidth: 216).disabled(!chat.conversation.exchanges.isEmpty)
-                Picker("Product", selection: $chat.productID) {
-                    Text("No product").tag(UUID?.none)
-                    ForEach(library.products) { Text($0.name).tag(Optional($0.id)) }
-                }.frame(maxWidth: 300).disabled(hasContent)
-                Spacer()
-                Button("Clear chat") { chat.clear() }
-            }.disabled(chat.pending)
-            Toggle("Allow new CLI requests until VibeMonitoring quits", isOn: $control.localChat).disabled(store.isDemo)
-            Text("Each send starts a new CLI process in an empty folder. Your CLI may contact its provider and use your plan. Chat stays in app memory. To switch agents or products, clear the chat first.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 10) {
+            choices
+            connection
+            Divider()
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        if chat.conversation.exchanges.isEmpty {
-                            VStack(spacing: 12) {
-                                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 30)).foregroundStyle(.indigo)
-                                Text("Start a conversation").font(.title2.bold())
-                                Text("Ask about a decision or paste a change for review. No repository is attached.")
-                                    .foregroundStyle(.secondary)
-                                HStack {
-                                    ForEach(["Plan the next step", "Review a change", "Identify open questions"], id: \.self) { prompt in
-                                        Button(prompt) { chat.draft = prompt + "\n"; typing = true }.disabled(!chat.draft.isEmpty)
-                                    }
-                                }
-                            }.frame(maxWidth: .infinity).padding(.vertical, 58)
-                        }
+                        if chat.conversation.exchanges.isEmpty { introduction }
                         ForEach(chat.conversation.exchanges) { turn in
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(turn.question).fontWeight(.medium).foregroundStyle(.indigo)
@@ -125,20 +200,30 @@ struct LocalChat: View {
                 }
             }
             if let issue = chat.issue { Text(issue).foregroundStyle(Color.attention) }
-            if store.isDemo { Text("Preview only · Sending is disabled.").foregroundStyle(.secondary) }
-            else if binary == nil { Text("CLI not found in recognized paths. TeamClaude needs its T3 wrapper and Claude Code.").foregroundStyle(Color.attention) }
-            else if !vpn.mayPollServices { Text("Sending paused until network access is confirmed.").foregroundStyle(Color.attention) }
             HStack {
-                if selected != nil { Toggle("Attach product notes", isOn: $chat.includeNotes) }
+                if let selected {
+                    Toggle("Attach product name & notes (\(selected.notes.count))", isOn: $chat.includeNotes)
+                }
                 if !chat.conversation.exchanges.isEmpty { Toggle("Include up to 4 previous turns", isOn: $chat.includeHistory) }
                 Spacer()
-                Button { typing = true } label: { Label("Use macOS Dictation shortcut", systemImage: "mic") }
-                    .buttonStyle(.borderless).help("Focus the message here, then press your Mac’s Dictation shortcut.")
+                Text("Chat stays in memory until cleared or quit").foregroundStyle(.secondary)
             }.font(.caption).disabled(chat.pending)
-            TextEditor(text: $chat.draft).focused($typing).font(.body).frame(height: 78).padding(6)
-                .background(.background, in: RoundedRectangle(cornerRadius: 8)).disabled(chat.pending)
+            TextEditor(text: $chat.draft).focused($typing).font(.body).frame(height: 76)
+                .overlay(alignment: .topLeading) {
+                    if chat.draft.isEmpty {
+                        Text("Message \(chat.agent.rawValue)…").foregroundStyle(.secondary)
+                            .padding(.horizontal, 5).padding(.top, 1).allowsHitTesting(false)
+                    }
+                }
+                .accessibilityLabel("Message").padding(6).background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .disabled(chat.pending)
             HStack {
-                if let binary { Text(binary).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle) }
+                if let binary {
+                    Label("CLI found · Login unverified", systemImage: "terminal").font(.caption).foregroundStyle(.secondary).help(binary)
+                }
+                if chat.hasContent && !chat.pending {
+                    Text("Use New chat to switch products.").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if chat.pending {
                     ProgressView().controlSize(.small)
@@ -150,12 +235,19 @@ struct LocalChat: View {
                             preview = .init(agent: chat.agent, binary: binary, question: chat.draft, input: input)
                         }
                     }.buttonStyle(.borderedProminent)
-                        .disabled(!control.localChat || !vpn.mayPollServices || binary == nil || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(store.isDemo || !control.localChat || !vpn.mayPollServices || binary == nil || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }.padding(20)
-        .onAppear { if !store.isDemo { binary = chat.agent.executable() } }
-        .onChange(of: chat.agent) { _ in binary = chat.agent.executable() }
+        .task(id: discovery) {
+            guard !store.isDemo else { return }
+            let found = await Task.detached(priority: .utility) {
+                var paths: [LocalAssistant: String] = [:]
+                for assistant in LocalAssistant.allCases { paths[assistant] = assistant.executable() }
+                return paths
+            }.value
+            if !Task.isCancelled { binaries = found }
+        }
         .sheet(item: $preview) { request in
             VStack(alignment: .leading, spacing: 14) {
                 Text("Send to \(request.agent.rawValue)?").font(.title2.bold())

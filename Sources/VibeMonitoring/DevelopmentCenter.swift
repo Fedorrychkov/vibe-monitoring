@@ -4,7 +4,8 @@ import VibeMonitoringCore
 
 struct DevelopmentCenter: View {
     @ObservedObject var store: MonitorStore
-    enum Page: String, CaseIterable {
+    @StateObject private var scans = ToolScans()
+    enum Page: String, CaseIterable, Sendable {
         case products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
     }
     private var page: Page { store.workspace.developmentPage }
@@ -43,7 +44,7 @@ struct DevelopmentCenter: View {
             Divider()
             if page == .products { ProductsView(store: store, library: store.workspace.library) { store.workspace.developmentPage = .chat } }
             else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
-            else { ToolBrowser(store: store, page: page, library: store.workspace.library) }
+            else { ToolBrowser(store: store, page: page, library: store.workspace.library, scans: scans).id(page) }
         }.background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -141,16 +142,43 @@ private struct ToolReport: Sendable {
     }
 }
 
+/// Retain the last snapshot while this window is open. A slow lsof must
+/// neither block another tab nor write its result into that tab.
+@MainActor
+private final class ToolScans: ObservableObject {
+    typealias Page = DevelopmentCenter.Page
+    @Published private(set) var reports: [Page: ToolReport] = [:]
+    @Published private(set) var running: Set<Page> = []
+
+    func read(_ page: Page, store: MonitorStore) {
+        guard !store.isDemo else { reports[page] = .sample(page); return }
+        guard running.insert(page).inserted else { return }
+        var paths: [String] = []
+        if page == .doctor {
+            var seen = Set<String>()
+            let linked = store.workspace.library.products.flatMap(\.folders)
+            let recent = store.projects(store.sections).compactMap(\.path)
+            paths = (store.workspace.home.folders.reversed() + linked + recent).filter { seen.insert($0).inserted }
+        }
+        let codex = NSString(string: store.codexHome).expandingTildeInPath
+        Task { [weak self] in
+            let snapshot = await ToolReport.scan(page, folders: paths, codex: codex)
+            self?.reports[page] = snapshot
+            self?.running.remove(page)
+        }
+    }
+}
+
 private struct ToolBrowser: View {
     @ObservedObject var store: MonitorStore
     let page: DevelopmentCenter.Page
     @ObservedObject var library: ProductLibrary
-    @State private var reports: [DevelopmentCenter.Page: ToolReport] = [:]
-    @State private var busy = false
+    @ObservedObject var scans: ToolScans
     @State private var query = ""
 
     var body: some View {
-        let report = reports[page] ?? ToolReport()
+        let report = scans.reports[page] ?? ToolReport()
+        let busy = scans.running.contains(page)
         let ports = report.ports.filter { matches("\($0.process) \($0.pid) \($0.port) \($0.directory ?? "")") }
         let entries = report.entries.filter { matches($0.title + " " + $0.detail) }
         VStack(alignment: .leading, spacing: 14) {
@@ -159,15 +187,24 @@ private struct ToolBrowser: View {
                 if let date = report.date { Text(date, style: .time).foregroundStyle(.secondary) }
                 Spacer()
                 TextField("Filter", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
-                Button(busy ? "Reading…" : "Refresh") { refresh() }.disabled(busy || store.isDemo)
+                if busy { ProgressView().controlSize(.small) }
+                Button("Refresh") { scans.read(page, store: store) }.disabled(busy || store.isDemo)
             }
             Text(hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if let issue = report.issue { Text(issue).foregroundStyle(Color.attention) }
                     else if entries.isEmpty && ports.isEmpty {
-                        Text(report.date == nil ? "Choose Refresh to read a local snapshot." : "No matching items in this snapshot.")
-                            .foregroundStyle(.secondary).padding(.vertical, 30)
+                        VStack(spacing: 10) {
+                            if report.date == nil {
+                                Text("Reading local data…")
+                            } else if !query.isEmpty {
+                                Text("Nothing matches this filter.")
+                                Button("Clear filter") { query = "" }
+                            } else {
+                                Text(emptyMessage)
+                            }
+                        }.frame(maxWidth: .infinity).foregroundStyle(.secondary).padding(.vertical, 30)
                     }
                     ForEach(ports) { port in
                         listener(port)
@@ -199,11 +236,21 @@ private struct ToolBrowser: View {
                     }
                 }
             }
-        }.padding(20).onChange(of: page) { _ in query = "" }
-        .onAppear {
-            if store.isDemo {
-                for item in DevelopmentCenter.Page.allCases { reports[item] = .sample(item) }
-            }
+        }.padding(20)
+        .task(id: page) {
+            // Skip tabs that were just passed through. No timer or background probes.
+            if !store.isDemo { try? await Task.sleep(nanoseconds: 120_000_000) }
+            guard !Task.isCancelled else { return }
+            scans.read(page, store: store)
+        }
+    }
+
+    private var emptyMessage: String {
+        switch page {
+        case .ports: return "No loopback or wildcard TCP listeners found for your user."
+        case .doctor: return "No development tools found in the checked paths."
+        case .tools: return "No MCP servers or skills found in supported user configurations."
+        default: return ""
         }
     }
 
@@ -214,17 +261,6 @@ private struct ToolBrowser: View {
         case .ports: return "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server."
         case .doctor: return "Common app paths, nvm installs and numeric .nvmrc files in up to 80 folders. No shell or version scripts run."
         case .tools: return "Names from user configs and skill folders. This list can be incomplete. No server starts, credentials or connection checks."
-        }
-    }
-
-    private func refresh() {
-        let target = page
-        let paths = Array(Set(store.workspace.home.folders + store.projects(store.sections).compactMap(\.path))).sorted()
-        let codex = NSString(string: store.codexHome).expandingTildeInPath
-        busy = true
-        Task {
-            reports[target] = await ToolReport.scan(target, folders: paths, codex: codex)
-            busy = false
         }
     }
 
