@@ -1,26 +1,34 @@
-# Harness · local 0.5.14 (48)
+# Harness · local 0.5.15 (49)
 
 Open **Dev Center → Products**, link a local Git root and choose **Harness**. Use **Code task** to create a change, or **Review existing changes** for a staged patch or the last commit.
 
-## Try a code task
+## Try an autonomous task
 
-For example, suppose a project search hides the entire sidebar when there are no matches. The product needs to keep the project list visible while filtering the task board.
+Choose **Code task → Autonomous**, pick a repository and describe an observable result. Try this example with a project that has a sidebar and a task filter.
 
-1. Choose the repository, select **Fix a bug** and adapt the example. Ask for the two-project regression test. **Create worktree** checks out the selected branch’s last commit. Uncommitted edits stay in the original folder. **From Pipeline** copies the current instruction into a draft when there is an active step.
-2. **Implement** lets you search for the project list, filter and test files. Select only what the agent needs. To create a test file, type its full relative path and choose **Add new path**. The private checkout starts with committed files. The CLI starts separately in an empty directory.
-3. Pick Codex, Claude Code or TeamClaude. Enable chat for this launch and **Preview task**. Look for secrets in the exact request. **Send once** may use the provider’s network and quota. The CLI returns a patch. Harness rehearses the patch on a temporary Git index and checks the paths and file modes before applying it to the private checkout.
-4. **Test** shows the combined changes. Read the diff, including changes to test scripts. Choose a preset or enter one command, for example `sh scripts/test-sidebar.sh`, and confirm **Run once**. Exit 0 means the command succeeded. Check the log to see which tests actually ran. A failure keeps acceptance locked. Correct the command or click **Request changes** to start a revision with an editable excerpt of the log.
-5. **Review** sends the task and current diff to a fresh CLI session after another preview. You can switch reviewers or request a second opinion that includes the first answer. A review can contain blockers. Read the findings and request changes when necessary. New edits require a fresh test and review.
-6. **Accept** shows the branch, destination, successful command, diff and reviews. Write your own decision, for example “Both projects remain visible with zero results. The regression test passes.” **Preview acceptance** opens one final check. **Accept & stage** updates the original files and Git index. Inspect them with `git diff --cached`. You control commits and publication. The app saves the decision and a short reference in Notes. It never advances a pipeline step automatically.
+> Keep every project visible in the sidebar when I filter tasks. Add a regression test with two projects and zero unread results. Filtering should only affect the board.
+
+1. Choose Codex, Claude Code or TeamClaude and **Preview run**. **From Pipeline** can supply a starting goal. Harness creates a private checkout from the current branch’s last commit. Your uncommitted changes stay in the original folder.
+2. Check the suggested command, provider and retry count. During this app session Harness remembers the last test command you accepted for each repository. **Back to settings** lets you change them. If detection misses the test entry point, enter one command such as `sh scripts/test-sidebar.sh`. Enable chat for this launch and select **Start run**. This approves the full sequence including test execution, sending diagnostics and reusing the chosen provider for review. Only run trusted projects. The provider may receive source, logs and findings and charge your plan.
+3. The CLI explores and edits a disposable Git worktree. Harness validates the text changes and saves them in the task’s private checkout. It runs the approved command on a fresh export. Code edited by the agent, including modified test scripts, can run at this stage. Inspect the final diff and log to check what actually ran.
+4. A failure returns the last 12,000 bytes of test output to the agent along with the prior edits. A pass starts a fresh review session. A blocking review also triggers repair and a new test. By default both share two repair attempts. Choose zero to three. A repeated test failure with the same output, exit 127, timeout or unclear review stops the loop. The timeline shows the last completed action. Use **Stop** to interrupt a run. It cannot recall data already sent.
+5. Inspect the passing diff and findings. Edit the proposed decision as needed. **Preview acceptance → Accept & stage** updates the original files and index, records the decision in Notes and removes the private checkout. Inspect `git diff --cached`. You control commits and publication. A code task never advances a pipeline step automatically.
+
+The agent works from the whole checkout without a file count limit. Each workspace call has 15 minutes. A task diff above 42,000 bytes goes to the reviewer in a local `changes.diff` file for section-by-section reading. Smaller diffs use a text request with a three-minute timeout. A review is an opinion. Check for skipped sections, weakened tests and unintended changes before staging.
+
+## Choose files manually
+
+Use **Selected files** for a narrow request. Create the worktree and search for files. Type a full relative path and use **Add new path** to create a file. The CLI receives the selected content as text in an empty directory. Each request and returned patch must fit in 64,000 bytes. Inspect the preview and choose **Send once**. Harness rehearses the patch on a private Git index. Run a test, request a review or a second opinion, then decide whether to accept. Each call needs confirmation. **Request changes** lets you edit the feedback for a revision. New edits require new tests and review.
 
 ## Isolation and recovery
 
 - A product can have one task on disk. Use **… → Park task** to switch products. The goal, source path, branch, base and private checkout remain under `~/Library/Application Support/VibeMonitoring/Harness/<product UUID>`. These files are local and unencrypted. After parking or quitting, **Resume task** restores the patch. File selection, test results and reviews must be supplied again.
 - The detached worktree uses a private bare repository with read access to the original Git object store. Keep that repository available. Use a standard SHA-1 Git repository on a local branch. Avoid editing the private files directly. **Discard task** deletes the entire private copy, including manual edits inside it. Successful acceptance removes that copy too.
 - Acceptance requires the original branch and commit, a clean index and working directory, no pending merge or rebase and the reviewed patch. Harness checks applicability before staging and compares the resulting Git tree with the private index. Git checks are snapshots. Avoid concurrent edits during acceptance. If a check fails, inspect the destination and use **Copy full patch** before starting over. Harness never resets or stashes your files.
-- Select up to 12 regular text paths. The combined request and each agent response are limited to 64,000 bytes, the cumulative Git diff to 42,000 bytes. Binary changes, links, submodules, permissions and changes to Git attributes are unsupported. A malformed response can be inspected and retried.
+- Harness keeps up to 16 MiB of cumulative Git diff per task to bound local memory use. Changes must be regular text. Binary changes, links, submodules, permissions and changes to Git attributes are unsupported. Ignored build output in disposable agent worktrees stays out of the task.
+- Worktrees isolate edits. They do not provide full machine isolation. Codex uses workspace-write with shell networking disabled. Claude uses restricted file tools. Keep sensitive data out of the repository. Review the CLI permissions and use only accounts you trust.
 - Run trusted projects only. Each test receives a fresh export of the private index, a clean environment and disposable home. Its arguments are separated by whitespace. Use a checked-in script for quoting or multiple commands. Local dependencies such as `node_modules`, untracked secrets and Git metadata are absent. Tests can read local files. The macOS sandbox restricts network access and writes. There is no unrestricted fallback. The Swift preset uses the native builder with SwiftPM’s nested sandbox disabled inside the Harness sandbox. The outer policy also permits SwiftPM’s temporary file replacement directories. Projects requiring downloads, simulator services or other caches may fail. The runner stops after five minutes and retains the last 64 KB of output.
-- Requests to an agent require separate confirmation. **Stop** cannot recall a sent request. Review the log excerpt or findings before sharing them with a different provider. Local checks do not replace GitHub CI.
+- Local checks do not replace GitHub CI.
 
 ## Review existing changes
 

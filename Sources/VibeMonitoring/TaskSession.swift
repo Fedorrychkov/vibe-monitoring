@@ -16,6 +16,7 @@ final class TaskSession: ObservableObject {
         let text: String
         let agent: LocalAssistant
         let binary: String?
+        let automation: TaskAutomation?
     }
     @Published private(set) var task: TaskHarness?
     @Published private(set) var activity: String?
@@ -25,6 +26,11 @@ final class TaskSession: ObservableObject {
     @Published private(set) var failedReply: String?
     @Published private(set) var receipt: (product: UUID, message: String)?
     @Published private(set) var cancellable = false
+    @Published var automatic = true
+    @Published var repairs = 2
+    @Published private(set) var progress = [String]()
+    @Published private(set) var summary = ""
+    @Published private(set) var runningPlan = false
     @Published var preview: Approval?
     @Published var step = Step.edit
     @Published var selected = Set<String>()
@@ -32,6 +38,8 @@ final class TaskSession: ObservableObject {
     @Published var decision = ""
     @Published var command = ""
     @Published var agent = LocalAssistant.codex
+    // A suggestion for this launch only. Every run still previews the command.
+    private var acceptedChecks = [String: String]()
     private var operation: Task<Void, Never>?
     private var request: CommandRunner.Request?
     private let resolve: (LocalAssistant) -> String?
@@ -57,7 +65,7 @@ final class TaskSession: ObservableObject {
 
     func disableAgents() {
         if preview?.binary != nil { preview = nil }
-        if request != nil { stop() }
+        if request != nil || runningPlan { stop() }
     }
 
     func stop() {
@@ -79,6 +87,7 @@ final class TaskSession: ObservableObject {
                 request = nil
                 activity = nil
                 operation = nil
+                runningPlan = false
                 cancellable = false
                 if task == nil { owner = nil }
             }
@@ -90,7 +99,7 @@ final class TaskSession: ObservableObject {
         }
     }
 
-    func open(product: ProductBook, source: String? = nil, goal: String = "") {
+    func open(product: ProductBook, source: String? = nil, goal: String = "", previewRun: Bool = false) {
         guard task == nil else { return }
         start(source == nil ? "Restoring task…" : "Preparing a private checkout…", product: product.id) { [self] in
             receipt = nil
@@ -104,8 +113,9 @@ final class TaskSession: ObservableObject {
             }
             task = try await TaskHarness(work: work)
             files = try await work.files()
-            command = TaskHarness.suggestions(files).first ?? ""
+            command = acceptedChecks[work.source] ?? TaskHarness.suggestions(files).first ?? ""
             step = available
+            if previewRun, automatic, !command.isEmpty, let task { preparePlan(task) }
         }
     }
 
@@ -118,6 +128,8 @@ final class TaskSession: ObservableObject {
         decision = ""
         feedback = ""
         command = ""
+        progress = []
+        summary = ""
         issue = nil
         failedReply = nil
         step = .edit
@@ -139,8 +151,74 @@ final class TaskSession: ObservableObject {
         }
     }
 
+    private func preparePlan(_ run: TaskHarness) {
+        guard let binary = resolve(agent) else {
+            issue = "Could not find \(agent.rawValue). Select another agent or check Dev Doctor."
+            return
+        }
+        let plan = TaskAutomation(agent: agent, command: command, repairs: repairs, instructions: feedback)
+        let text = plan.prompt(goal: run.work.goal)
+        guard text.utf8.count <= 48_000 else { issue = "Shorten the instructions to fit the 48 KB prompt."; return }
+        guard !plan.command.isEmpty, plan.command.utf8.count <= 1024 else { issue = "Enter one test command up to 1 KB."; return }
+        preview = Approval(step: .edit, text: text, agent: agent, binary: binary, automation: plan)
+    }
+
+    private func authorize(_ approval: Approval, store: MonitorStore, product: UUID) throws {
+        try Task.checkCancellation()
+        guard !store.isDemo, store.control.localChat, store.vpn.mayPollServices, let work = task?.work,
+              work.product == product, let binary = approval.binary, resolve(approval.agent) == binary,
+              store.workspace.library.products.first(where: { $0.id == product })?.folders.contains(work.source) == true
+        else { throw AgentFailure.permission }
+    }
+
+    private enum AgentFailure: String, LocalizedError {
+        case permission = "The CLI, folder link or permission changed. Check chat and network settings before continuing."
+        case cli = "The CLI exited without a complete answer. Check your login and update the CLI if needed."
+        case timeout = "The CLI could not start or exceeded its time limit."
+        var errorDescription: String? { rawValue }
+    }
+
+    private func invoke(_ input: String, directory: URL?, reviewing: Bool, approval: Approval,
+                        store: MonitorStore, product: UUID) async throws -> String {
+        try authorize(approval, store: store, product: product)
+        guard let binary = approval.binary else { throw AgentFailure.permission }
+        let job = CommandRunner.Request(input)
+        request = job
+        defer { request = nil }
+        let provider = approval.agent
+        let env = provider == .codex ? ["CODEX_HOME": NSString(string: store.codexHome).expandingTildeInPath] : [:]
+        let args = directory == nil ? provider.arguments : provider.workspaceArguments(reviewing: reviewing)
+        let result = await CommandRunner.run(binary, args, environment: env, timeout: directory == nil ? 180 : 900,
+                                             request: job, workspace: directory)
+        try authorize(approval, store: store, product: product)
+        guard result.status != nil else { throw AgentFailure.timeout }
+        guard result.status == 0, result.output.count < 1_000_000,
+              let answer = String(data: result.output, encoding: .utf8),
+              !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AgentFailure.cli }
+        return answer
+    }
+
+    private func show(_ event: TaskAutomation.Update) {
+        task = event.task
+        progress.append("Attempt \(event.attempt) · \(event.message)")
+        activity = event.message
+        if !event.summary.isEmpty { summary = String(event.summary.prefix(5000)) }
+        switch event.phase {
+        case .coding: step = .edit
+        case .testing: step = .test
+        case .reviewing: step = .review
+        case .finished:
+            step = available
+            if event.task.ready {
+                decision = "Accepted after local tests and \(agent.rawValue) review."
+                feedback = ""
+            }
+        }
+    }
+
     func prepare() {
         guard let task, !busy, step.rawValue <= available.rawValue else { return }
+        if step == .edit && automatic { issue = nil; preparePlan(task); return }
         let step = step
         let agent = agent
         start("Checking the task…", product: task.work.product) { [self] in
@@ -158,7 +236,7 @@ final class TaskSession: ObservableObject {
                 issue = "Could not find \(agent.rawValue). Select another agent or check Dev Doctor."
                 return
             }
-            preview = Approval(step: step, text: text, agent: agent, binary: executable)
+            preview = Approval(step: step, text: text, agent: agent, binary: executable, automation: nil)
         }
     }
 
@@ -170,6 +248,22 @@ final class TaskSession: ObservableObject {
               book.folders.contains(run.work.source) else { preview = nil; return }
         preview = nil
         start("Verifying the snapshot…", product: book.id) { [self] in
+            if let plan = approval.automation {
+                runningPlan = true
+                cancellable = true
+                decision = ""
+                summary = ""
+                progress = []
+                let id = book.id
+                try await plan.run(task: run, product: book, authorize: { [self] in
+                    try await authorize(approval, store: store, product: id)
+                }, update: { [self] event in await show(event) }, invoke: { [self] input, folder, reviewing in
+                    try await invoke(input, directory: folder, reviewing: reviewing, approval: approval, store: store, product: id)
+                })
+                cancellable = false
+                if let task { files = try await task.work.files() }
+                return
+            }
             switch approval.step {
             case .edit, .review:
                 try await run.work.verify(run.changes)
@@ -177,27 +271,23 @@ final class TaskSession: ObservableObject {
                     let current = try await run.work.request(paths: selected, feedback: feedback)
                     guard current.utf8.elementsEqual(approval.text.utf8) else { throw TaskWorktree.Failure.stale }
                 } else if run.review?.request != approval.text { throw TaskWorktree.Failure.stale }
-                guard let binary = approval.binary, resolve(agent) == binary, agent == approval.agent,
-                      store.control.localChat, store.vpn.mayPollServices, library.selected == book.id,
-                      library.products.first(where: { $0.id == book.id })?.folders.contains(run.work.source) == true else {
-                    issue = "Agent, product or network permission changed. Preview the request again."
-                    return
-                }
-                let job = CommandRunner.Request(approval.text)
-                request = job
+                guard library.selected == book.id else { throw AgentFailure.permission }
                 activity = "Waiting for \(agent.rawValue)…"
                 cancellable = true
-                let env = agent == .codex ? ["CODEX_HOME": NSString(string: store.codexHome).expandingTildeInPath] : [:]
-                let result = await CommandRunner.run(binary, agent.arguments, environment: env, timeout: 180, request: job)
-                request = nil
+                let answer: String
+                if approval.step == .review, let review = run.review {
+                    answer = try await review.invokeReviewer { [self] text, folder, reviewing in
+                        try await self.invoke(text, directory: folder, reviewing: reviewing, approval: approval, store: store, product: book.id)
+                    }
+                } else {
+                    answer = try await invoke(approval.text, directory: nil, reviewing: false,
+                                              approval: approval, store: store, product: book.id)
+                }
                 cancellable = false
                 try Task.checkCancellation()
-                guard result.status == 0, result.output.count <= 64_000, let answer = String(data: result.output, encoding: .utf8),
-                      !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    issue = "No complete reply within 3 minutes and 64 KB. Check your CLI login or reduce the task."
-                    return
-                }
                 if approval.step == .edit {
+                    progress = []
+                    summary = ""
                     activity = "Validating the proposed patch…"
                     task?.invalidate()
                     decision = ""
@@ -213,6 +303,7 @@ final class TaskSession: ObservableObject {
                     decision = ""
                 }
             case .test:
+                progress = []
                 activity = "Testing a clean copy…"
                 task?.invalidate()
                 decision = ""
@@ -222,6 +313,7 @@ final class TaskSession: ObservableObject {
             case .accept:
                 activity = "Checking the destination and staging…"
                 let note = try await run.accept(product: book, decision: approval.text)
+                acceptedChecks[run.work.source] = run.test?.command
                 let saved = library.update(book.id) { $0.notes.insert(note, at: 0) }
                 var message = "Staged on \(run.work.branch). Inspect with git diff --cached. No commit was made."
                 message += saved ? " Decision saved in Notes." : " Could not save the note."

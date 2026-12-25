@@ -13,10 +13,15 @@ struct TaskText: View {
     }
 }
 
-struct TaskPatch: View {
+struct TaskPatch: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.snapshot.fingerprint == rhs.snapshot.fingerprint && lhs.snapshot.warnings == rhs.snapshot.warnings
+    }
+
     let snapshot: ReviewSnapshot
     @State private var expanded = true
     @State private var focused = -1
+    @State private var page = 0
 
     private struct FilePatch {
         let title: String
@@ -51,6 +56,9 @@ struct TaskPatch: View {
         let lines = parts.indices.contains(focused) ? parts[focused].lines : parts.flatMap(\.lines)
         let plus = lines.filter { $0.hasPrefix("+") && !$0.hasPrefix("+++ ") }.count
         let minus = lines.filter { $0.hasPrefix("-") && !$0.hasPrefix("--- ") }.count
+        let perPage = 160
+        let last = max(0, (lines.count - 1) / perPage)
+        let visible = Array(lines.dropFirst(min(page, last) * perPage).prefix(perPage))
         DisclosureGroup(isExpanded: $expanded) {
             if parts.count > 1 {
                 Picker("File", selection: $focused) {
@@ -58,9 +66,18 @@ struct TaskPatch: View {
                     ForEach(parts.indices, id: \.self) { i in Text(parts[i].title).tag(i) }
                 }
             }
+            if last > 0 {
+                HStack {
+                    Button("Previous") { page -= 1 }.disabled(page == 0)
+                    Spacer()
+                    Text("Page \(page + 1) of \(last + 1)").monospacedDigit()
+                    Spacer()
+                    Button("Next") { page += 1 }.disabled(page >= last)
+                }.font(.callout)
+            }
             ScrollView([.horizontal, .vertical]) {
-                Text(styled(lines)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).fixedSize().padding(10)
-            }.id(focused).frame(height: min(270, CGFloat(lines.count) * 16 + 18))
+                Text(styled(visible)).font(.system(size: 12, design: .monospaced)).textSelection(.enabled).fixedSize().padding(10)
+            }.id(focused).id(page).frame(height: min(270, CGFloat(visible.count) * 16 + 18))
                 .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             HStack {
                 Text(String(snapshot.fingerprint.prefix(12))).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -78,7 +95,8 @@ struct TaskPatch: View {
                 Text("−\(minus)").foregroundStyle(Color.attention)
             }
         }
-        .onChange(of: snapshot.fingerprint) { _ in focused = -1 }
+        .onChange(of: snapshot.fingerprint) { _ in focused = -1; page = 0 }
+        .onChange(of: focused) { _ in page = 0 }
         if !snapshot.warnings.isEmpty {
             DisclosureGroup("Git whitespace warnings") { TaskText(text: snapshot.warnings) }.foregroundStyle(Color.attention)
         }
@@ -91,8 +109,10 @@ struct TaskApproval: View {
     let allowed: Bool
     let cancel: () -> Void
     let confirm: () -> Void
+    var enableChat: (() -> Void)? = nil
 
     private var heading: String {
+        if let plan = approval.automation { return "Run with \(plan.agent.rawValue)?" }
         switch approval.step {
         case .edit: return "Send task to \(approval.agent.rawValue)?"
         case .review: return "Ask \(approval.agent.rawValue) for a review?"
@@ -101,6 +121,12 @@ struct TaskApproval: View {
         }
     }
     private var detail: String {
+        if approval.automation != nil {
+            return "Use trusted repositories only. Your CLI may send code, test logs and review feedback to the provider and use your plan. Tests run project code with restricted writes and network access. Local reads are possible. Only you can stage the result."
+        }
+        if approval.step == .review && run.review?.usesFile == true {
+            return "The reviewer can read the entire patch as changes.diff and send it to the provider. Check the full diff for private data first."
+        }
         switch approval.step {
         case .edit, .review:
             return "Check for secrets. Your CLI may send this entire request to its provider and use plan quota. The agent runs in an empty folder."
@@ -120,29 +146,48 @@ struct TaskApproval: View {
             Text(detail).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if let binary = approval.binary {
                 Text(binary).font(.caption.monospaced()).textSelection(.enabled)
+                if let plan = approval.automation {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Label("Private worktree · \(run.work.branch) · \(run.work.base.prefix(10))", systemImage: "arrow.triangle.branch")
+                        Label(plan.command, systemImage: "terminal").font(.callout.monospaced()).textSelection(.enabled)
+                        if plan.command == TaskHarness.swiftTest {
+                            Text("SwiftPM uses the outer Harness sandbox and temporary replacement folders.").font(.caption)
+                        }
+                        Label("Up to \(plan.repairs) repairs · fresh review after passing tests", systemImage: "arrow.triangle.2.circlepath")
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+                }
                 ScrollView {
+                    if approval.step == .review, run.review?.usesFile == true, let changes = run.changes {
+                        TaskPatch(snapshot: changes).equatable().padding(10)
+                    }
                     Text(verbatim: approval.text).textSelection(.enabled).font(.callout.monospaced())
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 }.cardBackground()
-                if !allowed { Text("Enable chat and check network permissions first.").foregroundStyle(Color.attention) }
+                if !allowed {
+                    if let enableChat { Button("Enable chat until quit", action: enableChat) }
+                    else { Text("Check network permissions before sending.").foregroundStyle(Color.attention) }
+                }
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         if approval.step == .accept { Text(run.work.source).textSelection(.enabled) }
                         Text(verbatim: approval.text).font(.body.monospaced()).textSelection(.enabled)
-                        if let changes = run.changes { TaskPatch(snapshot: changes) }
+                        if let changes = run.changes { TaskPatch(snapshot: changes).equatable() }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14).cardBackground()
                 }
             }
             HStack {
-                Text(approval.binary != nil ? "\(approval.text.utf8.count) bytes · 3 minute limit" :
+                Text(approval.automation != nil ? "15 min per workspace call · 5 min per test" :
+                      approval.step == .review && run.review?.usesFile == true ? "Read-only · 15 minute limit" :
+                      approval.binary != nil ? "\(approval.text.utf8.count) bytes · 3 minute limit" :
                       approval.step == .test ? "5 minute limit" : "Base " + run.work.base.prefix(12))
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(approval.binary != nil ? "Send once" : approval.step == .test ? "Run once" : "Accept & stage", action: confirm)
+                Button(approval.automation == nil ? "Cancel" : "Back to settings", action: cancel).keyboardShortcut(.cancelAction)
+                Button(approval.automation != nil ? "Start run" : approval.binary != nil ? "Send once" : approval.step == .test ? "Run once" : "Accept & stage", action: confirm)
                     .buttonStyle(CenterButton(primary: true)).disabled(approval.binary != nil && !allowed)
             }
-        }.padding(20).frame(width: 660, height: 520)
+        }.padding(20).frame(width: 660, height: approval.automation == nil ? 520 : 576)
     }
 }

@@ -307,19 +307,31 @@ enum CommandRunner {
         func cancel() {
             lock.withLock {
                 stopped = true
-                if let child, child.isRunning { child.terminate() }
+                if let child, child.isRunning {
+                    let pid = child.processIdentifier
+                    if getpgid(pid) == pid { kill(-pid, SIGTERM) } else { child.terminate() }
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) {
+                        if child.isRunning { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
+                    }
+                }
             }
         }
     }
 
     /// `status` is nil when the command did not start or did not finish in time.
-    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], timeout: TimeInterval, request: Request? = nil) async -> Result {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], timeout: TimeInterval, request: Request? = nil, workspace: URL? = nil) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process(), output = Pipe(), error = Pipe(), done = DispatchSemaphore(value: 0)
                 process.executableURL = URL(fileURLWithPath: executable)
                 process.arguments = arguments
-                var values = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
+                var inherited = ProcessInfo.processInfo.environment
+                if workspace != nil {
+                    inherited = inherited.filter { ["HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL", "TERM", "CLAUDE_CONFIG_DIR"].contains($0.key) }
+                    inherited["SWIFTPM_MAXIMUM_CONCURRENT_OPERATIONS"] = "2"
+                    inherited["GOMAXPROCS"] = "2"
+                }
+                var values = inherited.merging(environment) { _, new in new }
                 let folder = (executable as NSString).deletingLastPathComponent
                 values["PATH"] = "\(folder):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
                 process.environment = values
@@ -327,11 +339,13 @@ enum CommandRunner {
                 var temporary: URL?
                 defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
                 if let input {
-                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-                    do {
-                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-                    } catch { continuation.resume(returning: Result(status: nil)); return }
-                    temporary = directory
+                    let directory = workspace ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    if workspace == nil {
+                        do {
+                            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                        } catch { continuation.resume(returning: Result(status: nil)); return }
+                        temporary = directory
+                    }
                     process.currentDirectoryURL = directory
                     process.environment?["PWD"] = directory.path
                     process.environment?["PATH"] = folder + ":" + FileManager.default.homeDirectoryForCurrentUser.path + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -364,7 +378,9 @@ enum CommandRunner {
                     }
                 }
                 let finished = done.wait(timeout: .now() + timeout) == .success
-                if !finished && process.isRunning { process.terminate() }
+                if !finished && process.isRunning {
+                    if let request { request.cancel() } else { process.terminate() }
+                }
                 // A daemon started by the command may keep the pipes open.
                 _ = readers.wait(timeout: .now() + 1)
                 continuation.resume(returning: Result(status: finished ? process.terminationStatus : nil,

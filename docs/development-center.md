@@ -1,6 +1,6 @@
-# Development Center · local 0.5.14 (48)
+# Development Center · local 0.5.15 (49)
 
-The [Harness guide](harness.md) walks through an isolated code task, local testing, review and staging. It also covers read-only reviews of existing changes. The public 0.5.12 download supports manual chat drafts and pipelines.
+The [Harness guide](harness.md) walks through an autonomous worktree task, automatic test repairs, review and explicit staging. It also covers read-only reviews of existing changes. The public 0.5.12 download supports manual chat drafts and pipelines.
 
 Open **Dashboard → Dev Center**. For a first run, try the [bug fix example](#example-workflow).
 

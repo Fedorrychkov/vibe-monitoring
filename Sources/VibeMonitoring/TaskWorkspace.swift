@@ -47,12 +47,20 @@ struct TaskWorkspace: View {
                 Group {
                     if let run = session.task {
                         header(run)
-                        if !linked {
+                        if session.runningPlan {
+                            timeline
+                        } else if !linked {
                             Label("Link this folder again to continue. You can also discard the task.", systemImage: "link.badge.plus")
                             Text(run.work.source).textSelection(.enabled)
                         } else {
+                            if !session.progress.isEmpty {
+                                DisclosureGroup(session.progress.last ?? "Run details") { timeline }
+                                    .padding(12).cardBackground()
+                            }
                             switch session.step {
-                            case .edit: implementation(run)
+                            case .edit:
+                                mode
+                                if session.automatic { autonomous(run) } else { implementation(run) }
                             case .test: tests(run)
                             case .review: review(run)
                             case .accept: acceptance(run)
@@ -85,7 +93,8 @@ struct TaskWorkspace: View {
         .sheet(item: $session.preview) { approval in
             if let run = session.task {
                 TaskApproval(approval: approval, run: run, allowed: control.localChat && vpn.mayPollServices,
-                             cancel: { session.preview = nil }, confirm: { session.confirm(approval, store: store) })
+                             cancel: { session.preview = nil }, confirm: { session.confirm(approval, store: store) },
+                             enableChat: !control.localChat && !store.isDemo ? { control.localChat = true } : nil)
             }
         }
     }
@@ -103,8 +112,10 @@ struct TaskWorkspace: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: 16) {
-            title("What should change?", "Start from the latest commit on this branch. Local edits stay in your folder. Only Accept can stage changes there.", "point.3.connected.trianglepath.dotted")
-            rail
+            title("What should change?", session.automatic
+                  ? "Describe the result. The agent explores a private worktree, edits the code and fixes failing checks. You decide what to keep."
+                  : "Choose the files for each request and run each check yourself. Local edits stay in your folder.", "point.3.connected.trianglepath.dotted")
+            mode
             if path.isEmpty {
                 Button("Link a Git folder…") { library.chooseFolders(in: store.workspace, for: product) }
                     .buttonStyle(CenterButton(primary: true))
@@ -126,17 +137,87 @@ struct TaskWorkspace: View {
                         }
                     }
                 }
+                if session.automatic { provider }
                 HStack {
-                    Text(goal.utf8.count > 8000 ? "Shorten the task to 8 KB." : "Saves the goal and a private worktree on this Mac.")
+                    Text(goal.utf8.count > 8000 ? "Shorten the task to 8 KB." : "Creates a private checkout from the latest commit.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button { session.open(product: product, source: path, goal: goal) } label: {
-                        Label("Create worktree", systemImage: "arrow.right")
+                    Button { session.open(product: product, source: path, goal: goal, previewRun: session.automatic) } label: {
+                        Label(session.automatic ? "Preview run…" : "Create worktree", systemImage: "arrow.right")
                     }.buttonStyle(CenterButton(primary: true))
                         .disabled(goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || goal.utf8.count > 8000)
                 }
             }
         }.padding(18).cardBackground()
+    }
+
+    private var mode: some View {
+        Picker("Task mode", selection: $session.automatic) {
+            Text("Autonomous").tag(true)
+            Text("Selected files").tag(false)
+        }.labelsHidden().pickerStyle(.segmented)
+    }
+
+    private var provider: some View {
+        HStack {
+            Picker("Agent", selection: $session.agent) {
+                ForEach(LocalAssistant.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.frame(maxWidth: 216)
+            Spacer()
+            Toggle("Enable chat until quit", isOn: $control.localChat).toggleStyle(.switch).controlSize(.small)
+        }
+    }
+
+    private var timeline: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            ForEach(session.progress.indices, id: \.self) { i in
+                let current = session.runningPlan && i == session.progress.count - 1
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: current ? "bolt.circle.fill" : "circle.fill")
+                        .font(.system(size: current ? 14 : 6)).frame(width: 14)
+                        .foregroundStyle(current ? Color.indigo : Color.secondary)
+                    Text(session.progress[i]).font(.callout).textSelection(.enabled)
+                }
+            }
+            if !session.summary.isEmpty {
+                Divider()
+                Text("Latest agent summary").font(.headline)
+                TaskText(text: session.summary, code: false)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).cardBackground()
+    }
+
+    private func autonomous(_ run: TaskHarness) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            title("One run through review", "The agent chooses files. Harness checks each revision on a clean copy. A fresh session reviews the passing diff.", "bolt.circle")
+            provider
+            Divider()
+            HStack {
+                Text("Local test").font(.headline)
+                Spacer()
+                let options = TaskHarness.suggestions(session.files)
+                if !options.isEmpty {
+                    Menu("Detected checks") {
+                        ForEach(options, id: \.self) { item in Button(item) { session.command = item } }
+                    }.fixedSize()
+                }
+            }
+            TextField("Test command, e.g. sh scripts/test.sh", text: $session.command, axis: .vertical)
+                .textFieldStyle(.roundedBorder).font(.body.monospaced()).lineLimit(1...4)
+            if session.command.isEmpty {
+                Text("No known test entry point found. Enter the project’s test command once.").foregroundStyle(Color.attention)
+            }
+            Stepper("Up to \(session.repairs) repair attempts", value: $session.repairs, in: 0...3)
+            TextField("Optional guidance or feedback", text: $session.feedback, axis: .vertical)
+                .textFieldStyle(.roundedBorder).lineLimit(2...5)
+            if !vpn.mayPollServices { Text("Network settings have paused agent requests.").foregroundStyle(Color.attention) }
+            HStack {
+                Text("Only Accept can stage changes in your project.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Preview run…", action: session.prepare).buttonStyle(CenterButton(primary: true))
+                    .disabled(session.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }.padding(16).cardBackground()
     }
 
     private func example(_ name: String, _ text: String, _ symbol: String) -> some View {
@@ -214,14 +295,14 @@ struct TaskWorkspace: View {
             HStack {
                 TextField("Search files or enter a new relative path", text: $search).textFieldStyle(.roundedBorder)
                 if !search.isEmpty && !session.files.contains(search) && TaskWorktree.allowed(search) {
-                    Button("Add new path") { session.selected.insert(search); search = "" }.disabled(session.selected.count >= 12)
+                    Button("Add new path") { session.selected.insert(search); search = "" }
                 }
             }
             if !session.selected.isEmpty {
                 ForEach(session.selected.sorted(), id: \.self) { path in fileRow(path, selected: true) }
             }
             let visible = matches.filter { !session.selected.contains($0) }
-            DisclosureGroup("Repository files · \(session.selected.count) of 12 selected",
+            DisclosureGroup("Repository files · \(session.selected.count) selected",
                             isExpanded: Binding(get: { browsing || !search.isEmpty }, set: { browsing = $0; if !$0 { search = "" } })) {
                 if visible.isEmpty {
                     Text(search.isEmpty ? "Enter a new path above to create a file." : "No more matching files.")
@@ -253,7 +334,7 @@ struct TaskWorkspace: View {
                 if selected { Image(systemName: "xmark").font(.caption) }
             }.padding(5).background(selected ? Color.indigo.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).help(name).disabled(!selected && session.selected.count >= 12)
+        }.buttonStyle(.plain).help(name)
     }
 
     private func agentPanel(reviewing: Bool) -> some View {
@@ -284,7 +365,7 @@ struct TaskWorkspace: View {
     private func tests(_ run: TaskHarness) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Test the proposed changes", "Inspect the patch first. Tests run on a fresh copy without local dependencies, Git metadata or network downloads.", "checkmark.diamond")
-            if let patch = run.changes { TaskPatch(snapshot: patch) }
+            if let patch = run.changes { TaskPatch(snapshot: patch).equatable() }
             HStack {
                 TextField("Test command, e.g. sh scripts/test.sh", text: $session.command, axis: .vertical)
                     .textFieldStyle(.roundedBorder).font(.body.monospaced()).lineLimit(1...4)
@@ -322,7 +403,7 @@ struct TaskWorkspace: View {
     private func review(_ run: TaskHarness) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Get an independent review", "A fresh session sees the goal and diff. You decide which findings matter.", "text.magnifyingglass")
-            if let patch = run.changes { TaskPatch(snapshot: patch) }
+            if let patch = run.changes { TaskPatch(snapshot: patch).equatable() }
             if let review = run.review {
                 ForEach(review.replies) { reply in
                     Label(reply.agent.rawValue, systemImage: "bubble.left.fill").font(.headline)
@@ -332,7 +413,11 @@ struct TaskWorkspace: View {
                     HStack {
                         revise(last.text)
                         Spacer()
-                        Button("Continue to decision") { session.step = .accept }.buttonStyle(CenterButton(primary: true))
+                        if run.ready {
+                            Button("Continue to decision") { session.step = .accept }.buttonStyle(CenterButton(primary: true))
+                        } else {
+                            Text("Resolve the review findings before staging.").foregroundStyle(Color.attention)
+                        }
                     }
                     if review.request != nil {
                         DisclosureGroup("Second opinion · includes the first reply") { agentPanel(reviewing: true) }
@@ -347,10 +432,12 @@ struct TaskWorkspace: View {
             title("Stage in \(run.work.branch)", "Your destination must be clean and still on the same commit. Nothing is committed or pushed.", "arrow.down.doc")
             Text(run.work.source).font(.callout.monospaced()).textSelection(.enabled)
             Label("Exit 0 · " + (run.test?.command ?? ""), systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).textSelection(.enabled)
-            if let patch = run.changes { TaskPatch(snapshot: patch) }
+            if let patch = run.changes { TaskPatch(snapshot: patch).equatable() }
             ForEach(run.review?.replies ?? []) { reply in
-                DisclosureGroup(reply.agent.rawValue + " review") { TaskText(text: reply.text, code: false) }
+                Label(reply.agent.rawValue + " review", systemImage: "text.magnifyingglass").font(.headline)
+                TaskText(text: reply.text, code: false)
             }
+            Text("Decision to save in Notes").font(.callout.weight(.medium))
             if session.decision.utf8.count > 4000 { Text("Shorten the decision to 4 KB.").foregroundStyle(Color.attention) }
             TextField("Why accept this patch? Saved to product Notes", text: $session.decision, axis: .vertical)
                 .lineLimit(2...5).textFieldStyle(.roundedBorder)
