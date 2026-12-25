@@ -13,6 +13,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private let demo: Bool
+    lazy var library = ProductLibrary(demo: demo)
     @Published var home: Home {
         didSet {
             if !demo, let data = try? JSONEncoder().encode(home) {
