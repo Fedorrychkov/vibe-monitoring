@@ -172,7 +172,7 @@ private struct VPNQuickControls: View {
     var activeTurns: Int
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Testing build · network lock has not passed device crash, restart and leak checks.")
+            Text("After restart, macOS manages the saved filter. Protected mode retries this VPN. Locked pause waits for you. Happ is not managed here. Early boot, crash and leak protection remain unverified.")
                 .font(.caption2).foregroundStyle(Color.attention)
             if !store.installed {
                 Button("Install / update VPN component…") {
@@ -208,7 +208,7 @@ private struct VPNQuickControls: View {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
             }.buttonStyle(.borderless).font(.caption)
             Text(store.networkLock.confirmed && (store.networkLock.locked || store.state == .blocked)
-                 ? "Internet is blocked. Connect VPN to restore protected access, or explicitly allow direct Internet. Closing this window keeps the lock."
+                 ? "Network Lock acknowledged. Connect VPN or explicitly allow direct Internet. Closing this window keeps the saved lock."
                  : "Pausing VPN keeps the lock. If protection is not confirmed, Internet access is not verified. To use Happ or another VPN, first choose Allow direct Internet and wait for confirmation; this removes our VPN profile and disables our filter.")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if store.networkLock.disabledOutsideApp {

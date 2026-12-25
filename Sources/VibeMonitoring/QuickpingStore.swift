@@ -12,6 +12,7 @@ final class QuickpingStore: NSObject, ObservableObject, ASWebAuthenticationPrese
     @Published private(set) var isConnecting = false
     @Published private(set) var isRefreshing = false
     private let demo: Bool
+    var canPoll: () -> Bool = { true }
     private let client = QuickpingClient()
     private var credential: QuickpingCredential?
     private var polling: Task<Void, Never>?
@@ -107,7 +108,7 @@ final class QuickpingStore: NSObject, ObservableObject, ASWebAuthenticationPrese
     }
 
     func refresh() async {
-        guard !demo, let credential, !isRefreshing else { return }
+        guard !demo, canPoll(), let credential, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {

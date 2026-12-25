@@ -15,17 +15,34 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
     @Published private(set) var filterDisabledConfirmed = false
     /// Lock is requested, but our saved filter is disabled or removed outside the app: direct traffic is not blocked.
     @Published private(set) var disabledOutsideApp = false
+    private(set) var filterEnabled = false
+    private(set) var didReadConfiguration = false
+    private var revision = 0
+    private var savedLock: Bool { UserDefaults.standard.bool(forKey: "networkLockRequested") }
     private var activation: OSSystemExtensionRequest?
     private let demo: Bool
     private let signingReady: Bool
     nonisolated static let identifier = "dev.vibemonitoring.app.lock"
     var confirmed: Bool {
-        if policy?.mode == .directAllowed && filterDisabledConfirmed { return true }
+        if policy?.mode == .directAllowed { return !savedLock && filterDisabledConfirmed }
         guard let policy, let health else { return false }
         return health.confirms(policy)
     }
     var locked: Bool { confirmed && policy?.mode == .paused }
-    var wantsLock: Bool { policy.map { $0.mode != .directAllowed } ?? UserDefaults.standard.bool(forKey: "networkLockRequested") }
+    var wantsLock: Bool { savedLock || policy.map { $0.mode != .directAllowed } == true }
+
+    func resume(requested: Bool, profileEnabled: Bool) -> NetworkResume {
+        guard didReadConfiguration else { return .unverified }
+        return NetworkResume.resolve(savedLock: savedLock, requestedVPN: requested, profileEnabled: profileEnabled,
+                                     mode: policy?.mode, filterEnabled: filterEnabled, acknowledged: confirmed)
+    }
+
+    func invalidate() {
+        revision &+= 1
+        didReadConfiguration = false
+        health = nil
+        filterDisabledConfirmed = false
+    }
     var ready: Bool { signingReady }
 
     init(demo: Bool) {
@@ -41,34 +58,40 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
 
     func refresh() async {
         guard !demo, !busy, ready else { return }
+        let epoch = revision
         do {
             let manager = try await load()
-            guard !busy else { return }
+            guard !busy, epoch == revision else { return }
+            filterEnabled = manager.isEnabled
+            didReadConfiguration = true
             filterDisabledConfirmed = false
             guard let data = manager.providerConfiguration?.vendorConfiguration?["policy"] as? Data else {
                 policy = nil; health = nil
-                disabledOutsideApp = UserDefaults.standard.bool(forKey: "networkLockRequested")
+                disabledOutsideApp = savedLock && !filterEnabled
                 return
             }
             policy = try NetworkLockPolicy.decode(data)
             if !manager.isEnabled {
                 health = nil
                 filterDisabledConfirmed = policy?.mode == .directAllowed
-                disabledOutsideApp = policy?.mode != .directAllowed
+                disabledOutsideApp = wantsLock
                 return
             }
             disabledOutsideApp = false
             let result = try await NetworkLockClient.status()
-            guard !busy else { return }
+            guard !busy, epoch == revision else { return }
             health = result
-        } catch { health = nil; filterDisabledConfirmed = false }
+        } catch {
+            guard epoch == revision else { return }
+            invalidate()
+        }
     }
 
     func apply(_ value: NetworkLockPolicy) async throws {
         // Recovery must also work with an older or unresponsive installed filter; enabling still requires the matching build.
         guard !demo, ready, (value.mode == .directAllowed || installed), !busy else { throw VPNError.signingRequired }
         busy = true; issue = nil
-        filterDisabledConfirmed = false
+        invalidate()
         disabledOutsideApp = false
         defer { busy = false }
         do {
@@ -91,6 +114,7 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
                 }
             }
             policy = value; health = nil
+            filterEnabled = value.mode != .directAllowed
             if value.mode == .directAllowed {
                 let saved = try await load()
                 guard !saved.isEnabled,
@@ -99,6 +123,7 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
                       persisted.mode == .directAllowed, persisted.revision == value.revision else {
                     throw VPNError.providerUnavailable
                 }
+                didReadConfiguration = true
                 filterDisabledConfirmed = true
                 UserDefaults.standard.set(false, forKey: "networkLockRequested")
                 Logger(subsystem: "dev.vibemonitoring.app", category: "network-mode")
@@ -107,7 +132,7 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
             }
             for _ in 0..<8 {
                 if let result = try? await NetworkLockClient.status(), result.confirms(value) {
-                    health = result
+                    health = result; didReadConfiguration = true
                     UserDefaults.standard.set(value.mode != .directAllowed, forKey: "networkLockRequested")
                     return
                 }

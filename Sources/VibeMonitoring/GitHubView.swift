@@ -3,13 +3,14 @@ import VibeMonitoringCore
 
 @MainActor
 final class GitHubStore: ObservableObject {
+    var canPoll: () -> Bool = { true }
     // Opt in for this local repository and this origin, for the current app run.
     @Published var watching: [String: GitHubRepository] = [:]
     @Published private(set) var readings: [GitHubCommit: GitHubReading] = [:]
     @Published private(set) var loading: Set<GitHubCommit> = []
 
     func refresh(_ commit: GitHubCommit, project: String, force: Bool = false) async {
-        guard watching[project] == commit.repository, !Task.isCancelled,
+        guard canPoll(), watching[project] == commit.repository, !Task.isCancelled,
               !loading.contains(commit), force || readings[commit]?.due(at: Date()) != false else { return }
         loading.insert(commit)
         defer { loading.remove(commit) }

@@ -15,7 +15,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var subscription: VPNSubscription?
     @Published private(set) var state: VPNProtectionState = .unavailable
     @Published private(set) var issue: String?
-    @Published var busy = false
+    @Published var busy = false {
+        didSet { if busy { networkEpoch &+= 1; verifiedAt = nil } }
+    }
     @Published private(set) var installed = false
     @Published private(set) var requested = false
     @Published private(set) var providerDiagnostics: VPNProviderDiagnostics?
@@ -69,6 +71,25 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     private var polling: Task<Void, Never>?
     private var activation: OSSystemExtensionRequest?
     private var refreshing = false
+    private var networkEpoch = 0
+    private var verifiedAt: Date?
+    // Suppress new automatic network requests until both saved OS configurations have been read.
+    var mayPollServices: Bool {
+        guard !demo else { return false }
+        if !signed { return !requested && !networkLock.wantsLock }
+        guard !busy, let verifiedAt, (0...12).contains(Date().timeIntervalSince(verifiedAt)) else { return false }
+        if requested { return state == .connected && networkLock.confirmed && networkLock.policy?.mode == .protected }
+        return state == .off && networkLock.resume(requested: false, profileEnabled: false) == .direct
+    }
+
+    func invalidateOnWake() {
+        networkEpoch &+= 1
+        verifiedAt = nil
+        networkLock.invalidate()
+        lastHealth = nil; lastHealthAt = nil
+        traffic = nil; trafficSample = nil
+        if requested || networkLock.wantsLock { state = .unverified }
+    }
     private let client = VPNSubscriptionClient()
     private let signed: Bool
 
@@ -402,7 +423,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     /// Restarts the whole tunnel (new provider process, new utun) without touching the lock: the network stays
     /// blocked except for the server until the new tunnel binds. Automatic attempts are rate limited.
     func reconnectTunnel(reason: String, manual: Bool = false) {
-        guard !demo, !busy, requested, let nodeID = subscription?.selectedID else { return }
+        guard !demo, !busy, requested, let nodeID = subscription?.selectedID,
+              networkLock.confirmed, networkLock.policy?.mode == .protected,
+              networkLock.policy?.nodeID == nodeID else { return }
         guard manual || VPNReconnectPolicy().allows(history: history, nodeID: nodeID) else { return }
         busy = true; reconnecting = true
         Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").notice("Reconnecting tunnel; reason \(reason, privacy: .public)")
@@ -422,7 +445,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             // Recorded only now, when a full reconnect really happens, so address updates never use up the budget.
             record(VPNReconnectPolicy.event(reason: reason, nodeID: nodeID, addressChanged: false))
             do {
-                guard let manager = try await loadManager(), policyValid(manager) else { throw VPNError.providerUnavailable }
+                guard let manager = try await loadManager(), policyValid(manager),
+                      (manager.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["nodeID"] as? String == nodeID
+                else { throw VPNError.providerUnavailable }
                 if ![.disconnected, .invalid].contains(manager.connection.status) {
                     manager.connection.stopVPNTunnel()
                     // A hung provider is killed by macOS after its stop timeout; wait for that before starting.
@@ -439,7 +464,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
                 if manual { issue = nil }
             } catch {
                 Logger(subsystem: "dev.vibemonitoring.app", category: "recovery").error("Reconnect not confirmed")
-                issue = "Automatic reconnect did not finish. Protection stays requested and the network stays locked until the VPN is back."
+                issue = "Automatic reconnect did not finish. Protection is still requested. Check Network Lock before continuing."
             }
         }
     }
@@ -480,6 +505,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         if reconnecting { return "Reconnecting VPN…" }
         if networkLock.disabledOutsideApp { return "Network lock disabled in macOS · direct traffic not blocked" }
         if networkLock.locked && !requested { return "Network locked · VPN paused" }
+        if state == .unverified { return "Protection unverified · check VPN & Filters" }
         if (networkLock.wantsLock || networkLock.policy != nil) && !networkLock.confirmed { return "Network lock not confirmed" }
         if state == .blocked && networkLock.confirmed { return "Network locked · VPN not connected" }
         if state == .off { return "Direct access allowed" }
@@ -492,15 +518,33 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         guard !busy, !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        let epoch = networkEpoch
         await networkLock.refresh()
+        guard !busy, epoch == networkEpoch else { return }
         do {
-            guard let manager = try await loadManager() else {
+            let profile = try await loadManager()
+            guard !busy, epoch == networkEpoch else { return }
+            let intent = networkLock.resume(requested: requested, profileEnabled: profile?.isEnabled == true)
+            if intent == .paused || intent == .unverified {
+                verifiedAt = nil
+                state = intent == .paused ? .blocked : .unverified
+                if intent == .paused {
+                    // A crash between applying Pause and retiring the profile can leave an enabled manager.
+                    requested = false
+                    UserDefaults.standard.set(false, forKey: "vpnProtectionRequested")
+                }
+                traffic = nil; trafficSample = nil; providerDiagnostics = nil
+                lastHealth = nil; lastHealthAt = nil; providerTimeouts = 0
+                return
+            }
+            verifiedAt = Date()
+            guard let manager = profile else {
                 lastHealth = nil; lastHealthAt = nil; providerTimeouts = 0
                 traffic = nil; trafficSample = nil; providerDiagnostics = nil
                 state = networkLock.locked ? .blocked : (requested || networkLock.wantsLock ? .unverified : .off); return
             }
             guard !busy else { return }
-            if manager.isEnabled && !requested {
+            if intent == .protected && !requested {
                 requested = true
                 UserDefaults.standard.set(true, forKey: "vpnProtectionRequested")
             }
@@ -509,10 +553,11 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             if status == .connected || status == .reasserting, let session = manager.connection as? NETunnelProviderSession {
                 do {
                     let body = try await Self.providerReply(session)
-                    guard !busy else { return }
+                    guard !busy, epoch == networkEpoch else { return }
                     health = try JSONDecoder().decode(VPNProviderHealth.self, from: body)
                     providerTimeouts = 0
                 } catch {
+                    guard !busy, epoch == networkEpoch else { return }
                     // A hung provider must not keep feeding its last (possibly "no network") report.
                     providerTimeouts += 1
                     lastHealth = nil; lastHealthAt = nil
@@ -552,8 +597,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             } else { traffic = nil; trafficSample = nil }
             if state == .connected && issue == VPNError.providerUnavailable.localizedDescription { issue = nil }
         } catch {
-            guard !busy else { return }
-            state = networkLock.locked ? .blocked : (requested || networkLock.wantsLock ? .unverified : .off)
+            guard !busy, epoch == networkEpoch else { return }
+            verifiedAt = nil
+            state = networkLock.locked ? .blocked : .unverified
             traffic = nil; trafficSample = nil; providerDiagnostics = nil
             if requested { issue = VPNError.providerUnavailable.localizedDescription }
         }

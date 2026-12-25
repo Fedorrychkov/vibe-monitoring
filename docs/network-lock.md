@@ -92,3 +92,11 @@ Required device acceptance: protected → direct → Happ; paused → retry; dir
 - **Component replacement warning.** Updating the lock component while the lock is requested asks for confirmation, because the replacement gap is not leak-tested.
 
 These are code and pure-test changes only. The device checks listed above remain outstanding, and the extensions only pick up this code after a CFBundleVersion bump.
+
+## 0.5.2 · Startup and recovery
+
+Settings → Panel → Open at login is opt-in. Registration uses SMAppService.mainApp and only occurs after a user action. The Login Items switch is separate from network intent. Reopening the dashboard, remembering the project and restoring the tab are presentation preferences. They cannot start commands or grant direct access.
+
+After login or wake the app reads its own filter and VPN profile. A confirmed paused policy wins over a stale enabled VPN profile. A protected policy needs an enabled profile and filter acknowledgement to resume. Automatic reconnect also checks the configured node. Lost, disabled, unreadable or conflicting protection state stays unverified. New TeamClaude, Quickping and GitHub background reads wait for a usable state. This does not cancel already in-flight requests or restrict other apps.
+
+The saved packet filter is responsible for enforcement while the menu app is absent. The login item cannot order browser startup, control Happ, or guarantee a traffic-free boot. A machine using Happ with VibeMonitoring direct mode still permits direct traffic if Happ does not start. Do not silently enable a filter over another VPN. Split routing still has explicit bypasses. Full-tunnel protection, denial before the first filter callback, lease expiry, sleep/wake, revoked approval and explicit recovery need separate physical-interface tests on a Mac. No reboot test has been performed for this change.

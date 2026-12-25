@@ -41,7 +41,8 @@ struct DashboardView: View {
     init(store: MonitorStore, popover: Bool = false, project: String? = nil) {
         self.store = store
         self.popover = popover
-        _project = State(initialValue: project)
+        let last = !popover && store.remembersProject ? UserDefaults.standard.string(forKey: "lastDashboardProject") : nil
+        _project = State(initialValue: project ?? last)
         layout = store.layout
         control = store.control
         worktrees = store.worktrees
@@ -86,7 +87,10 @@ struct DashboardView: View {
             stepIDs = ids
             if let selection, !ids.contains(selection) { self.selection = nil }
         }
-        .onChange(of: project) { _ in selection = nil }
+        .onChange(of: project) { value in
+            selection = nil
+            if !popover, store.remembersProject { UserDefaults.standard.set(value, forKey: "lastDashboardProject") }
+        }
         .onChange(of: store.activeTab) { _ in selection = nil }
         .onChange(of: layout.guide?.id) { id in
             guard id != nil else { return }

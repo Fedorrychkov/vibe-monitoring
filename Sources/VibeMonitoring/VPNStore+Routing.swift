@@ -202,7 +202,10 @@ extension VPNStore {
         pathMonitor = monitor
         // After sleep, verify the tunnel within seconds instead of at the next regular check.
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.lastCheck = Date().addingTimeInterval(-Self.checkInterval + 6) }
+            Task { @MainActor in
+                self?.invalidateOnWake()
+                self?.lastCheck = Date().addingTimeInterval(-Self.checkInterval + 6)
+            }
         }
         monitorTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -240,7 +243,8 @@ extension VPNStore {
     private func monitorTick() async {
         guard !demo else { return }
         if observeTraffic, state == .connected, !routing.isFullTunnel { await pollTraffic() }
-        guard requested, !busy, let nodeID = subscription?.selectedID else {
+        guard requested, !busy, networkLock.policy?.mode == .protected,
+              !networkLock.disabledOutsideApp, let nodeID = subscription?.selectedID else {
             stability = nil; failover = .none; return
         }
         updateNetworkAvailability()

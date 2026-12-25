@@ -16,7 +16,10 @@ final class MonitorStore: ObservableObject {
     @Published var notifyOnAttention: Bool
     @Published var notificationIssue: String?
     @Published var focusedSession: SessionFocus?
-    @Published var tab = DashboardTab.work
+    @Published var tab = DashboardTab.work {
+        didSet { if !isDemo { UserDefaults.standard.set(tab.rawValue, forKey: "lastDashboardTab") } }
+    }
+    var remembersProject: Bool { !isDemo && UserDefaults.standard.object(forKey: "restoreProject") as? Bool != false }
     /// Task names paraphrase the conversation: shown on screen only, never in notifications or on disk.
     @Published var showTaskNames: Bool {
         didSet { if !isDemo { UserDefaults.standard.set(!showTaskNames, forKey: "hideTaskNames") } }
@@ -88,7 +91,15 @@ final class MonitorStore: ObservableObject {
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
         enabledAgents = Set(AgentKind.allCases).subtracting(disabled)
         if demo { snapshot = DemoData.snapshot() }
+        else {
+            let prefs = UserDefaults.standard
+            let destination = LaunchDestination(rawValue: prefs.string(forKey: "launchDestination") ?? "") ?? .last
+            tab = destination.target(previous: prefs.string(forKey: "lastDashboardTab"), visible: layout.layout.tabs)
+            if remembersProject { period = UsagePeriod(rawValue: prefs.integer(forKey: "lastUsagePeriod")) ?? .today }
+        }
         loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        quickping.canPoll = { [weak vpn] in vpn?.mayPollServices == true }
+        github.canPoll = quickping.canPoll
         if startPolling {
             load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
             load.monitoredAgents = { [weak self] in self?.enabledAgents ?? [] }
@@ -147,7 +158,9 @@ final class MonitorStore: ObservableObject {
         return DashboardTab.allCases.filter { tabs.contains($0) || ($0 == .network && vpn.needsAttention) }
     }
 
-    @Published var period: UsagePeriod = .today
+    @Published var period: UsagePeriod = .today {
+        didSet { if remembersProject { UserDefaults.standard.set(period.rawValue, forKey: "lastUsagePeriod") } }
+    }
     @Published private(set) var history: UsageHistory?
     @Published private(set) var historyProgress: String?
     @Published private(set) var historyError: String?
@@ -372,7 +385,7 @@ final class MonitorStore: ObservableObject {
     }
 
     func refreshTeam(force: Bool = false, manual: Bool = false) {
-        guard monitoringTeam, !isDemo, !teamRefreshing else { return }
+        guard monitoringTeam, !isDemo, !teamRefreshing, vpn.mayPollServices else { return }
         let live = teamActivity != nil && !openDashboards.isEmpty && snapshot.sessions.contains {
             $0.claudeRoute == .team && displayPhase(for: $0) == .running && !control.isWaiting($0)
         }

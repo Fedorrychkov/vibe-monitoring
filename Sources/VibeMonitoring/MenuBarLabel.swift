@@ -15,6 +15,14 @@ final class MenuBarLabelModel: ObservableObject {
 
     @Published private(set) var content: Content
     let demo: Bool
+    private var didRestore = false
+
+    func restoreOnce(_ open: () -> Void) {
+        guard !demo, !didRestore else { return }
+        didRestore = true
+        let prefs = UserDefaults.standard
+        if prefs.object(forKey: "restoreDashboard") as? Bool != false, prefs.bool(forKey: "dashboardWasOpen") { open() }
+    }
     private var observation: AnyCancellable?
 
     init(store: MonitorStore, vpn: VPNStore) {
@@ -54,6 +62,7 @@ struct MenuBarLabel: View {
             .onAppear {
                 NotificationRouter.openDashboard = { openWindow(id: "dashboard") }
                 if !model.demo { DashboardShortcut.shared.start() }
+                model.restoreOnce { openWindow(id: "dashboard") }
             }
             .accessibilityLabel(model.content.help).help(model.content.help)
         Text(model.content.text).monospacedDigit()

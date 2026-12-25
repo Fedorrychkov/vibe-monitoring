@@ -106,7 +106,8 @@ struct VibeMonitoringApp: App {
         .menuBarExtraStyle(.window)
 
         Window("VibeMonitoring", id: "dashboard") {
-            WhileWindowOpen { DashboardView(store: store) }.frame(minWidth: 420, minHeight: 360)
+            WhileWindowOpen { DashboardView(store: store) }
+                .background { if !store.isDemo { DashboardPresence() } }.frame(minWidth: 420, minHeight: 360)
         }.defaultSize(width: 980, height: 680)
 
         Window("Agent diagnostics", id: "agent-diagnostics") {

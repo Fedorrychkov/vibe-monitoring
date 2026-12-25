@@ -39,6 +39,7 @@ struct PreferencesView: View {
         switch selectedTab {
         case .panel:
             Form {
+                StartupSection(store: store)
                 Section("Dashboard") {
                     DashboardShortcutPicker(demo: store.isDemo)
                     LabeledContent("Open the dashboard from any app.") {
