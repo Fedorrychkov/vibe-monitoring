@@ -19,7 +19,7 @@ struct DevelopmentCenter: View {
                 Button("Add folder…", action: store.workspace.choose).disabled(store.isDemo)
             }.padding()
             Divider()
-            if page == .products { ProductsView(store: store, library: store.workspace.library) }
+            if page == .products { ProductsView(store: store, library: store.workspace.library) { page = .chat } }
             else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
             else { ToolBrowser(store: store, page: page) }
         }

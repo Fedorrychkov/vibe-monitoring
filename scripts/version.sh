@@ -1,3 +1,3 @@
 # Shared by the monitoring app, VPN app and both Network Extensions.
-VIBE_VERSION=0.5.6
-VIBE_BUILD=40
+VIBE_VERSION=0.5.7
+VIBE_BUILD=41

@@ -85,7 +85,7 @@ struct LocalChat: View {
             HStack {
                 Picker("Agent", selection: $chat.agent) {
                     ForEach(LocalAssistant.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.frame(maxWidth: 216).disabled(hasContent)
+                }.frame(maxWidth: 216).disabled(!chat.conversation.exchanges.isEmpty)
                 Picker("Product", selection: $chat.productID) {
                     Text("No product").tag(UUID?.none)
                     ForEach(library.products) { Text($0.name).tag(Optional($0.id)) }

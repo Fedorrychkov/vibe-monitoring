@@ -6,6 +6,7 @@ public struct ProductBook: Identifiable, Codable, Equatable, Sendable {
     public var name: String
     public var folders: [String] = []
     public var notes: [Note] = []
+    public var pipeline: ProductPipeline?
     public init(name: String) { id = UUID(); self.name = name }
 
     public enum Kind: String, Codable, Sendable, CaseIterable {

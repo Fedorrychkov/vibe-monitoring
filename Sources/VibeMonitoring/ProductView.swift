@@ -52,6 +52,7 @@ final class ProductLibrary: ObservableObject {
 struct ProductsView: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var library: ProductLibrary
+    let openChat: () -> Void
     @State private var name = ""
     var body: some View {
         HStack(spacing: 0) {
@@ -78,7 +79,7 @@ struct ProductsView: View {
             }.padding().frame(width: 194)
             Divider()
             if let product = library.products.first(where: { $0.id == library.selected }) {
-                ProductDetail(store: store, library: library, product: product).id(product.id)
+                ProductDetail(store: store, library: library, openChat: openChat, product: product).id(product.id)
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "square.stack.3d.up").font(.largeTitle).foregroundStyle(.indigo)
@@ -107,6 +108,7 @@ struct ProductsView: View {
 private struct ProductDetail: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var library: ProductLibrary
+    let openChat: () -> Void
     let product: ProductBook
     @State private var kind = ProductBook.Kind.requirement
     @State private var text = ""
@@ -120,7 +122,7 @@ private struct ProductDetail: View {
                     Text(product.name).font(.title.bold())
                     Spacer()
                     Button("Delete…", role: .destructive) { deleting = true }
-                        .confirmationDialog("Delete this product and its notes? Project files will stay on disk.", isPresented: $deleting) {
+                        .confirmationDialog("Delete this product, pipeline history and notes? Project files will stay on disk.", isPresented: $deleting) {
                             Button("Delete product", role: .destructive) {
                                 if library.save(library.products.filter { $0.id != product.id }) { library.selected = library.products.first?.id }
                             }
@@ -128,6 +130,8 @@ private struct ProductDetail: View {
                 }
                 folders
                 if !product.folders.isEmpty { usage }
+                PipelineView(store: store, library: library, github: store.github, trees: store.worktrees,
+                             chat: store.control.chat, product: product, openChat: openChat)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("Product notes").font(.headline)
