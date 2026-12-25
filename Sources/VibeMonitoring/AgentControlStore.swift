@@ -32,6 +32,10 @@ final class AgentControlStore: ObservableObject {
     @Published private(set) var busy: Set<String> = []
     /// Unsent text, kept while a session moves between sections. Memory only.
     @Published var drafts: [String: String] = [:]
+    @Published var localChat = false {
+        didSet { if !localChat { chat.stop() } }
+    }
+    let chat = ChatSession()
     @Published var codexMessages: Bool {
         didSet { if !demo { UserDefaults.standard.set(codexMessages, forKey: "codexMessages") } }
     }
@@ -49,7 +53,7 @@ final class AgentControlStore: ObservableObject {
         codexMessages = !demo && UserDefaults.standard.bool(forKey: "codexMessages")
     }
 
-    var isActive: Bool { claudeConnected || codexMessages }
+    var isActive: Bool { claudeConnected || codexMessages || localChat }
 
     /// Listens only when the user connected the hook before.
     func start() {
@@ -277,8 +281,30 @@ enum CommandRunner {
         var value: Data { lock.withLock { data } }
     }
 
+    /// For explicit, cancellable chat requests. Cancellation never touches existing sessions.
+    final class Request: @unchecked Sendable {
+        let input: Data
+        private let lock = NSLock()
+        private var stopped = false
+        private var child: Process?
+        init(_ text: String) { input = Data(text.utf8) }
+        func start(_ process: Process) throws {
+            try lock.withLock {
+                if stopped { throw CancellationError() }
+                try process.run()
+                child = process
+            }
+        }
+        func cancel() {
+            lock.withLock {
+                stopped = true
+                if let child, child.isRunning { child.terminate() }
+            }
+        }
+    }
+
     /// `status` is nil when the command did not start or did not finish in time.
-    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], timeout: TimeInterval) async -> Result {
+    static func run(_ executable: String, _ arguments: [String], environment: [String: String] = [:], timeout: TimeInterval, request: Request? = nil) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let process = Process(), output = Pipe(), error = Pipe(), done = DispatchSemaphore(value: 0)
@@ -288,14 +314,38 @@ enum CommandRunner {
                 let folder = (executable as NSString).deletingLastPathComponent
                 values["PATH"] = "\(folder):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
                 process.environment = values
-                process.standardInput = FileHandle.nullDevice
+                let input = request.map { _ in Pipe() }
+                var temporary: URL?
+                defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+                if let input {
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                    } catch { continuation.resume(returning: Result(status: nil)); return }
+                    temporary = directory
+                    process.currentDirectoryURL = directory
+                    process.environment?["PWD"] = directory.path
+                    process.environment?["PATH"] = folder + ":" + FileManager.default.homeDirectoryForCurrentUser.path + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                    process.standardInput = input
+                    process.qualityOfService = .utility
+                } else { process.standardInput = FileHandle.nullDevice }
                 process.standardOutput = output
                 process.standardError = error
                 process.terminationHandler = { _ in done.signal() }
                 let buffers = [(output, Buffer()), (error, Buffer())], readers = DispatchGroup()
-                do { try process.run() } catch {
+                do {
+                    if let request { try request.start(process) } else { try process.run() }
+                } catch {
                     continuation.resume(returning: Result(status: nil, error: Data(error.localizedDescription.utf8)))
                     return
+                }
+                if let input, let request {
+                    DispatchQueue.global(qos: .utility).async {
+                        let writer = input.fileHandleForWriting
+                        defer { try? writer.close() }
+                        guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else { request.cancel(); return }
+                        do { try writer.write(contentsOf: request.input) } catch { request.cancel() }
+                    }
                 }
                 for (pipe, buffer) in buffers {
                     readers.enter()
@@ -305,7 +355,7 @@ enum CommandRunner {
                     }
                 }
                 let finished = done.wait(timeout: .now() + timeout) == .success
-                if !finished { process.terminate() }
+                if !finished && process.isRunning { process.terminate() }
                 // A daemon started by the command may keep the pipes open.
                 _ = readers.wait(timeout: .now() + 1)
                 continuation.resume(returning: Result(status: finished ? process.terminationStatus : nil,

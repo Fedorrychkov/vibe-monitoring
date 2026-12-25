@@ -5,7 +5,7 @@ import VibeMonitoringCore
 struct DevelopmentCenter: View {
     @ObservedObject var store: MonitorStore
     enum Page: String, CaseIterable {
-        case products = "Products", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
+        case products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
     }
     @State private var page = Page.products
 
@@ -20,6 +20,7 @@ struct DevelopmentCenter: View {
             }.padding()
             Divider()
             if page == .products { ProductsView(store: store, library: store.workspace.library) }
+            else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
             else { ToolBrowser(store: store, page: page) }
         }
     }
@@ -45,7 +46,7 @@ private struct ToolReport: Sendable {
         var report = Self()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         switch page {
-        case .products: break
+        case .products, .chat: break
         case .ports:
             let result = await CommandRunner.run("/usr/sbin/lsof",
                 ["-nP", "-a", "-u", String(getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pcnt"], timeout: 5)
@@ -141,7 +142,7 @@ private struct ToolBrowser: View {
     private func matches(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
     private var hint: String {
         switch page {
-        case .products: return ""
+        case .products, .chat: return ""
         case .ports: return "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server."
         case .doctor: return "Common app paths, nvm installs and numeric .nvmrc files in up to 80 folders. No shell or version scripts run."
         case .tools: return "Names from user configs and skill folders. This list can be incomplete. No server starts, credentials or connection checks."

@@ -103,6 +103,7 @@ struct PreferencesView: View {
                     }
                     Text("Claude Code does not record that it waits for permission, so without this the panel can only guess. Adds one hook to Claude Code settings. The panel then shows the whole command with Allow once and Deny. Without an answer in a minute, or while VibeMonitoring is closed, Claude Code asks as usual. Questions and plans are always answered in Claude Code.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Toggle("Allow Dev Center chat until quit", isOn: $control.localChat).disabled(store.isDemo)
                     Toggle("Send messages to Codex sessions", isOn: $control.codexMessages)
                     Text("Shows a message field in the details of a Codex session and passes your text to `codex queue`. An idle session is asked to continue, which starts a new turn and uses your Codex limits.")
                         .font(.caption).foregroundStyle(.secondary)
