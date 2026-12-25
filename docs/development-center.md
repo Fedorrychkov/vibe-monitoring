@@ -46,6 +46,6 @@ Product data is local, unencrypted JSON in ~/Library/Application Support/VibeMon
 
 See [Startup and recovery](network-lock.md#052--startup-and-recovery) for the distinction between restoring windows and enforcing a packet filter. Launch at login is opt-in in Settings → Panel.
 
-Before installing a VPN build, sign the app and both embedded extensions, notarize the final archive, staple the app and run `scripts/verify-vpn-install.sh /path/to/VibeMonitoring.app`. This checks the three bundles without activating extensions.
+Before installing a VPN build, sign the app and both embedded extensions, notarize the final archive, staple the app and download the accepted JSON report using `xcrun notarytool log`. Run `scripts/verify-vpn-install.sh /path/to/VibeMonitoring.app /path/to/ticket.json`. This checks the three bundles without activating extensions.
 
 For the eventual signed candidate, verify upgrade from 0.5.1, dashboard and panel sizing, reopening, denied login registration, saved pause, delayed filter, unavailable Keychain, wake, and recovery with a disconnected tunnel. Check for direct traffic during boot separately. Exercise all three CLIs with a disposable prompt, cancel a request, verify no provider fallback and validate stale CI handling. Measure idle CPU with the windows closed. These runtime checks are outstanding.
