@@ -262,7 +262,7 @@ struct PipelineView: View {
         let candidates = sessions
         let linked = candidates.first { $0.identity == linkedSession }
         if step.kind == .review {
-            Button { library.page = "Harness" } label: {
+            Button { library.existingReview = true; library.page = "Harness" } label: {
                 Label("Review Git changes in Harness", systemImage: "text.magnifyingglass")
             }.buttonStyle(CenterButton(primary: true))
         }

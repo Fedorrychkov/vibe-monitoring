@@ -36,6 +36,7 @@ final class AgentControlStore: ObservableObject {
         didSet {
             if !localChat {
                 chat.stop()
+                tasks.disableAgents()
                 harness.stop()
                 harness.preview = nil
             }
@@ -43,6 +44,7 @@ final class AgentControlStore: ObservableObject {
     }
     let chat = ChatSession()
     let harness = HarnessSession()
+    let tasks = TaskSession()
     @Published var codexMessages: Bool {
         didSet { if !demo { UserDefaults.standard.set(codexMessages, forKey: "codexMessages") } }
     }
