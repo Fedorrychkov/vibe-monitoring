@@ -25,13 +25,14 @@ public struct GitRunner: Sendable {
     }
 
     static func execute(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                        includeErrors: Bool = false, environment: [String: String] = [:]) async -> Result {
+                        includeErrors: Bool = false, environment: [String: String] = [:],
+                        outputLimit: Int? = nil, isolated: Bool = false) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: executable)
                 process.arguments = arguments
-                var env = ProcessInfo.processInfo.environment
+                var env = isolated ? ["PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"] : ProcessInfo.processInfo.environment
                 for (key, value) in environment { env[key] = value }
                 process.environment = env
                 let pipe = Pipe()
@@ -44,10 +45,26 @@ public struct GitRunner: Sendable {
                 let timedOut = Flag()
                 let watchdog = DispatchWorkItem { timedOut.set(); process.terminate() }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                var data = Data()
+                var exceeded = false
+                if let outputLimit {
+                    while true {
+                        let chunk = pipe.fileHandleForReading.availableData
+                        if chunk.isEmpty { break }
+                        if data.count + chunk.count > outputLimit {
+                            exceeded = true
+                            if process.isRunning { process.terminate() }
+                            pipe.fileHandleForReading.closeFile()
+                            break
+                        }
+                        data.append(chunk)
+                    }
+                } else {
+                    data = pipe.fileHandleForReading.readDataToEndOfFile()
+                }
                 process.waitUntilExit()
                 watchdog.cancel()
-                continuation.resume(returning: Result(status: process.terminationStatus,
+                continuation.resume(returning: Result(status: exceeded ? -2 : process.terminationStatus,
                                                       output: String(decoding: data, as: UTF8.self), timedOut: timedOut.value))
             }
         }
