@@ -1,6 +1,6 @@
-# Development Center · local changes through 0.5.12 (46)
+# Development Center · 0.5.12 (46)
 
-These changes are in the source tree. The published 0.5.0 installer predates them.
+Open **Dashboard → Dev Center**. For a first run, try the [bug fix example](#example-workflow).
 
 ## Local UI preview
 
@@ -48,4 +48,4 @@ See [Startup and recovery](network-lock.md#052--startup-and-recovery) for the di
 
 Before installing a VPN build, sign the app and both embedded extensions, notarize the final archive, staple the app and download the accepted JSON report using `xcrun notarytool log`. Run `scripts/verify-vpn-install.sh /path/to/VibeMonitoring.app /path/to/ticket.json`. This checks the three bundles without activating extensions.
 
-For the eventual signed candidate, verify upgrade from 0.5.1, dashboard and panel sizing, reopening, denied login registration, saved pause, delayed filter, unavailable Keychain, wake, and recovery with a disconnected tunnel. Check for direct traffic during boot separately. Exercise all three CLIs with a disposable prompt, cancel a request, verify no provider fallback and validate stale CI handling. Measure idle CPU with the windows closed. These runtime checks are outstanding.
+For further on-device testing, verify upgrades from older builds, dashboard and panel sizing, reopening, denied login registration, saved pause, delayed filter, unavailable Keychain, wake, and recovery with a disconnected tunnel. Check for direct traffic during boot separately. Exercise all three CLIs with a disposable prompt, cancel a request, verify no provider fallback and validate stale CI handling. Measure idle CPU with the windows closed. These runtime checks are outstanding.

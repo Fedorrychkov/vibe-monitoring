@@ -1,5 +1,16 @@
 # Downloads and source builds
 
+## 0.5.12 (build 46) · experimental pre-release
+
+[Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.12) · macOS 13 or later.
+
+- Use [Dev Center](development-center.md) to group project folders, record decisions and create a pipeline. Start from a bug, feature or release example. Review each result, edit steps and repeat the workflow with fresh evidence.
+- Draft a question for an installed Codex, Claude Code or TeamClaude CLI. Chat starts in an empty folder and shows the input for approval. Provider usage can count towards your plan.
+- Localhost, Dev Doctor and MCP & Skills load when opened. Pin a folder even before starting an agent. Filtering sessions keeps project history visible.
+- Launch at login and restoring Dashboard are optional. Network shows the build of each component separately. The app includes VPN and Network Lock build 46. Monitoring works without activating either component.
+
+Read the [upgrade precautions](#install-a-downloaded-build) before replacing an active setup. Live filter replacement, recovery after restart and leak checks remain unverified.
+
 ## 0.5.0 (build 33) · experimental pre-release
 
 [Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.0) · macOS 13 or later.
@@ -130,7 +141,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.5.0
+git checkout v0.5.12
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

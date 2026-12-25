@@ -4,9 +4,9 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-[Download 0.5.0 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.0) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+[Download 0.5.12 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.12) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**VibeMonitoring 0.5.0** · Fictional sessions
+**VibeMonitoring 0.5.12** · Fictional sessions
 
 <img src="docs/panel-0.5.png" width="30%" alt="Panel with projects, task names and what each session needs"> <img src="docs/demo-preview.png" width="66%" alt="Dashboard with projects and three lanes: your turn, agent's turn, to review">
 
@@ -14,7 +14,13 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-For changes in the source tree after the published prerelease, see the [Development Center guide](docs/development-center.md).
+## Development Center in 0.5.12
+
+Open **Dashboard → Dev Center → Products** and choose a folder from Work. Group repositories, keep notes and run a checklist for a bug fix, a feature or a release. Edit pending steps, review an agent reply and save a repeatable template. Each step waits for your decision.
+
+[Walkthrough](https://vibemonitoring.web.app/en/articles/dev-center-pipelines/) · [Local data and chat permissions](docs/development-center.md) · [Release notes](docs/releases.md)
+
+![Development Center showing a three-step bug fix with sample data](docs/pipeline-0.5.12.png)
 
 ## What’s new in 0.5.0
 
