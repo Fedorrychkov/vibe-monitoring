@@ -56,6 +56,7 @@ final class WorkspaceStore: ObservableObject {
 struct WorkspaceSummary: View {
     @ObservedObject var store: MonitorStore
     let sections: SessionSections
+    @Environment(\.openWindow) private var openWindow
     @State private var more = false
     private var workspace: WorkspaceStore { store.workspace }
 
@@ -65,6 +66,10 @@ struct WorkspaceSummary: View {
             HStack(spacing: 10) {
                 Text("Workspace").font(.headline)
                 Spacer()
+                Button {
+                    NSApp.activate(ignoringOtherApps: true)
+                    openWindow(id: "development")
+                } label: { Label("Dev Center", systemImage: "hammer") }
                 Button(action: workspace.choose) { Label("Add folder", systemImage: "folder.badge.plus") }
                     .disabled(store.isDemo)
                 Menu {

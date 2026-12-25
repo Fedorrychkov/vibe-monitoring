@@ -355,7 +355,7 @@ public actor ProcessSampler {
                       agent: ProcessLoadReport.agent(path: path, arguments: interpreter ? Self.arguments(pid: pid) : []))
     }
 
-    private static func directory(pid: Int32) -> String? {
+    static func directory(pid: Int32) -> String? {
         var info = proc_vnodepathinfo()
         guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, Int32(MemoryLayout<proc_vnodepathinfo>.size)) > 0 else { return nil }
         let path = withUnsafeBytes(of: info.pvi_cdir.vip_path) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }

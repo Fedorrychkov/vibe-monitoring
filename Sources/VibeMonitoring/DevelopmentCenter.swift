@@ -1,0 +1,186 @@
+import AppKit
+import SwiftUI
+import VibeMonitoringCore
+
+struct DevelopmentCenter: View {
+    @ObservedObject var store: MonitorStore
+    enum Page: String, CaseIterable {
+        case ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
+    }
+    @State private var page = Page.ports
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Picker("View", selection: $page) {
+                    ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer()
+                Button("Add folder…", action: store.workspace.choose).disabled(store.isDemo)
+            }.padding()
+            Divider()
+            ToolBrowser(store: store, page: page)
+        }
+    }
+}
+
+private struct ToolReport: Sendable {
+    struct Entry: Identifiable {
+        let id = UUID()
+        let title: String
+        let detail: String
+        let warning: Bool
+    }
+    var entries: [Entry] = []
+    var ports: [LocalListener] = []
+    var issue: String?
+    var date: Date?
+
+    mutating func add(_ title: String, _ detail: String, warning: Bool = false) {
+        entries.append(Entry(title: title, detail: detail, warning: warning))
+    }
+
+    static func scan(_ page: DevelopmentCenter.Page, folders: [String], codex: String) async -> Self {
+        var report = Self()
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        switch page {
+        case .ports:
+            let result = await CommandRunner.run("/usr/sbin/lsof",
+                ["-nP", "-a", "-u", String(getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pcnt"], timeout: 5)
+            if result.status == 0 {
+                report.ports = LocalListener.parse(result.output)
+            } else if result.status != 1 || !result.error.isEmpty { report.issue = "Could not read listeners. Try again." }
+        case .doctor:
+            let nvm = home + "/.nvm/versions/node"
+            let versions = ((try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? [])
+                .filter { $0.hasPrefix("v") && LocalTools.nodeVersion($0) != nil && FileManager.default.isExecutableFile(atPath: nvm + "/" + $0 + "/bin/node") }
+                .sorted { $0.localizedStandardCompare($1) == .orderedDescending }
+            let team = TeamClaudeClient.detect()?.executable
+            for name in ["node", "codex", "claude", "tcclaude", "gh"] {
+                let found = AgentActions.find(name)
+                let other = versions.map { nvm + "/" + $0 + "/bin/" + name }.filter { FileManager.default.isExecutableFile(atPath: $0) }
+                report.add(name, found ?? "Missing from common app paths", warning: found == nil)
+                if !other.isEmpty { report.add(name + " · nvm", other.joined(separator: "\n")) }
+                if name == "tcclaude" {
+                    report.add("TeamClaude · T3", team.map { $0 + ($0 != found ? "\nT3 uses a separate path." : "") } ?? "No recognized T3 wrapper",
+                               warning: team != nil && team != found)
+                }
+            }
+            for path in folders.prefix(80) {
+                guard let data = LocalTools.read(path + "/.nvmrc", limit: 128),
+                      let wanted = LocalTools.nodeVersion(String(decoding: data, as: UTF8.self)) else { continue }
+                let match = versions.first { $0 == "v" + wanted || $0.hasPrefix("v" + wanted + ".") }
+                report.add(path + " · Node " + wanted, match.map { "Installed in nvm · " + $0 } ?? "No matching nvm release found", warning: match == nil)
+            }
+        case .tools:
+            let configs = [("Codex", codex + "/config.toml"), ("Claude", home + "/.claude.json"), ("Cursor", home + "/.cursor/mcp.json")]
+            for (agent, file) in configs {
+                guard let data = LocalTools.read(file) else { continue }
+                let names = LocalTools.servers(data, toml: file.hasSuffix(".toml"))
+                for name in names { report.add(name, agent + " · MCP") }
+            }
+            for (agent, folder) in [("Codex", codex + "/skills"), ("Shared", home + "/.agents/skills"), ("Claude", home + "/.claude/skills")] {
+                let paths = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+                for name in paths.filter(LocalTools.validName).sorted().prefix(200)
+                    where FileManager.default.fileExists(atPath: folder + "/" + name + "/SKILL.md") {
+                    report.add(name, agent + " · Skill")
+                }
+            }
+        }
+        report.date = Date()
+        return report
+    }
+}
+
+private struct ToolBrowser: View {
+    @ObservedObject var store: MonitorStore
+    let page: DevelopmentCenter.Page
+    @State private var reports: [DevelopmentCenter.Page: ToolReport] = [:]
+    @State private var busy = false
+    @State private var query = ""
+
+    var body: some View {
+        let report = reports[page] ?? ToolReport()
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(page.rawValue).font(.title2.bold())
+                if let date = report.date { Text(date, style: .time).foregroundStyle(.secondary) }
+                Spacer()
+                TextField("Filter", text: $query).frame(width: 170)
+                Button(busy ? "Reading…" : "Refresh") { refresh() }.disabled(busy || store.isDemo)
+            }
+            Text(hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if let issue = report.issue { Text(issue).foregroundStyle(Color.attention) }
+                    else if report.entries.isEmpty && report.ports.isEmpty {
+                        Text(report.date == nil ? "Choose Refresh to read a local snapshot." : "No matching items in this snapshot.")
+                            .foregroundStyle(.secondary).padding(.vertical, 30)
+                    }
+                    ForEach(report.ports.filter { matches("\($0.process) \($0.pid) \($0.port) \($0.directory ?? "")") }) { port in
+                        listener(port)
+                    }
+                    ForEach(report.entries.filter { matches($0.title + " " + $0.detail) }) { item in
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: item.warning ? "exclamationmark.triangle" : "terminal")
+                                .foregroundStyle(item.warning ? Color.attention : .secondary)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(item.title).fontWeight(.medium)
+                                Text(item.detail).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            }.textSelection(.enabled)
+                            Spacer()
+                        }.padding(12).cardBackground()
+                    }
+                }
+            }
+        }.padding(20).onChange(of: page) { _ in query = "" }
+    }
+
+    private func matches(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
+    private var hint: String {
+        switch page {
+        case .ports: return "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server."
+        case .doctor: return "Common app paths, nvm installs and numeric .nvmrc files in up to 80 folders. No shell or version scripts run."
+        case .tools: return "Names from user configs and skill folders. This list can be incomplete. No server starts, credentials or connection checks."
+        }
+    }
+
+    private func refresh() {
+        let target = page
+        let paths = Array(Set(store.workspace.home.folders + store.projects(store.sections).compactMap(\.path))).sorted()
+        let codex = store.codexHome
+        busy = true
+        Task {
+            reports[target] = await ToolReport.scan(target, folders: paths, codex: codex)
+            busy = false
+        }
+    }
+
+    private func listener(_ item: LocalListener) -> some View {
+        let trees = store.worktrees.enabled ? store.worktrees.snapshot.repositories.flatMap(\.worktrees) : []
+        let folder = item.project(in: trees.map(\.path) + store.workspace.home.folders)
+        let branch = trees.first { $0.path == folder }?.branchTitle
+        return HStack(spacing: 14) {
+            Text(":\(item.port)").font(.title3.monospacedDigit().bold()).foregroundStyle(.indigo).frame(width: 70)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("\(item.process) · PID \(item.pid)").fontWeight(.medium)
+                    if item.wildcard { Text("All interfaces").foregroundStyle(Color.attention) }
+                }
+                if let folder { Text((folder as NSString).lastPathComponent + (branch.map { " · " + $0 } ?? "")) }
+                Text(item.directory ?? "Folder unavailable").font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Spacer()
+            Menu("Open") {
+                ForEach(["http", "https"], id: \.self) { scheme in
+                    Button("\(scheme)://\(item.host):\(item.port)") {
+                        if let url = URL(string: "\(scheme)://\(item.host):\(item.port)") { NSWorkspace.shared.open(url) }
+                    }
+                }
+                if let path = item.directory {
+                    Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path) }
+                }
+            }.fixedSize()
+        }.padding(12).cardBackground()
+    }
+}

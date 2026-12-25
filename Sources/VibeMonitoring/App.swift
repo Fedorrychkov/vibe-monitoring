@@ -110,6 +110,10 @@ struct VibeMonitoringApp: App {
                 .background { if !store.isDemo { DashboardPresence() } }.frame(minWidth: 420, minHeight: 360)
         }.defaultSize(width: 980, height: 680)
 
+        Window("Development Center", id: "development") {
+            WhileWindowOpen { DevelopmentCenter(store: store) }.frame(minWidth: 680, minHeight: 450)
+        }.defaultSize(width: 920, height: 660)
+
         Window("Agent diagnostics", id: "agent-diagnostics") {
             WhileWindowOpen { AgentDiagnosticsView(store: store) }
                 .frame(minWidth: 500, minHeight: 420)
