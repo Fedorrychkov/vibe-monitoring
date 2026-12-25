@@ -11,7 +11,7 @@ export function posts(lang: Lang) {
       ...mod.frontmatter,
       Content: mod.Content,
     }))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => b.date.localeCompare(a.date) || Number(!!b.featured) - Number(!!a.featured));
 }
 export const routes = langs.flatMap((lang) => [
   ...paths.map((slug) => ({ lang, slug, post: null })),

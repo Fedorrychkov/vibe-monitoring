@@ -61,8 +61,8 @@ const label = (s: string) =>
       <h1>VibeMonitoring {tag}</h1>
       <p class="lead">
         {t(
-          'Проекты теперь открываются сразу. Выбери репозиторий в Dashboard, чтобы увидеть задачи, которым нужен твой ответ, запущенные сессии и готовые результаты.',
-          'Projects open first. Choose a repository in Dashboard to see pending questions, active sessions and results that are ready to review.',
+          'Dev Center собирает папки, заметки и проверки одного продукта. Начни с готового сценария, измени шаги под задачу и сохрани результат для следующей проверки.',
+          'Dev Center brings a product’s folders, notes and checks together. Start with a workflow, edit its steps and save what you verified for the next run.',
         )}
       </p>
       <div class="calls">
@@ -75,32 +75,14 @@ const label = (s: string) =>
       <div class="prose">
         <h2>{t('Что изменилось', 'What changed')}</h2>
         <ul>
-          <li>
-            {t(
-              'В Work видны названия задач Claude Code и Codex. Скрой их через Filter → Show task names, если показываешь экран другим.',
-              'Work now shows Claude Code and Codex task names. Turn off Filter → Show task names before sharing your screen.',
-            )}
-          </li>
-          <li>
-            {t(
-              'Вместо сводки за время отсутствия появились метки новых результатов. Их можно снять для одного проекта.',
-              'New result markers replace the away summary. Mark results as seen for a single project.',
-            )}
-          </li>
-          <li>
-            {t(
-              'Стрелки выбирают видимую задачу, Return открывает её, Esc возвращает назад. ⌘1–⌘4 переключают вкладки, ⌘D открывает Dashboard.',
-              'Use the arrow keys to select a visible task, Return to open it and Esc to go back. ⌘1–⌘4 switch tabs and ⌘D opens Dashboard.',
-            )}
-          </li>
+          <li>{t('В Pipeline есть три сценария для бага, новой функции и проверки релиза. Можно менять порядок шагов, сохранять шаблоны и повторять проверки.', 'Choose a bug fix, feature or release workflow in Pipeline. Reorder steps, save templates and repeat checks.')}</li>
+          <li>{t('Chat готовит запрос для Codex, Claude Code или TeamClaude. Ты проверяешь текст до отправки и решаешь, какой результат принять.', 'Chat drafts a request for Codex, Claude Code or TeamClaude. Review the text before sending and decide which result to accept.')}</li>
+          <li>{t('Папки видны в Work даже без сессий. Фильтры задач сохраняют список проектов в Dashboard.', 'Pin folders in Work before starting an agent. The Dashboard keeps your project list visible while filtering tasks.')}</li>
+          <li>{t('Localhost, Dev Doctor и MCP & Skills показывают данные при открытии. В Network видны версии VPN и Network Lock. В этом выпуске оба компонента имеют сборку 46.', 'Localhost, Dev Doctor and MCP & Skills load when opened. Network shows separate versions for VPN and Network Lock. Both components ship as build 46.')}</li>
         </ul>
-        <a href="/current.png">
-          <img
-            alt={t('Демонстрационные задачи в Dashboard', 'Dashboard with sample tasks')}
-            src="/current.png"
-            width="1960"
-            height="1280"
-          />
+        <a href={base + 'articles/dev-center-pipelines/'}>{t('Пример пайплайна от ошибки до повторной проверки', 'Walk through a bug fix from reproduction to retest')}</a>
+        <a href="/pipeline.png">
+          <img alt={t('Предпросмотр трёх шагов исправления ошибки в Dev Center', 'A three-step bug fix in Dev Center')} src="/pipeline.png" width="2040" height="1480" />
         </a>
         <h2>{t('Установка и обновление', 'Install or update')}</h2>
         <p>
@@ -157,6 +139,9 @@ const label = (s: string) =>
             'VibeMonitoring uses local agent journals, Git worktree metadata and macOS process information. Basic monitoring needs no account. Task names can reveal the subject of a conversation. Hide them from Filter. They stay out of notifications.',
           )}
         </p>
+        <h2>{t('Проекты и чат', 'Products and chat')}</h2>
+        <p>{t('Приложение хранит пути к папкам, заметки и результаты шагов в локальном файле без шифрования. Не сохраняй в них ключи и пароли. Чат в Dev Center хранит переписку в памяти до очистки или выхода.', 'Folder paths, product notes and accepted results are stored locally in plain text. Keep credentials out of these fields. Dev Center chat keeps messages in memory until cleared or quit.')}</p>
+        <p>{t('При отправке запроса установленный CLI может обращаться к облачному провайдеру и расходовать лимит подписки. Перед отправкой проверь текст, заметки и историю в окне предпросмотра. Правила хранения данных у провайдера могут отличаться.', 'When you send a message, the installed CLI may contact a cloud provider and use your plan quota. Check the message, notes and history in the preview before sending. Your provider may retain the request under its own policy.')}</p>
         <h2>{t('Когда используется сеть', 'Network access')}</h2>
         <p>
           {t(
