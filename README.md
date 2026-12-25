@@ -4,9 +4,9 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-[Download 0.4.2 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.2) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+[Download 0.5.0 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.0) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**Preview of the next version** · Fictional sessions
+**VibeMonitoring 0.5.0** · Fictional sessions
 
 <img src="docs/panel-0.5.png" width="30%" alt="Panel with projects, task names and what each session needs"> <img src="docs/demo-preview.png" width="66%" alt="Dashboard with projects and three lanes: your turn, agent's turn, to review">
 
@@ -14,9 +14,7 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-## Next version
-
-Not released yet; the downloads above are 0.4.2.
+## What’s new in 0.5.0
 
 - **Work** is the first tab: projects, their branches, and the sessions in them. A row shows the task name and what it needs: *Asks a question*, *Has a plan to approve*, *Asks for permission*, *Stopped at the length limit*, *Stopped with an error*. **Usage**, **Mac** and **Network** hold everything else.
 - **To check** collects what the monitor cannot know: a turn that went silent, or a Claude Code tool call that [may need permission](docs/agents.md#may-need-permission).

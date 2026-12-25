@@ -1,17 +1,17 @@
 # Downloads and source builds
 
-## Next version · not released
+## 0.5.0 (build 33) · experimental pre-release
 
-Branch `projects-first`, based on 0.4.2 (32). The version and build are not changed yet.
+[Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.0) · macOS 13 or later.
 
 - Projects are the main view; Usage, Mac and Network are tabs. The dashboard window has lanes for your turn, the agent's turn and results to review.
 - Task names from Claude Code and Codex, the reason a session waits, and an honest *may need permission*.
 - Finished turns stay new until seen. This replaces the return summary, so the idle clock is no longer read.
 - Removed: guessed TeamClaude accounts in session rows, the Status view and the compact layout choice. Saved layouts, pins and hidden items are kept.
 - Dates follow the English interface; clock and currency format follow the region.
-- VPN, Network Lock and routing logic is unchanged.
+- Suggested VPN switches use the same confirmation as manual switches. Routing and automatic failover rules are unchanged.
 
-Checked with unit tests, renders of fictional data in both themes and a build with the VPN sources. Not checked: the installed app, keyboard and VoiceOver by hand, real permission prompts.
+The DMG includes VPN and Network Lock build 33. Read the [upgrade precautions](#install-a-downloaded-build) before replacing an active setup. Monitoring works without activating either extension.
 
 ## 0.4.2 (build 32) · experimental pre-release
 
@@ -130,7 +130,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.4.2
+git checkout v0.5.0
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app
