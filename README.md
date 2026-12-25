@@ -6,47 +6,44 @@ A native macOS menu bar app for observing local Codex, Claude Code and Grok Buil
 
 [Download 0.4.2 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.4.2) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**Menu bar preview** · Fictional sessions from 0.4.1
+**Preview of the next version** · Fictional sessions
 
-<img src="docs/upgrade-0.4.1.png" width="46%" alt="Upgrade card and the Status view"> <img src="website/public/current.png" width="46%" alt="Projects in the menu bar panel with local changes and optional GitHub checks">
+<img src="docs/panel-0.5.png" width="30%" alt="Panel with projects, task names and what each session needs"> <img src="docs/demo-preview.png" width="66%" alt="Dashboard with projects and three lanes: your turn, agent's turn, to review">
 
 VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to Quickping for read-only service monitoring. Quickping defaults to `https://quickping.tech`; self-hosted origins are supported. The server needs [the desktop integration endpoints](docs/quickping-integration.md).
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-## New in 0.4.2
+## Next version
 
-**Agents → Projects** groups past T3 sessions under the original repository when their worktrees are gone. **Usage & costs → Projects** uses the same mapping. Cursor sessions can now find projects even when the account name contains a dot. Keep Worktrees enabled for [local project matching](docs/agents.md#project-matching-in-042).
+Not released yet; the downloads above are 0.4.2.
 
-## Using the menu bar panel
+- **Work** is the first tab: projects, their branches, and the sessions in them. A row shows the task name and what it needs: *Asks a question*, *Has a plan to approve*, *Asks for permission*, *Stopped at the length limit*, *Stopped with an error*. **Usage**, **Mac** and **Network** hold everything else.
+- **To check** collects what the monitor cannot know: a turn that went silent, or a Claude Code tool call that [may need permission](docs/agents.md#may-need-permission).
+- **New results** stay marked until you look at them, so nothing is lost after a break. A finished turn is *not checked* unless CI passed for exactly the commit on disk. This replaces **While you were away** and the Status view.
+- The **Dashboard** window shows *Your turn*, *Agent's turn* and *To review* for all projects or one of them.
+- A VPN problem is one strip on every tab with one action.
+- **Keys**: ↑ ↓ choose a task, Return opens it, Escape goes back, ⌘1–⌘4 switch tabs, ⌘D opens the dashboard. *Allow once* has no shortcut on purpose.
+- Refresh, diagnostics, the guide, settings and quit are in the **•••** menu. Customize panel changes the order and visibility of blocks inside their tabs.
 
-Choose **Agents → Projects** directly in the menu bar panel. Switch back to **Status** at any time. The **Dashboard** button opens a larger window with the same grouping. The panel keeps active, waiting and pinned sessions visible in expanded projects and shows up to three other sessions per checkout. Select **Show more sessions** for the rest.
+## More
 
-Upgrading from 0.4.0 or earlier? **What’s new in 0.4** links straight to Projects. Close the card to dismiss it for the 0.4 series. **?** reopens the full guide.
+**Settings → Panel → Dashboard shortcut** can open the full dashboard from any app with Control–Option–V, M or D. The shortcut starts off. macOS registers only the chosen combination. If the combination is taken, the previous shortcut stays active.
 
-## New in 0.4.0
-
-On first open, choose **Use compact view** for agents, usage and load or **Keep layout** for all available blocks. The sliders restore individual blocks. Hiding a block only changes the view. Choose the sources to monitor under **Settings → Agents**. Existing layouts are preserved.
-
-**Settings → Panel → Dashboard shortcut** can open the full dashboard from any app with Control–Option–V, M or D. The shortcut starts off. macOS registers only the chosen combination. If the combination is taken, the previous shortcut stays active. **Show guide** reopens the introduction.
-
-[Release plan and privacy boundaries](docs/roadmap-0.4.md). After five minutes away, a local **While you were away** summary highlights sessions waiting for input, interruptions and finished turns. Select a row or an agent notification to inspect that session. Run `swift run VibeMonitoring --demo-return` with fictional data.
-
-Choose **Agents → Projects** in the panel or dashboard to see related sessions together. With Worktrees enabled, 0.4.2 also [matches past T3 sessions and Cursor workspaces](docs/agents.md#project-matching-in-042) to their projects. Expand a project to see its branches and select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent.
+With Worktrees enabled, past T3 sessions and Cursor workspaces are [matched to their projects](docs/agents.md#project-matching-in-042). Select a change count for a local Git preview. The list covers the whole checkout, including changes made outside an agent.
 
 For a GitHub.com project, expand the repository and enable **GitHub PRs & CI**. The app uses your installed, signed-in GitHub CLI to check each displayed commit. Select the CI result or PR number to open GitHub. See [matching rules and refresh intervals](docs/agents.md#github-prs-and-ci).
 
 In **Usage & costs** (called **Usage by model** in 0.3.24), choose **Projects** to compare estimates. Select any row to see its models, providers and daily totals. The app uses the same local responses for both views.
 
-In **Load**, the **1 core** column uses the Activity Monitor scale. **Mac CPU** shows the share across all active cores. For example, 102% on a 12-core Mac uses 8.5% of available CPU time. **Usage & costs** now reuses the journal index when T3 updates which provider handled a session.
+In **Mac**, CPU is the share across all cores: a process that keeps one core busy on a 12-core Mac uses about 8%. Point at a value for the Activity Monitor scale.
 
-Use the stethoscope icon or **Diagnose session…** to review the local process, quota report and [network checks](docs/agents.md#agent-diagnostics). **Run check** tests the chosen public destination over the current route. The **Processes to review** list explains long periods without journal updates and resource use after a turn. It can open Finder or Activity Monitor.
+Use **••• → Diagnose agents…** or **Diagnose session…** to review the local process, quota report and [network checks](docs/agents.md#agent-diagnostics). **Run check** tests the chosen public destination over the current route. The **Processes to review** list explains long periods without journal updates and resource use after a turn. It can open Finder or Activity Monitor.
 
 ## What works
 
-- Menu bar indicator with the number of recently observed active turns.
-- One status line (who needs you, who works, VPN) and a session list grouped into *Needs you*, *Working* and *Recent*. Recent shows five sessions until expanded; details open on click.
-- **Customizable panel**: reorder or hide blocks, keep them open, pin or hide projects and sessions. Blocks other than Agents show one summary line and open by themselves when something needs a look. Hiding changes only the view, and a VPN problem is shown even when its block is hidden. The layout is stored locally.
+- Menu bar indicator with the number of sessions waiting for you and of active turns.
+- **Customizable panel**: reorder or hide blocks inside their tabs, close them, pin or hide projects and sessions. Hiding changes only the view, and a VPN problem is shown even when its block is hidden. The layout is stored locally.
 - Experimental readers for Gemini CLI, Qwen Code, OpenCode (read-only SQLite), Cline and Roo Code. Any model used through a supported agent, such as DeepSeek, Llama or a local Ollama model, is shown by name. Cline and Roo Code tasks that stop for approval or an answer are shown as needing attention. These readers follow each agent's public source and are not yet confirmed on real installations; see [agent formats](docs/agents.md).
 - Explicit relative timestamps; completed turns keep their completion time. Recorded turn duration is shown in details when available.
 - Cumulative input, cached input and output token snapshots from Codex.
@@ -170,6 +167,7 @@ Open the separate **Usage & costs** card below **Usage limits** and select **Tod
 - macOS UserDefaults stores panel layout, pinned and hidden identifiers, guide dismissal, shortcut choice, agent settings, notification preferences and the non-secret Quickping server origin.
 - VPN routing suggestions are off by default. When on, the app reads the active browser tab's address via Apple Events and the tunnel reads site names from Xray's log through a FIFO; both stay in memory for 30 minutes and are never written or sent. Connection history (`~/Library/Application Support/VibeMonitoring/vpn-history.json`) holds check results and server names only.
 - The VPN candidate stores the subscription in the user's Keychain. Before enabling a VPN configuration, the app resolves the selected server and sends its credentials to the system extension over XPC with signing requirements on both peers. The system extension writes credentials to the file-based System Keychain, accessible to its own signed code. VPN preferences contain a persistent Keychain reference, a non-secret node ID and validated server IP addresses; no subscription URLs or credential UUIDs are written there.
+- Task names come from Claude Code journals and the Codex `session_index.jsonl`. They paraphrase the conversation, so they are shown only on screen, kept in memory, never put in notifications or sent, and can be turned off (**Filter** menu or **Settings → Panel**). The list of seen results holds session ids and times.
 - Claude Code permission prompts, only after you connect them, are passed to the app over a Unix socket that only your user can open. The complete tool input is shown on screen, kept in memory until answered, and never written to disk, logs or notifications. Messages you type for Codex are handed to the local `codex` command and not stored by the app.
 - The Load card reads the current user's process table locally every 3 seconds (libproc, no privileges). Agent diagnostics also show process IDs and match confidence. Command arguments are read only for `node`/`bun` to recognise an agent package and are not displayed or kept. Other users' system processes are not readable and count only in the totals.
 - Project folder names appear locally in the UI and, if enabled, finish notifications. Use `--demo` for public screenshots.

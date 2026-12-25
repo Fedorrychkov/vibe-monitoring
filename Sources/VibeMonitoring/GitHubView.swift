@@ -50,7 +50,7 @@ struct GitHubRow: View {
                         Text(report.count == 1 ? "1 check" : "\(report.count) checks")
                     }
                     Spacer(minLength: 0)
-                    if stale { Text("Stale").foregroundStyle(.orange) }
+                    if stale { Text("Stale").foregroundStyle(Color.attention) }
                     Text(report.checked, style: .time).help(report.checked.formatted())
                 } else { Text("GitHub"); Spacer() }
                 if store.loading.contains(commit) { ProgressView().controlSize(.mini) }
@@ -59,7 +59,7 @@ struct GitHubRow: View {
                         .buttonStyle(.borderless).help("Refresh PRs and CI").accessibilityLabel("Refresh GitHub")
                 }
             }
-            if let issue = reading?.issue { Text(message(issue)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            if let issue = reading?.issue { Text(message(issue)).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true) }
             if let report {
                 ForEach(report.pulls) { pull in
                     HStack(spacing: 5) {
@@ -92,7 +92,7 @@ struct GitHubRow: View {
 
     private func checks(_ report: GitHubReport) -> (label: String, color: Color) {
         switch report.checks {
-        case .success: return ("CI passed", .teal)
+        case .success: return ("CI passed", .good)
         case .failure, .error: return ("CI failed", .red)
         case .pending: return ("CI pending", .indigo)
         case .expected: return ("CI expected", .secondary)

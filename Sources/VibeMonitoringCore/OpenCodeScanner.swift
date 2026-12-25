@@ -118,7 +118,7 @@ public actor OpenCodeScanner {
             switch text(14) {
             case "succeeded": session.phase = .completed
             case "interrupted": session.phase = .interrupted
-            case "failed": session.phase = .attention
+            case "failed": session.phase = .attention; session.attention = .error
             default: session.phase = .unknown
             }
             session.stateChangedAt = idle

@@ -106,7 +106,7 @@ struct VPNView: View {
             VPNStabilityBanner(store: store)
             // Expanded controls already show it.
             if !expanded, let issue = store.issue ?? store.networkLock.issue {
-                Text(issue).font(.caption).foregroundStyle(.orange).lineLimit(2)
+                Text(issue).font(.caption).foregroundStyle(Color.attention).lineLimit(2)
             }
             if let first = store.suggestions.first {
                 Button {
@@ -173,7 +173,7 @@ private struct VPNQuickControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Testing build · network lock has not passed device crash, restart and leak checks.")
-                .font(.caption2).foregroundStyle(.orange)
+                .font(.caption2).foregroundStyle(Color.attention)
             if !store.installed {
                 Button("Install / update VPN component…") {
                     VPNActionConfirmation.perform("Update VPN component", activeTurns: activeTurns) { store.install() }
@@ -216,7 +216,7 @@ private struct VPNQuickControls: View {
                     .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             if let issue = store.issue ?? store.networkLock.issue {
-                Text(issue).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(issue).font(.caption).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
         }
     }

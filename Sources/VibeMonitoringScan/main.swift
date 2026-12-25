@@ -27,7 +27,7 @@ struct ScanCommand {
             await benchmark(rounds: rounds, codexHome: codexHome, directory: directory)
             return
         }
-        let snapshot: ScanSnapshot
+        var snapshot: ScanSnapshot
         if arguments.contains("--demo") {
             snapshot = DemoData.snapshot()
         } else {
@@ -43,6 +43,8 @@ struct ScanCommand {
             ]
             // An explicit --home keeps reporting a missing Codex directory as an issue.
             snapshot = ScanSnapshot.merged(parts, reportMissing: arguments.contains("--home") ? [.codex] : [])
+            let names = await CodexThreadNames().read(home: codexHome)
+            for i in snapshot.sessions.indices where snapshot.sessions[i].agent == .codex { snapshot.sessions[i].title = names[snapshot.sessions[i].id] }
         }
         let byAgent = Dictionary(grouping: snapshot.sessions, by: \.agent.rawValue).mapValues { sessions -> [String: Any] in
             let backgroundAgents = sessions.reduce(0) { $0 + $1.backgroundAgents }
@@ -51,6 +53,8 @@ struct ScanCommand {
                 "sessions": sessions.count,
                 "phaseCounts": Dictionary(grouping: sessions, by: { $0.displayPhase().rawValue }).mapValues(\.count),
                 "tokenSnapshots": sessions.filter { $0.usage != nil }.count,
+                "titled": sessions.filter { $0.title != nil }.count,
+                "mayNeedPermission": sessions.filter { $0.mayNeedPermission(load: nil) }.count,
                 "backgroundAgents": backgroundAgents,
                 "foregroundAgents": foregroundAgents,
                 "activeSubagents": backgroundAgents + foregroundAgents,

@@ -81,7 +81,7 @@ struct DashboardShortcutPicker: View {
             ForEach(DashboardShortcut.Choice.allCases, id: \.self) { Text($0.title).tag($0) }
         }.disabled(demo)
         if let issue = shortcut.issue {
-            Text(issue).font(.caption).foregroundStyle(.orange)
+            Text(issue).font(.caption).foregroundStyle(Color.attention)
         }
     }
 }

@@ -53,7 +53,7 @@ struct VPNRoutingView: View {
             }
             .pickerStyle(.radioGroup).labelsHidden()
             if let issue = store.routingIssue {
-                Label(issue, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                Label(issue, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(Color.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -141,7 +141,7 @@ struct VPNRoutingView: View {
                 }.font(.caption)
                 if !tabs.denied.isEmpty {
                     Text("No access to \(tabs.denied.sorted().joined(separator: ", ")). Allow it in System Settings → Privacy & Security → Automation.")
-                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -241,7 +241,7 @@ struct RoutingSuggestionCard: View {
                     HStack(spacing: 6) {
                         Text(candidate.domain).font(.system(.caption, design: .monospaced))
                         Text("now \(candidate.currentRoute == .vpn ? "VPN" : "direct")").font(.caption2).foregroundStyle(.secondary)
-                        if candidate.shared { Text("shared by many sites").font(.caption2).foregroundStyle(.orange) }
+                        if candidate.shared { Text("shared by many sites").font(.caption2).foregroundStyle(Color.attention) }
                         else if candidate.confidence < 1 { Text("\(Int(candidate.confidence * 100))% of visits").font(.caption2).foregroundStyle(.secondary) }
                     }
                 }.toggleStyle(.checkbox)

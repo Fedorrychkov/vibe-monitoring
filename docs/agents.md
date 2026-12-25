@@ -103,6 +103,16 @@ Cursor was renamed Grok Build on 2026-11-30. Its transcripts are still read from
 - **Aider** keeps a Markdown history in each project, which does not record turn state reliably.
 - **Ollama and LM Studio** are model servers, not agents, and have no sessions.
 
+## May need permission
+
+Claude Code does not record that it waits for permission. Without the hook below, the panel can only guess, and says so: *Quiet, may need permission*. All of these must hold:
+
+- the last known permission mode asks (`default`, `manual`, `acceptEdits` or `plan`). In `bypassPermissions`, `dontAsk` and `auto` nothing is guessed;
+- a tool call that can ask has no result, the journal has been silent for 45 seconds, and no subagent is working;
+- the session's process uses less than 10% of a core, when it can be matched.
+
+A command that waits for the network looks the same, so this never sends a notification and is listed under *to check*, not *needs you*. The rule was checked against the author's journals (126,668 finished calls): 1,886 took a minute or longer, and the modes above leave 6 of them. That sample is almost entirely `bypassPermissions`, so how often it finds real prompts is not known.
+
 ## Agent control
 
 Everything here is off until enabled in Settings › Agents. Checked with unit tests, including the real hook script against the real socket, but not yet on live sessions.
@@ -121,7 +131,7 @@ Enable **Monitor Claude Code** and **TeamClaude** under Settings → Agents. Thi
 
 - The installed npm client's status and config modules run in a local Node process. The client handles authentication. The monitor receives formatted account rows, personal totals and recent shared activity. It keeps these in memory. An older client without those modules falls back to `tcclaude --status` for the minute report. Expired personal Claude reports are hidden when the pool is enabled.
 - By default a full check requests status and seven-day usage about once per minute. During an active matched run with the dashboard open, only status refreshes more often, at most every ten seconds. Automatic checks then use up to seven HTTP requests per minute in total. Manual refresh asks for a full check. Failures pause checks for one to five minutes.
-- **Shared pool** shows accounts in rotation and recent events by model across the team. Events disappear after ten minutes. A running session shows possible accounts for events on the same model within 12 seconds of local activity, at most 30 seconds old. These coincidences cannot prove who served a request. No account is chosen when several match. This hint never changes session routing or cost attribution.
+- **Shared pool** shows accounts in rotation and recent events by model across the team. Events disappear after ten minutes. Nothing links an event to a session, so sessions show no account.
 - **Unflagged** counts accounts without a restriction in the client report. A model can still have a separate limit. A dash means no reading. Reset times are rounded by the client. Your seven-day percentage is your share of pool usage. Low-pool notifications are optional and fire once per low period at two or fewer unflagged accounts. Failed refreshes mark the last reading stale.
 - Session matching uses the provider instance ID and native thread ID in the local T3 database, opened read-only. For a terminal resume the monitor checks open Claude sessions, rechecks the mapping and launches `tcclaude --resume` for a match. If it cannot verify the mapping it pauses terminal resume. Opening an existing host still focuses the app. No chat text is needed for matching.
 - To diagnose the integration, run `/Applications/VibeMonitoring.app/Contents/MacOS/VibeMonitoring --check-teamclaude`. This explicitly performs a status request and prints aggregate counts only. Changes to the client’s text format or T3's local database schema may require an update.

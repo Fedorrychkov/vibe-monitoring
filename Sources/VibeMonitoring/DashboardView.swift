@@ -6,16 +6,16 @@ extension SessionPhase {
     var color: Color {
         switch self {
         case .running: return .indigo
-        case .completed: return .teal
-        case .attention, .stale: return .orange
-        case .interrupted, .unknown: return .secondary
+        case .attention, .stale: return .attention
+        case .completed, .interrupted, .unknown: return .secondary
         }
     }
 
     var symbol: String {
         switch self {
         case .running: return "bolt.fill"
-        case .completed: return "checkmark.circle.fill"
+        // Finished is not verified: a check mark is kept for passed CI.
+        case .completed: return "circle"
         case .attention: return "hand.raised.fill"
         case .stale: return "clock"
         case .interrupted: return "pause.circle"
@@ -31,133 +31,138 @@ struct DashboardView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var dashboardID = UUID()
     @State private var customizing = false
-    @State private var showEntireSummary = false
+    @State private var selection: String?
+    @State private var project: String?
     var popover = false
 
-    init(store: MonitorStore, popover: Bool = false) {
+    init(store: MonitorStore, popover: Bool = false, project: String? = nil) {
         self.store = store
         self.popover = popover
+        _project = State(initialValue: project)
         layout = store.layout
         control = store.control
     }
 
-    private var versionLabel: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        return build.map { "v\(version) (\($0))" } ?? "v\(version)"
-    }
-
-    private func returnSummary(_ sections: SessionSections) -> ReturnSummary? {
-        guard store.focusedSession == nil, layout.layout.isVisible(.agents),
-              store.showReturnSummary, let interval = store.returnInterval else { return nil }
-        let pending = Set(control.pending.map(\.identity))
-        let summary = ReturnSummary(interval: interval, sections: sections.excluding(pending)) { control.waitingSince($0) }
-        return summary.items.isEmpty ? nil : summary
-    }
-
     var body: some View {
         let sections = store.sections
-        let summary = returnSummary(sections)
-        let focus = store.focusedSession
-        let selectedPrompt = control.pending.first { $0.identity == focus?.identity }
-        let selected = focus.flatMap { sections.visibleRow(for: $0.identity) }
-        let promoted = summary?.visibleItems(expanded: showEntireSummary).map(\.id) ?? selected.map { [$0.id] } ?? []
-        let remaining = sections.excluding(Set(promoted))
+        // A request card names its session; the same row below it would count twice.
+        let promoted = Set(control.pending.map(\.identity) + [store.focusedSession?.identity].compactMap { $0 })
+        let list = sections.excluding(promoted)
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold)).foregroundStyle(.indigo)
-                DashboardHeadline(sections: sections, vpn: store.vpn)
-                Spacer(minLength: 4)
-                if store.isDemo {
-                    Text("DEMO").font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.10), in: Capsule())
-                }
-                if customizing {
-                    Button("Done") { customizing = false }.font(.caption)
-                } else {
-                    Button {
-                        store.diagnostics.select(selected?.session ?? sections.waiting.first?.session ?? sections.working.first?.session)
-                        NSApp.activate(ignoringOtherApps: true)
-                        openWindow(id: "agent-diagnostics")
-                    } label: {
-                        Image(systemName: "stethoscope").foregroundStyle(store.load.findings.isEmpty ? Color.secondary : .orange)
-                    }
-                    .buttonStyle(.borderless).help("Agent diagnostics and process review").accessibilityLabel("Agent diagnostics")
-                    Button { layout.showGuide() } label: { Image(systemName: "questionmark.circle") }
-                        .buttonStyle(.borderless).help("Show panel guide").accessibilityLabel("Show panel guide")
-                    Button { customizing = true } label: { Image(systemName: "slider.horizontal.3") }
-                        .buttonStyle(.borderless).help("Choose, hide and reorder blocks").accessibilityLabel("Customize panel")
-                }
-            }
-            .padding(.horizontal, 20).padding(.vertical, 14)
-
+            header(sections)
             if let issue = store.snapshot.issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(Color.attention)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 20).padding(.bottom, 10)
             }
-
+            if store.activeTab != .network { NetworkBanner(store: store.vpn) { store.tab = .network } }
             if customizing {
                 LayoutEditor(store: layout)
                     .onChange(of: layout.guide?.id) { if $0 != nil { customizing = false } }
             } else {
-                ScrollViewReader { reader in
-                    ScrollView {
-                        VStack(spacing: 10) {
-                            if let focus {
-                                focusedCard(row: selected, prompt: selectedPrompt).id(focus.id)
-                            }
-                            ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) { PermissionCard(request: $0, control: control) }
-                            if !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
-                            if let summary {
-                                ReturnSummaryView(summary: summary, select: { store.focusedSession = SessionFocus(identity: $0) },
-                                                  dismiss: { store.returnInterval = nil }, showAll: $showEntireSummary)
-                                    .id(summary.interval)
-                                    .onAppear {
-                                        if control.pending.isEmpty && !store.vpn.needsAttention {
-                                            reader.scrollTo(summary.interval, anchor: .top)
-                                        }
-                                    }
-                            }
-                            if let guide = layout.guide {
-                                PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind) {
-                                    if !layout.layout.isVisible(.agents) { layout.layout.setVisible(.agents, true) }
-                                    store.groupByProject = true
-                                    layout.finishWelcome()
-                                    DispatchQueue.main.async { reader.scrollTo(DashboardBlock.agents, anchor: .top) }
-                                }
-                                .id(guide.id)
-                            }
-                            ForEach(layout.layout.visible) { block in
-                                view(block, sections: remaining, promoted: !promoted.isEmpty).id(block).contextMenu { blockMenu(block) }
-                            }
-                            if layout.layout.visible.isEmpty {
-                                Text("All blocks are hidden.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 36)
-                            }
-                        }.padding(.horizontal, 20).padding(.bottom, 16)
-                    }
-                    .onChange(of: layout.guide?.id) { id in
-                        if let id { reader.scrollTo(id, anchor: .top) }
-                    }
-                    .onChange(of: store.focusedSession?.id) { id in
-                        if let id { reader.scrollTo(id, anchor: .top) }
+                GeometryReader { space in
+                    if !popover, space.size.width >= 760 {
+                        WideDashboard(store: store, layout: layout, sections: list, project: $project, selection: selection,
+                                      cards: { cards(sections) }, block: { tab in blocks(tab, sections: list) })
+                    } else {
+                        VStack(spacing: 0) {
+                            page(sections: sections, list: list)
+                            PanelTabs(store: store, layout: layout)
+                        }
                     }
                 }
             }
-
-            footer
         }
         .frame(minWidth: 420, idealWidth: 440, maxWidth: .infinity)
         .frame(height: popover ? 650 : nil)
+        .background(PanelKeys { key in handle(key, sections: list) })
         .onChange(of: store.focusedSession?.id) { id in
-            if id != nil { customizing = false }
+            guard id != nil else { return }
+            customizing = false
+            project = nil
+            store.tab = .work
         }
-        .onChange(of: store.returnInterval) { _ in showEntireSummary = false }
         .onAppear { store.openDashboards.insert(dashboardID) }
         .onDisappear { store.openDashboards.remove(dashboardID) }
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    // MARK: - Parts
+
+    private func page(sections: SessionSections, list: SessionSections) -> some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 10) {
+                    if store.activeTab == .work { cards(sections) }
+                    blocks(store.activeTab, sections: list)
+                }.padding(.horizontal, 20).padding(.bottom, 16)
+            }
+            .onChange(of: layout.guide?.id) { id in
+                if let id { store.tab = .work; DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
+            }
+            .onChange(of: store.focusedSession?.id) { id in
+                if let id { reader.scrollTo(id, anchor: .top) }
+            }
+            .onChange(of: selection) { id in if let id { reader.scrollTo(id) } }
+        }
+    }
+
+    /// Above everything else on the Work tab: what was asked or selected.
+    @ViewBuilder private func cards(_ sections: SessionSections) -> some View {
+        let focus = store.focusedSession
+        let selectedPrompt = control.pending.first { $0.identity == focus?.identity }
+        if let focus {
+            focusedCard(row: sections.visibleRow(for: focus.identity), prompt: selectedPrompt).id(focus.id)
+        }
+        ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) {
+            PermissionCard(request: $0, control: control, title: title(of: $0, in: sections))
+        }
+        if let guide = layout.guide {
+            PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind).id(guide.id)
+        }
+    }
+
+    private func title(of request: ClaudePermissionRequest, in sections: SessionSections) -> String? {
+        sections.visibleRow(for: request.identity).flatMap { store.taskName(of: $0.session) }
+    }
+
+    @ViewBuilder private func blocks(_ tab: DashboardTab, sections: SessionSections) -> some View {
+        if tab == .network, !layout.layout.isVisible(.vpn) { HiddenVPNAlert(store: store.vpn, activeTurns: store.activeCount) }
+        let blocks = layout.layout.visible(in: tab)
+        ForEach(blocks) { block in
+            view(block, sections: sections).id(block).contextMenu { blockMenu(block) }
+        }
+        if blocks.isEmpty, tab == .work {
+            Button("Agents are hidden · Customize…") { customizing = true }
+                .buttonStyle(.borderless).font(.caption).padding(.vertical, 36)
+        }
+    }
+
+    private func header(_ sections: SessionSections) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold)).foregroundStyle(.indigo)
+                .accessibilityHidden(true)
+            DashboardHeadline(sections: sections, empty: store.snapshot.sessions.isEmpty)
+            Spacer(minLength: 4)
+            if store.isDemo {
+                Text("DEMO").font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .padding(.horizontal, 7).padding(.vertical, 3).background(.secondary.opacity(0.10), in: Capsule())
+            }
+            if customizing {
+                Button("Done") { customizing = false }.font(.caption)
+            } else {
+                if popover {
+                    Button { openDashboard() } label: { Text("Dashboard").font(.caption.weight(.medium)) }
+                        .buttonStyle(.borderless).foregroundStyle(.indigo).help("Open the dashboard (⌘D)")
+                }
+                PanelMenu(store: store, layout: layout, selected: sections.waiting.first?.session ?? sections.working.first?.session) {
+                    customizing = true
+                }
+            }
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
     }
 
     private func focusedCard(row: SessionSections.Row?, prompt: ClaudePermissionRequest?) -> some View {
@@ -168,7 +173,7 @@ struct DashboardView: View {
                 Button("Done") { store.focusedSession = nil }.font(.caption).buttonStyle(.borderless)
             }
             if let prompt {
-                PermissionCard(request: prompt, control: control).id(prompt.id)
+                PermissionCard(request: prompt, control: control, title: row.flatMap { store.taskName(of: $0.session) }).id(prompt.id)
             } else if layout.layout.isVisible(.agents), let row {
                 SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store,
                            layout: layout, control: control, inspector: true)
@@ -178,9 +183,9 @@ struct DashboardView: View {
         }.padding(.horizontal, 14).padding(.vertical, 10).cardBackground()
     }
 
-    @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections, promoted: Bool) -> some View {
+    @ViewBuilder private func view(_ block: DashboardBlock, sections: SessionSections) -> some View {
         switch block {
-        case .agents: AgentsBlock(store: store, layout: layout, sections: sections, promoted: promoted, compact: popover) { customizing = true }
+        case .agents: WorkBlock(store: store, layout: layout, sections: sections, compact: popover, selection: selection) { customizing = true }
         case .vpn: VPNView(store: store.vpn, activeTurns: store.activeCount)
         case .limits: LimitsCard(store: store)
         case .usageByModel: UsageByModel(store: store)
@@ -198,74 +203,219 @@ struct DashboardView: View {
         Button("Customize panel…") { customizing = true }
     }
 
-    private var footer: some View {
-        HStack(spacing: 10) {
-            Label(control.isActive ? "Agent replies on" : "Agents read only", systemImage: control.isActive ? "bubble.left.and.bubble.right" : "lock.shield").font(.caption2).foregroundStyle(.secondary)
-                .help("Activity comes from local agent transcripts and databases. Some statuses are inferred; a quiet or crashed process may leave a stale signal.")
-            Text(versionLabel).font(.caption2).foregroundStyle(.secondary).help("Application version and build")
-            Spacer()
-            Button { Task { await store.refresh(relist: true); await store.quickping.refresh() } } label: {
-                Image(systemName: "arrow.clockwise")
-            }.help("Refresh journals and Quickping")
-            if popover {
-                Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") } label: {
-                    Label("Dashboard", systemImage: "arrow.up.left.and.arrow.down.right")
-                        .font(.caption.weight(.medium)).fixedSize()
-                }.foregroundStyle(.indigo).help("Open dashboard").accessibilityLabel("Open dashboard")
-            }
-            Button { NSApp.activate(ignoringOtherApps: true); openWindow(id: "preferences") } label: {
-                Image(systemName: "gearshape")
-            }.help("Settings")
-            if layout.layout.vpnAvailable {
-                Menu {
-                    Button("Quit · keep current network mode") { NSApp.terminate(nil) }
-                    Button("Quit and allow direct Internet…") {
-                        VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
-                            store.vpn.allowDirect(quit: true)
-                        }
-                    }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
-                } label: { Image(systemName: "power") }.menuStyle(.borderlessButton).fixedSize().help("Quit and network access options")
-            } else {
-                Button { NSApp.terminate(nil) } label: { Image(systemName: "power") }
-                    .help("Quit VibeMonitoring").accessibilityLabel("Quit VibeMonitoring")
-            }
+    // MARK: - Keyboard
+
+    private func openDashboard() { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") }
+
+    /// Rows worth stepping through, in the order the projects show them.
+    private func steps(_ sections: SessionSections) -> [SessionSections.Row] {
+        store.projects(sections).flatMap { $0.checkouts.flatMap(\.rows) }
+            .filter { $0.phase == .attention || $0.phase == .running || $0.isCheck || $0.isNew }
+    }
+
+    private func handle(_ key: PanelKey, sections: SessionSections) -> Bool {
+        switch key {
+        case .dashboard:
+            openDashboard()
+            return true
+        case .tab(let number):
+            let tabs = store.visibleTabs
+            guard tabs.indices.contains(number - 1) else { return false }
+            store.tab = tabs[number - 1]
+            return true
+        case .back:
+            if customizing { customizing = false }
+            else if selection != nil { selection = nil }
+            else if store.focusedSession != nil { store.focusedSession = nil }
+            else if store.activeTab != .work { store.tab = .work }
+            else { return false }
+            return true
+        case .up, .down:
+            guard store.activeTab == .work, !customizing else { return false }
+            let ids = steps(sections).map(\.id)
+            guard !ids.isEmpty else { return false }
+            var step = 1
+            if case .up = key { step = -1 }
+            let current = selection.flatMap { ids.firstIndex(of: $0) }
+            selection = ids[current.map { min(max(0, $0 + step), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)]
+            return true
+        case .open:
+            guard store.activeTab == .work, let selection, let row = sections.visibleRow(for: selection) else { return false }
+            store.open(row.session)
+            return true
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal, 20).padding(.vertical, 10).background(.secondary.opacity(0.04))
     }
 }
 
-/// The whole state in one line: who waits for the user, who works, whether protection holds.
+/// Who waits, then who works. Everything else is one level down.
 private struct DashboardHeadline: View {
     let sections: SessionSections
-    @ObservedObject var vpn: VPNStore
+    let empty: Bool
 
     var body: some View {
-        HStack(spacing: 6) {
-            if !sections.waiting.isEmpty {
-                Text(sections.waiting.count == 1 ? "1 needs you" : "\(sections.waiting.count) need you").foregroundStyle(.orange)
-                dot
-            }
-            Text(sections.working.isEmpty ? "No agents working" : "\(sections.working.count) working")
-                .foregroundStyle(sections.working.isEmpty ? .secondary : .primary)
-            if let (title, color) = protection {
-                dot
-                Text(title).foregroundStyle(color).help(vpn.statusTitle)
-            }
-        }
-        .font(.system(size: 13, weight: .semibold, design: .rounded)).lineLimit(1)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 16, weight: .semibold, design: .rounded))
+                .foregroundStyle(sections.waiting.isEmpty ? Color.primary : .attention)
+            Text(details).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+        }.lineLimit(1).accessibilityElement(children: .combine)
     }
 
-    private var dot: some View { Text("·").foregroundStyle(.tertiary) }
+    private var title: String {
+        if empty { return "No agents yet" }
+        if !sections.waiting.isEmpty { return sections.waiting.count == 1 ? "1 needs you" : "\(sections.waiting.count) need you" }
+        return sections.working.isEmpty ? "Nothing needs you" : "\(sections.working.count) working"
+    }
 
-    private var protection: (String, Color)? {
-        if vpn.reconnecting { return ("VPN reconnecting", .orange) }
-        if vpn.networkLock.locked && !vpn.requested { return ("Network locked", .red) }
-        if vpn.needsAttention { return ("VPN problem", .red) }
-        switch vpn.state {
-        case .connected: return ("VPN on", .green)
-        case .connecting: return ("VPN connecting", .orange)
-        default: return vpn.subscription == nil ? nil : ("VPN off", .secondary)
+    private var details: String {
+        if empty { return "Watching local agent history" }
+        var parts: [String] = []
+        if sections.waiting.isEmpty { parts.append(sections.working.isEmpty ? "No agents working" : "Nothing needs you") }
+        else { parts.append(sections.working.isEmpty ? "No others working" : "\(sections.working.count) working") }
+        if !sections.check.isEmpty { parts.append("\(sections.check.count) to check") }
+        let new = sections.newResults.count
+        if new > 0 { parts.append(new == 1 ? "1 new result" : "\(new) new results") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Everything that used to be an unlabelled icon.
+private struct PanelMenu: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    let selected: CodexSession?
+    let customize: () -> Void
+    @Environment(\.openWindow) private var openWindow
+
+    private var version: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return "VibeMonitoring " + (build.map { "\(version) (\($0))" } ?? version)
+    }
+
+    var body: some View {
+        Menu {
+            Button("Refresh") { Task { await store.refresh(relist: true); await store.quickping.refresh() } }
+            Button(store.load.findings.isEmpty ? "Diagnose agents…" : "Diagnose agents… · \(store.load.findings.count) to review") {
+                store.diagnostics.select(store.focusedSession.flatMap { focus in store.snapshot.sessions.first { $0.identity == focus.identity } } ?? selected)
+                show("agent-diagnostics")
+            }
+            Divider()
+            Button("Customize panel…", action: customize)
+            Button("Show guide") { layout.showGuide() }
+            Button("Settings…") { show("preferences") }
+            Divider()
+            Text(version)
+            Text(store.control.isActive ? "Agent replies are on" : "Agents are read only")
+            Divider()
+            if layout.layout.vpnAvailable {
+                Button("Quit · keep current network mode") { NSApp.terminate(nil) }
+                Button("Quit and allow direct Internet…") {
+                    VPNActionConfirmation.perform("Quit and allow direct Internet", direct: true, activeTurns: store.activeCount) {
+                        store.vpn.allowDirect(quit: true)
+                    }
+                }.disabled(store.vpn.busy || !store.vpn.networkLock.ready)
+            } else {
+                Button("Quit VibeMonitoring") { NSApp.terminate(nil) }
+            }
+        } label: {
+            Image(systemName: store.load.findings.isEmpty ? "ellipsis.circle" : "ellipsis.circle.fill")
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Refresh, diagnose, settings and quit").accessibilityLabel("More")
+    }
+
+    private func show(_ id: String) { NSApp.activate(ignoringOtherApps: true); openWindow(id: id) }
+}
+
+/// One strip on every tab except Network: what happened to the connection and one thing to do about it.
+private struct NetworkBanner: View {
+    @ObservedObject var store: VPNStore
+    let details: () -> Void
+
+    var body: some View {
+        if store.needsAttention {
+            HStack(spacing: 9) {
+                Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).fontWeight(.semibold)
+                    if let consequence { Text(consequence).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 4)
+                if case .suggest(let node, _) = store.failover {
+                    Button("Switch server") { store.acceptFailoverSuggestion() }.help("Switch to \(store.nodeName(node))")
+                }
+                Button("Details", action: details)
+            }
+            .font(.system(size: 11)).controlSize(.small)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.red.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 20).padding(.bottom, 10)
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private var title: String {
+        switch store.failover {
+        case .suggest: return "VPN server is not responding"
+        case .warn: return "Network is unstable"
+        default: return store.statusTitle
+        }
+    }
+
+    /// Only what the lock confirms: an unconfirmed lock does not mean the Internet is blocked, or open.
+    private var consequence: String? {
+        if store.networkLock.disabledOutsideApp { return nil }
+        if store.networkLock.confirmed, store.networkLock.locked || store.state == .blocked { return "Internet is blocked" }
+        return store.state == .unverified ? "Protection is not confirmed" : nil
+    }
+}
+
+private struct PanelTabs: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+
+    var body: some View {
+        let tabs = store.visibleTabs
+        HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                Button { store.tab = tab } label: {
+                    HStack(spacing: 5) {
+                        Text(tab.title).fontWeight(store.activeTab == tab ? .semibold : .regular)
+                        TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: tab)
+                    }
+                    .font(.system(size: 12)).foregroundStyle(store.activeTab == tab ? Color.indigo : .secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 11).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("⌘\(index + 1)")
+                .accessibilityAddTraits(store.activeTab == tab ? .isSelected : [])
+            }
+        }
+        .background(.secondary.opacity(0.05))
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+/// A problem on a tab that is not open.
+struct TabDot: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var vpn: VPNStore
+    @ObservedObject var quickping: QuickpingStore
+    let tab: DashboardTab
+
+    var body: some View {
+        if let problem { Circle().fill(Color.attention).frame(width: 6, height: 6).help(problem).accessibilityLabel(problem) }
+    }
+
+    private var problem: String? {
+        switch tab {
+        case .work: return nil
+        case .usage: return store.limitsProblem ? "A limit is close or could not be read" : nil
+        case .mac:
+            if store.load.report?.snapshot.pressure == .critical { return "Memory pressure is critical" }
+            return store.load.findings.isEmpty ? nil : "Processes to review"
+        case .network:
+            if vpn.needsAttention { return vpn.statusTitle }
+            return !quickping.stale && quickping.snapshot?.services.contains { $0.status == "down" } == true ? "A service is down" : nil
         }
     }
 }
@@ -281,103 +431,16 @@ private struct HiddenVPNAlert: View {
             } else {
                 Label("Protection was requested. Open the VPN edition to check VPN and Network Lock status.",
                       systemImage: "exclamationmark.shield.fill")
-                    .font(.callout).foregroundStyle(.orange).padding(12).cardBackground()
+                    .font(.callout).foregroundStyle(Color.attention).padding(12).cardBackground()
             }
         }
     }
 }
 
-private struct AgentsBlock: View {
-    @ObservedObject var store: MonitorStore
-    @ObservedObject var layout: DashboardLayoutStore
-    let sections: SessionSections
-    let promoted: Bool
-    let compact: Bool
-    let customize: () -> Void
-    @State private var showsAll = false
-    private var projects: Bool { store.groupByProject }
-
-    private static let recentLimit = 5
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty
-                     ? "No other sessions" : (promoted ? "Other sessions" : "Agents")).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 3)
-                Picker("Group sessions", selection: $store.groupByProject) {
-                    Text("Status").tag(false)
-                    Text("Projects").tag(true)
-                }
-                .labelsHidden().pickerStyle(.segmented).controlSize(.small).fixedSize()
-                Menu {
-                    Picker("Agent", selection: $store.agentFilter) {
-                        Text("All agents").tag(AgentKind?.none)
-                        ForEach(AgentKind.allCases.filter { store.enabledAgents.contains($0) }) { agent in
-                            Text(agent.title).tag(AgentKind?.some(agent))
-                        }
-                    }.pickerStyle(.inline)
-                    Toggle("Show finished", isOn: $store.showFinished)
-                } label: {
-                    Image(systemName: store.agentFilter == nil && store.showFinished
-                          ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("Filter agents").accessibilityLabel("Filter agents")
-            }
-
-            if let agent = store.agentFilter {
-                Button { store.agentFilter = nil } label: {
-                    Label("Only \(agent.title)", systemImage: "xmark.circle.fill")
-                }.font(.caption).buttonStyle(.borderless).help("Show all agents")
-            }
-
-            if !promoted && sections.waiting.isEmpty && sections.working.isEmpty && sections.recent.isEmpty && sections.mutedCount == 0 {
-                VStack(spacing: 6) {
-                    Text("No sessions to show").font(.system(size: 12, weight: .semibold))
-                    Text(store.enabledAgents.isEmpty ? "All agents are turned off in Settings."
-                         : "Start a local Codex, Claude Code or Cursor agent session, or check agent settings.")
-                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }.frame(maxWidth: .infinity).padding(.vertical, 20)
-            }
-            if projects {
-                ProjectList(store: store, worktrees: store.worktrees, sections: sections, compact: compact)
-            } else {
-                group("Needs you", sections.waiting)
-                group("Working", sections.working)
-                group("Recent", showsAll ? sections.recent : sections.recent(limit: Self.recentLimit))
-            }
-            let more = projects ? 0 : sections.recent.count - sections.recent(limit: Self.recentLimit).count
-            if more > 0 || sections.mutedCount > 0 {
-                HStack {
-                    if more > 0 {
-                        Button(showsAll ? "Show fewer" : "Show \(more) more") { showsAll.toggle() }
-                    }
-                    Spacer()
-                    if sections.mutedCount > 0 {
-                        Button("\(sections.mutedCount) hidden" + (sections.mutedActive > 0 ? " · \(sections.mutedActive) active" : ""), action: customize)
-                            .foregroundStyle(sections.mutedActive > 0 ? .primary : .secondary).help("Manage hidden projects and sessions")
-                    }
-                }.buttonStyle(.borderless).font(.caption)
-            }
-        }
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
-        .cardBackground()
-    }
-
-    @ViewBuilder private func group(_ title: String, _ rows: [SessionSections.Row]) -> some View {
-        if !rows.isEmpty {
-            Text(title).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.top, 2)
-            LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
-                    SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control)
-                }
-            }
-        }
-    }
-}
-
-/// Two short lines; everything else opens on click.
+/// The task, then who works on it and what it needs. Everything else opens on click.
 struct SessionRow: View {
+    enum Place { case project, lane }
+
     @Environment(\.openWindow) private var openWindow
     let row: SessionSections.Row
     let load: LoadGroup?
@@ -386,13 +449,16 @@ struct SessionRow: View {
     @ObservedObject var control: AgentControlStore
 
     var inspector = false
-    var inProject = false
+    var place = Place.lane
+    /// Result of the checks for the commit this checkout is on; nil when unknown or not asked for.
+    var ci: GitHubReport.Checks?
+    var selected = false
     @State private var inspectorOpen = true
     private var session: CodexSession { row.session }
     private var expanded: Bool { inspector ? inspectorOpen : layout.openSessions.contains(row.id) }
     private var target: AgentControlStore.Target? { control.target(for: session, load: store.load.report) }
 
-    private func open() { control.open(session, load: store.load.report, codexHome: store.codexHome) }
+    private func open() { store.open(session) }
     private func diagnose() {
         store.diagnostics.select(session)
         NSApp.activate(ignoringOtherApps: true)
@@ -405,16 +471,25 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 4) {
                 Button {
-                    if inspector { inspectorOpen.toggle() }
-                    else { layout.openSessions.formSymmetricDifference([row.id]) }
+                    if inspector { inspectorOpen.toggle(); return }
+                    layout.openSessions.formSymmetricDifference([row.id])
+                    if row.isNew { store.markSeen([session]) }
                 } label: { headline.contentShape(Rectangle()) }
-                    .buttonStyle(.plain).accessibilityHint(expanded ? "Hides session details" : "Shows session details")
+                    .buttonStyle(.plain).accessibilityLabel(spoken)
+                    .accessibilityHint(expanded ? "Hides session details" : "Shows session details")
                 if row.phase == .attention, let target {
                     Button("Open", action: open).controlSize(.small).help(target.title)
                 }
                 Menu { actions } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
-                    .help("Open, pin or hide").accessibilityLabel("Actions for \(session.projectName)")
+                    .help("Open, pin or hide").accessibilityLabel("Actions for \(title)")
+            }
+            if row.mayNeedPermission, !control.claudeConnected, expanded {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("A tool call has no result and its process is idle. Claude Code does not record permission prompts, so this is a guess.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Show exact requests…") { SettingsTab.agents.open(openWindow) }.buttonStyle(.borderless).fixedSize()
+                }.font(.system(size: 10)).padding(.leading, 26)
             }
             if expanded { details.padding(.leading, 26) }
             if let note = control.notes[row.id] {
@@ -422,58 +497,95 @@ struct SessionRow: View {
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
         }
-        .font(.caption).padding(.vertical, 6)
+        .font(.caption).padding(.vertical, 6).padding(.horizontal, 6)
+        .background(selected ? Color.indigo.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal, -6)
         .contextMenu { actions }
+        .id(row.id)
     }
+
+    private var passed: Bool { row.phase == .completed && ci == .success }
 
     private var headline: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: row.phase.symbol).font(.system(size: 11)).foregroundStyle(row.phase.color).frame(width: 18)
-                .help(row.phase.title)
+            Image(systemName: passed ? "checkmark.circle.fill" : row.isNew ? "circle.fill" : row.mayNeedPermission ? "questionmark.circle" : row.phase.symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(passed ? Color.good : row.isNew ? .indigo : row.mayNeedPermission ? .attention : row.phase.color)
+                .frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(inProject ? agentTitle : session.projectName).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                    if inProject {
-                        Text(session.shortID).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
-                    }
-                    if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
+                    Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).help(title)
+                    if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
                     Spacer(minLength: 4)
-                    if let date = session.statusTimestamp {
-                        Text(Self.age(date)).monospacedDigit().help(date.formatted(date: .abbreviated, time: .standard))
+                    if let date = shownDate {
+                        Text(Self.age(date)).monospacedDigit()
+                            .help((row.phase == .running ? "Turn started " : "") + date.formatted(date: .abbreviated, time: .standard))
                             .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
                     }
                 }
-                Text(subtitle).font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                let state = Text(status).foregroundColor(row.phase == .attention || row.mayNeedPermission ? .attention : .secondary)
+                Group {
+                    // Lanes are narrow: what it needs gets its own line instead of an ellipsis.
+                    if place == .lane { Text(context); state } else { Text(context + " · ") + state }
+                }.font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
         }
     }
 
-    private var agentTitle: String { session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.agent.title }
+    /// How long a running turn takes; for the rest, how long ago something happened.
+    private var shownDate: Date? { row.phase == .running && !row.mayNeedPermission ? session.stateChangedAt ?? session.lastActivity : session.statusTimestamp }
 
-    private var subtitle: String {
-        var parts = [inProject ? row.phase.title : agentTitle]
-        if row.phase == .running, let matches = store.teamActivity?.candidates(for: session), !matches.isEmpty {
-            parts.append(matches.count == 1 ? "Possible · \(matches[0])" : "\(matches.count) possible accounts")
+    private var agentTitle: String { session.claudeRoute == .team ? "TeamClaude" : session.agent.title }
+
+    private var title: String {
+        if let name = store.taskName(of: session) { return name }
+        return place == .project ? "\(agentTitle) \(session.shortID)" : session.projectName
+    }
+
+    private var context: String {
+        let named = store.taskName(of: session) != nil
+        if place == .project { return named ? agentTitle : "No task name" }
+        return named ? "\(session.projectName) · \(agentTitle)" : agentTitle
+    }
+
+    private var status: String {
+        switch row.phase {
+        case .attention: return row.reason?.title ?? row.phase.title
+        case _ where row.mayNeedPermission: return "Quiet, may need permission"
+        case .completed:
+            switch ci {
+            case .success: return "Finished, CI passed"
+            case .failure, .error: return "Finished, CI failed"
+            default: return "Finished, not checked"
+            }
+        case .running:
+            var parts = ["Working"]
+            if session.activeSubagentCount > 0 {
+                parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
+            }
+            if let load, load.cpu >= 10 {
+                parts.append("\(load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)) of this Mac")
+                if let name = load.busiest.first { parts.append(name) }
+            }
+            return parts.joined(separator: " · ")
+        default: return row.phase.title
         }
-        if !inProject && ![.running, .completed].contains(row.phase) { parts.append(row.phase.title) }
-        if session.activeSubagentCount > 0 {
-            parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
+    }
+
+    private var spoken: String {
+        var parts = [title, context, status]
+        if row.isNew { parts.append("new") }
+        if row.isPinned { parts.append("pinned") }
+        if let date = shownDate {
+            parts.append(Duration.seconds(max(0, Date().timeIntervalSince(date)).rounded()).formatted(.units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1)))
         }
-        if let load, load.cpu >= 10 {
-            parts.append("Mac CPU \(load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0))")
-            if let name = load.busiest.first { parts.append(name) }
-        }
-        return parts.joined(separator: " · ")
+        return parts.joined(separator: ", ")
     }
 
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 5) {
-            LabeledContent("Status", value: row.phase.title + (busyWithoutSignal ? ", no journal writes" : ""))
+            LabeledContent("Status", value: status + (busyWithoutSignal ? ", no journal writes" : ""))
             LabeledContent("Source", value: session.claudeRoute == .team ? "TeamClaude · T3 Code" : session.origin ?? session.agent.title)
-            if session.claudeRoute == .team, row.phase == .running {
-                Text("Possible accounts match the model and time in the shared pool. The service does not identify this request.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
             LabeledContent("Model", value: session.model ?? "Not in recent events")
             LabeledContent("Session", value: session.shortID)
             Button("Diagnose session…", action: diagnose).buttonStyle(.plain).foregroundStyle(.tint)
@@ -482,24 +594,24 @@ struct SessionRow: View {
             }
             if let load {
                 let macCPU = load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)
-                LabeledContent("Load", value: (["\(load.cpuText) of one core", "\(macCPU) Mac CPU", load.memoryText] + load.busiest).joined(separator: " · "))
+                LabeledContent("Load", value: (["\(macCPU) of this Mac", load.memoryText] + load.busiest).joined(separator: " · "))
                     .help(load.isApproximate
                           ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
-                          : "Agent process and everything it started. CPU is a percentage of one core, averaged over about 10 seconds.")
+                          : "Agent process and everything it started, averaged over about 10 seconds: \(load.cpuText) of one core.")
             }
             if let usage = session.usage {
                 LabeledContent("Tokens", value: "in \(compact(usage.input)) · cache \(compact(usage.cachedInput)) · out \(compact(usage.output))")
                     .help("\(session.usageCaption): \(usage.total.formatted()) tokens. Cached input is part of input; reasoning is part of output. These counters are not a bill.")
             }
-            if session.agent == .codex || session.agent == .claude, session.usage != nil {
+            if session.agent == .codex || session.agent == .claude, session.usage != nil,
+               session.modelBreakdown.keys.contains(where: { $0 != "Unattributed" }) || canReadModels {
                 ModelUsageView(summary: UsageSummary([session]), title: "By model")
-                if session.agent == .codex, session.isPartialHistory, !store.isDemo, !session.readFullBreakdown,
-                   session.modelBreakdown["Unattributed"] != nil {
+                if canReadModels {
                     Button(store.loadingModels == session.id ? "Reading journal…" : "Read full model breakdown") {
                         store.loadEarlierModels([session.id])
                     }.buttonStyle(.plain).foregroundStyle(.tint).disabled(store.loadingModels != nil)
                         .help("Read earlier token records in this thread once. Large journals may take a while.")
-                    if store.modelReadErrors.contains(session.id) { Text("Journal changed or unavailable. Try again.").foregroundStyle(.orange) }
+                    if store.modelReadErrors.contains(session.id) { Text("Journal changed or unavailable. Try again.").foregroundStyle(Color.attention) }
                 } else if session.modelBreakdown["Unattributed"] != nil {
                     Text("Some token records have no model.").foregroundStyle(.secondary)
                 }
@@ -517,6 +629,11 @@ struct SessionRow: View {
         }.font(.system(size: 11))
     }
 
+    private var canReadModels: Bool {
+        session.agent == .codex && session.isPartialHistory && !store.isDemo && !session.readFullBreakdown
+            && session.modelBreakdown["Unattributed"] != nil
+    }
+
     private var message: some View {
         HStack(alignment: .bottom, spacing: 6) {
             TextField(session.phase == .running ? "Message for the running turn" : "Message to continue this session",
@@ -530,6 +647,7 @@ struct SessionRow: View {
     @ViewBuilder private var actions: some View {
         Button("Open session", action: open).disabled(target == nil || control.busy.contains(row.id))
         Button("Diagnose session…", action: diagnose)
+        if row.isNew { Button("Mark as seen") { store.markSeen([session]) } }
         Divider()
         if let project = session.projectKey { toggles("project", project) }
         toggles("session", session.sessionKey)
@@ -541,7 +659,7 @@ struct SessionRow: View {
         Button("Hide \(name)") { layout.layout.setMuted(key, true) }
     }
 
-    private static func age(_ date: Date) -> String {
+    static func age(_ date: Date) -> String {
         let seconds = max(0, Int(Date().timeIntervalSince(date)))
         switch seconds {
         case ..<60: return "\(seconds)s"
@@ -586,13 +704,8 @@ enum DemoPreview {
         try render(DashboardView(store: monitor, popover: true), size: NSSize(width: 440, height: 650), to: path)
     }
 
-    /// The README image: every block open.
-    static func write(to path: String) throws {
-        let monitor = MonitorStore(demo: true, startPolling: false)
-        monitor.refreshClaudeLimits()
-        for block in [DashboardBlock.limits, .load, .quickping] { monitor.layout.layout.setExpanded(block, true) }
-        try render(DashboardView(store: monitor), size: NSSize(width: 460, height: 1_360), to: path)
-    }
+    /// The README image.
+    static func write(to path: String) throws { try writeProjects(to: path) }
 
     static func writeControl(to path: String) throws {
         let monitor = MonitorStore(demo: true, startPolling: false)

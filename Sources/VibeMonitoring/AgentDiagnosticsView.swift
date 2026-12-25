@@ -163,7 +163,7 @@ struct AgentDiagnosticsView: View {
                 Spacer()
                 if let result = checks.result {
                     Text(result.checked, style: .time).foregroundStyle(.secondary).font(.caption)
-                    if Date().timeIntervalSince(result.checked) >= 300 { Text("Stale").font(.caption).foregroundStyle(.orange) }
+                    if Date().timeIntervalSince(result.checked) >= 300 { Text("Stale").font(.caption).foregroundStyle(Color.attention) }
                 }
             }
             HStack {
@@ -332,7 +332,7 @@ private struct ProcessReview: View {
                 }
                 Text("· since")
                 Text(finding.since, style: .time)
-            }.foregroundStyle(.orange).help(finding.lastSignal.map { "Last session signal · \($0.formatted())" } ?? "No session match")
+            }.foregroundStyle(Color.attention).help(finding.lastSignal.map { "Last session signal · \($0.formatted())" } ?? "No session match")
             HStack {
                 if let folder = finding.folder {
                     Button(finding.label) {

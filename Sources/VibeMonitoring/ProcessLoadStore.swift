@@ -120,7 +120,7 @@ struct ProcessLoadCard: View {
                         openWindow(id: "agent-diagnostics")
                     } label: {
                         Label("Review lingering processes (\(store.findings.count))", systemImage: "stethoscope")
-                    }.buttonStyle(.borderless).foregroundStyle(.orange)
+                    }.buttonStyle(.borderless).foregroundStyle(Color.attention)
                 }
                 if report.groups.isEmpty && store.findings.isEmpty {
                     Text("No agent work or heavy process right now.").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -128,12 +128,11 @@ struct ProcessLoadCard: View {
                     HStack(spacing: 8) {
                         Text("Process")
                         Spacer(minLength: 4)
-                        Text("1 core").frame(width: 48, alignment: .trailing)
                         Text("Mac CPU").frame(width: 55, alignment: .trailing)
                         Text("Memory").frame(width: 64, alignment: .trailing)
                     }
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                    .help("100% in the first CPU column means one busy core. Mac CPU divides that load by \(report.snapshot.cores) active cores.")
+                    .help("Share of all \(report.snapshot.cores) cores. Point at a value to compare with Activity Monitor, where one busy core is 100%.")
                 }
                 ForEach(report.groups) { group in row(group, cores: report.snapshot.cores) }
             }
@@ -169,12 +168,10 @@ struct ProcessLoadCard: View {
                 }
             }
             Spacer(minLength: 4)
-            Text(group.cpuText).frame(width: 48, alignment: .trailing)
-                .accessibilityLabel("CPU relative to one core, \(group.cpuText)")
             Text(group.macCPUText(cores: cores))
                 .foregroundStyle((group.macCPUPercent(cores: cores) ?? 0) >= 50 ? .orange : .primary)
                 .frame(width: 55, alignment: .trailing)
-                .accessibilityLabel("Mac CPU, \(group.macCPUText(cores: cores))")
+                .accessibilityLabel("Mac CPU, \(group.macCPUText(cores: cores))").help("\(group.cpuText) of one core")
             Text(group.memoryText).foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
         }
         .font(.system(size: 11)).monospacedDigit().lineLimit(1)

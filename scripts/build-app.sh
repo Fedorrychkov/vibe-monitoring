@@ -21,6 +21,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>dev.vibemonitoring.app</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>VibeMonitoring</string>
   <key>CFBundleDisplayName</key><string>VibeMonitoring</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>

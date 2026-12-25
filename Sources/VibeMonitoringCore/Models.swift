@@ -15,6 +15,37 @@ public enum SessionPhase: String, Codable, Sendable {
     }
 }
 
+/// Why an agent stopped for the user, when its journal or hook says so.
+public enum AttentionReason: Sendable, Equatable {
+    case question, plan, command, lengthLimit, refusal, error
+
+    public var title: String {
+        switch self {
+        case .question: return "Asks a question"
+        case .plan: return "Has a plan to approve"
+        case .command: return "Asks for permission"
+        case .lengthLimit: return "Stopped at the length limit"
+        case .refusal: return "Model declined to answer"
+        case .error: return "Stopped with an error"
+        }
+    }
+}
+
+/// Task names the agents keep themselves. They paraphrase the conversation, so they stay on screen and in memory.
+public enum SessionTitle {
+    public static func clean(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let visible = String(String.UnicodeScalarView(text.unicodeScalars.map { scalar -> Unicode.Scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: return " "
+            default: return scalar
+            }
+        }))
+        let words = visible.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return words.isEmpty ? nil : String(words.prefix(160))
+    }
+}
+
 public struct TokenUsage: Equatable, Codable, Sendable {
     public var input: Int64
     public var cachedInput: Int64
@@ -98,6 +129,13 @@ public struct CodexSession: Identifiable, Sendable {
     public enum ClaudeRoute: Sendable { case standard, team, unavailable }
     public var claudeRoute: ClaudeRoute = .standard
     public var phase: SessionPhase = .unknown
+    /// Name given by the agent or the user. Nil when the agent does not record one.
+    public var title: String?
+    /// Meaningful only while `phase` is `.attention`.
+    public var attention: AttentionReason?
+    /// Claude Code: the latest tool call without a recorded result, if that tool can ask for permission.
+    var openToolSince: Date?
+    var permissionMode: String?
     public var activeTurnID: String?
     public var lastActivity: Date?
     public var stateChangedAt: Date?
@@ -142,6 +180,22 @@ public struct CodexSession: Identifiable, Sendable {
         guard phase == .running || phase == .attention else { return phase }
         guard let lastActivity, now.timeIntervalSince(lastActivity) <= staleAfter else { return .stale }
         return phase
+    }
+}
+
+public extension CodexSession {
+    /// In other modes Claude Code decides by itself. A long tool call there is only a long tool call.
+    private static let askingModes: Set<String> = ["default", "manual", "acceptEdits", "plan"]
+
+    /// Claude Code does not record a permission prompt. A tool call without a result, a silent journal and an idle
+    /// process are consistent with one, and also with a command that waits for something else: a guess, never a fact.
+    func mayNeedPermission(load: LoadGroup?, at now: Date = Date()) -> Bool {
+        guard agent == .claude, phase == .running, activeSubagentCount == 0,
+              let permissionMode, Self.askingModes.contains(permissionMode), let since = openToolSince,
+              // Another call of the same message may finish later than this one started.
+              (45..<3_600).contains(now.timeIntervalSince(max(since, lastActivity ?? since))) else { return false }
+        guard let load, !load.isApproximate else { return true }
+        return load.cpu < 10
     }
 }
 

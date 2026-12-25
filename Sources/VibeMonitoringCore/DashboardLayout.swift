@@ -19,22 +19,52 @@ public enum DashboardBlock: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 }
 
+/// One place in the panel and the dashboard. Blocks keep their own order and visibility inside it.
+public enum DashboardTab: String, CaseIterable, Identifiable, Sendable {
+    case work, usage, mac, network
+
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .work: return "Work"
+        case .usage: return "Usage"
+        case .mac: return "Mac"
+        case .network: return "Network"
+        }
+    }
+}
+
+public extension DashboardBlock {
+    var tab: DashboardTab {
+        switch self {
+        case .agents, .worktrees: return .work
+        case .limits, .usageByModel: return .usage
+        case .load: return .mac
+        case .vpn, .quickping: return .network
+        }
+    }
+}
+
 /// What the user chose to see. Stored locally; it changes only the view, not what is monitored.
 public struct DashboardLayout: Equatable, Sendable {
     /// Always contains every block exactly once.
     public private(set) var order: [DashboardBlock]
     public private(set) var hidden: Set<DashboardBlock>
-    /// Blocks other than agents show one summary line until opened.
+    /// Usage & costs reads a month of journals when opened, so it stays closed until asked for.
     public private(set) var expanded: Set<DashboardBlock>
+    /// Every other block is open in its tab until the user closes it.
+    public private(set) var collapsed: Set<DashboardBlock>
     /// `pinKey` values of projects and sessions.
     public private(set) var pinned: Set<String>
     public private(set) var muted: Set<String>
 
     public init(order: [DashboardBlock] = DashboardBlock.allCases, hidden: Set<DashboardBlock> = [],
-                expanded: Set<DashboardBlock> = [], pinned: Set<String> = [], muted: Set<String> = []) {
+                expanded: Set<DashboardBlock> = [], collapsed: Set<DashboardBlock> = [],
+                pinned: Set<String> = [], muted: Set<String> = []) {
         self.order = Self.complete(order)
         self.hidden = hidden
         self.expanded = expanded
+        self.collapsed = collapsed
         self.pinned = pinned.subtracting(muted)
         self.muted = muted
     }
@@ -55,11 +85,9 @@ public struct DashboardLayout: Equatable, Sendable {
     public var available: [DashboardBlock] { vpnAvailable ? order : order.filter { $0 != .vpn } }
     public var visible: [DashboardBlock] { order.filter(isVisible) }
 
-    public mutating func useCompactPanel() {
-        for block in available {
-            setVisible(block, [.agents, .load, .limits, .usageByModel].contains(block))
-        }
-    }
+    public func visible(in tab: DashboardTab) -> [DashboardBlock] { visible.filter { $0.tab == tab } }
+    /// Work is always there; an empty tab is not.
+    public var tabs: [DashboardTab] { DashboardTab.allCases.filter { $0 == .work || !visible(in: $0).isEmpty } }
 
     public func isVisible(_ block: DashboardBlock) -> Bool { (vpnAvailable || block != .vpn) && !hidden.contains(block) }
 
@@ -67,8 +95,13 @@ public struct DashboardLayout: Equatable, Sendable {
         if visible { hidden.remove(block) } else { hidden.insert(block) }
     }
 
-    public mutating func setExpanded(_ block: DashboardBlock, _ open: Bool) {
-        if open { expanded.insert(block) } else { expanded.remove(block) }
+    public func isOpen(_ block: DashboardBlock) -> Bool {
+        block == .usageByModel ? expanded.contains(block) : !collapsed.contains(block)
+    }
+
+    public mutating func setOpen(_ block: DashboardBlock, _ open: Bool) {
+        if block == .usageByModel { if open { expanded.insert(block) } else { expanded.remove(block) } }
+        else if open { collapsed.remove(block) } else { collapsed.insert(block) }
     }
 
     /// `offsets` and `destination` follow SwiftUI's `onMove`.
@@ -88,10 +121,10 @@ public struct DashboardLayout: Equatable, Sendable {
         if let vpnIndex { order.insert(.vpn, at: vpnIndex) }
     }
 
-    /// Swaps with the nearest visible neighbour, so one step always changes what is on screen.
+    /// Swaps with the nearest visible neighbour in the same tab, so one step always changes what is on screen.
     public mutating func step(_ block: DashboardBlock, up: Bool) {
         var blocks = available
-        let shown = blocks.filter { !hidden.contains($0) || $0 == block }
+        let shown = blocks.filter { $0.tab == block.tab && (!hidden.contains($0) || $0 == block) }
         guard let place = shown.firstIndex(of: block), shown.indices.contains(place + (up ? -1 : 1)),
               let from = blocks.firstIndex(of: block), let to = blocks.firstIndex(of: shown[place + (up ? -1 : 1)]) else { return }
         blocks.remove(at: from)
@@ -115,7 +148,7 @@ public struct DashboardLayout: Equatable, Sendable {
 }
 
 extension DashboardLayout: Codable {
-    private enum CodingKeys: String, CodingKey { case order, hidden, expanded, pinned, muted }
+    private enum CodingKeys: String, CodingKey { case order, hidden, expanded, collapsed, pinned, muted }
 
     /// Unknown block names (saved by another version) are skipped rather than resetting the layout.
     public init(from decoder: Decoder) throws {
@@ -123,7 +156,7 @@ extension DashboardLayout: Codable {
         func strings(_ key: CodingKeys) -> [String] { (try? values.decodeIfPresent([String].self, forKey: key)) ?? [] }
         func blocks(_ key: CodingKeys) -> [DashboardBlock] { strings(key).compactMap(DashboardBlock.init(rawValue:)) }
         self.init(order: blocks(.order), hidden: Set(blocks(.hidden)), expanded: Set(blocks(.expanded)),
-                  pinned: Set(strings(.pinned)), muted: Set(strings(.muted)))
+                  collapsed: Set(blocks(.collapsed)), pinned: Set(strings(.pinned)), muted: Set(strings(.muted)))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -131,6 +164,7 @@ extension DashboardLayout: Codable {
         try values.encode(order.map(\.rawValue), forKey: .order)
         try values.encode(hidden.map(\.rawValue).sorted(), forKey: .hidden)
         try values.encode(expanded.map(\.rawValue).sorted(), forKey: .expanded)
+        try values.encode(collapsed.map(\.rawValue).sorted(), forKey: .collapsed)
         try values.encode(pinned.sorted(), forKey: .pinned)
         try values.encode(muted.sorted(), forKey: .muted)
     }
@@ -155,22 +189,38 @@ public struct SessionSections: Sendable {
         public var session: CodexSession
         public var phase: SessionPhase
         public var isPinned: Bool
+        /// Set for `.attention` when the cause is known.
+        public var reason: AttentionReason?
+        /// A guess from a silent tool call; see `CodexSession.mayNeedPermission`.
+        public var mayNeedPermission = false
+        /// A finished turn the user has not looked at.
+        public var isNew = false
         public var id: String { session.identity }
+        public var isCheck: Bool { mayNeedPermission || phase == .stale }
     }
 
     public var waiting: [Row] = []
     public var working: [Row] = []
-    /// Pinned first, then a silent running turn, then by activity.
+    /// The monitor cannot tell: a turn went silent without an end, or may be waiting for permission.
+    public var check: [Row] = []
+    /// Pinned first, then new results, then by activity.
     public var recent: [Row] = []
     public var mutedCount = 0
     public var mutedActive = 0
+
+    public var all: [Row] { waiting + working + check + recent }
+    public var newResults: [Row] { recent.filter(\.isNew) }
 
     /// A journal is silent while its agent waits for an answer, so silence alone does not end the wait.
     public static let waitingWindow: TimeInterval = 4 * 3_600
     static let silentWindow: TimeInterval = 3_600
 
     public init(sessions: [CodexSession], layout: DashboardLayout = DashboardLayout(), agent: AgentKind? = nil,
-                showFinished: Bool = true, now: Date = Date(), phase: (CodexSession) -> SessionPhase) {
+                showFinished: Bool = true, seen: SeenTurns? = nil, now: Date = Date(),
+                mayNeedPermission: (CodexSession) -> Bool = { _ in false },
+                reason: (CodexSession) -> AttentionReason? = { $0.attention },
+                phase: (CodexSession) -> SessionPhase) {
+        func date(_ session: CodexSession) -> Date { session.lastActivity ?? session.stateChangedAt ?? .distantPast }
         for session in sessions where agent == nil || session.agent == agent {
             var shown = phase(session)
             if shown == .stale, Self.isWaiting(session, at: now) { shown = .attention }
@@ -182,28 +232,41 @@ public struct SessionSections: Sendable {
                 if shown == .running || shown == .attention { mutedActive += 1 }
                 continue
             }
-            let row = Row(session: session, phase: shown, isPinned: keys.contains(where: layout.pinned.contains))
+            var row = Row(session: session, phase: shown, isPinned: keys.contains(where: layout.pinned.contains))
             switch shown {
-            case .attention: waiting.append(row)
-            case .running: working.append(row)
-            case .completed where !showFinished: break
-            default: recent.append(row)
+            case .attention:
+                row.reason = reason(session)
+                waiting.append(row)
+            case .running, .stale:
+                row.mayNeedPermission = mayNeedPermission(session)
+                if row.mayNeedPermission || shown == .stale && now.timeIntervalSince(date(session)) < Self.silentWindow { check.append(row) }
+                else if shown == .running { working.append(row) }
+                else { recent.append(row) }
+            case .completed:
+                row.isNew = seen?.isNew(session) ?? false
+                if showFinished || row.isNew { recent.append(row) }
+            case .interrupted, .unknown: recent.append(row)
             }
         }
-        func date(_ row: Row) -> Date { row.session.lastActivity ?? row.session.stateChangedAt ?? .distantPast }
-        func silent(_ row: Row) -> Bool { row.phase == .stale && now.timeIntervalSince(date(row)) < Self.silentWindow }
         // Stable while agents write: working sessions keep their place instead of jumping on every event.
         func steady(_ lhs: Row, _ rhs: Row) -> Bool {
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
             if lhs.session.projectName != rhs.session.projectName { return lhs.session.projectName < rhs.session.projectName }
             return lhs.id < rhs.id
         }
-        waiting.sort(by: steady)
+        // Whoever has waited longest is first.
+        waiting.sort { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            let left = lhs.session.stateChangedAt ?? .distantPast, right = rhs.session.stateChangedAt ?? .distantPast
+            return left != right ? left < right : lhs.id < rhs.id
+        }
         working.sort(by: steady)
+        check.sort(by: steady)
         recent.sort { lhs, rhs in
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-            if silent(lhs) != silent(rhs) { return silent(lhs) }
-            return date(lhs) != date(rhs) ? date(lhs) > date(rhs) : lhs.id < rhs.id
+            if lhs.isNew != rhs.isNew { return lhs.isNew }
+            let left = date(lhs.session), right = date(rhs.session)
+            return left != right ? left > right : lhs.id < rhs.id
         }
     }
 
@@ -211,11 +274,6 @@ public struct SessionSections: Sendable {
     public static func isWaiting(_ session: CodexSession, at now: Date) -> Bool {
         guard session.phase == .attention, let asked = session.stateChangedAt else { return false }
         return (session.lastActivity ?? asked) <= asked.addingTimeInterval(2) && now.timeIntervalSince(asked) < waitingWindow
-    }
-
-    /// Rows shown before "show all": `limit` rows, but never fewer than the pinned ones.
-    public func recent(limit: Int) -> [Row] {
-        Array(recent.prefix(max(limit, recent.filter(\.isPinned).count)))
     }
 }
 
@@ -226,12 +284,13 @@ public extension SessionSections {
         var copy = self
         copy.waiting.removeAll { identities.contains($0.id) }
         copy.working.removeAll { identities.contains($0.id) }
+        copy.check.removeAll { identities.contains($0.id) }
         copy.recent.removeAll { identities.contains($0.id) }
         return copy
     }
 
     /// Search beyond the collapsed Recent list, without bypassing visibility or the agent filter.
     func visibleRow(for identity: String) -> Row? {
-        waiting.first { $0.id == identity } ?? working.first { $0.id == identity } ?? recent.first { $0.id == identity }
+        all.first { $0.id == identity }
     }
 }

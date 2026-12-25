@@ -428,3 +428,13 @@ public struct ClaudePermissionHook: Sendable {
         (entry["hooks"] as? [[String: Any]] ?? []).compactMap { $0["command"] as? String }
     }
 }
+
+public extension ClaudePermissionRequest {
+    var reason: AttentionReason {
+        switch tool {
+        case "AskUserQuestion": return .question
+        case "ExitPlanMode": return .plan
+        default: return .command
+        }
+    }
+}

@@ -14,16 +14,6 @@ public struct TeamClaudeActivity: Decodable, Sendable {
     public func recent(at now: Date = Date()) -> [Event] {
         events.filter { (-2...600).contains(now.timeIntervalSince($0.at)) }.sorted { $0.at > $1.at }
     }
-
-    public func candidates(for session: CodexSession, at now: Date = Date()) -> [String] {
-        guard session.agent == .claude, session.claudeRoute == .team, session.displayPhase(at: now) == .running,
-              let model = session.model, let last = session.lastActivity else { return [] }
-        let matches = recent(at: now).filter {
-            $0.model == model && now.timeIntervalSince($0.at) <= 30 && abs($0.at.timeIntervalSince(last)) <= 12
-                && $0.at >= (session.stateChangedAt ?? .distantPast).addingTimeInterval(-2)
-        }
-        return Set(matches.map(\.name)).sorted()
-    }
 }
 
 public struct TeamClaudePolling {

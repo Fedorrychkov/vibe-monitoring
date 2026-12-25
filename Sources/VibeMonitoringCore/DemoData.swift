@@ -12,9 +12,11 @@ public enum DemoData {
     public static func snapshot(at now: Date = Date()) -> ScanSnapshot {
         var active = CodexSession(id: "demo-active")
         active.projectPath = "/demo/projects/orbit-api"
+        active.title = "Speed up the test build"
         active.origin = "Codex Desktop"
         active.model = "example-model"
         active.phase = .running
+        active.stateChangedAt = now.addingTimeInterval(-740)
         active.lastActivity = now.addingTimeInterval(-8)
         active.usage = TokenUsage(input: 124_000, cachedInput: 90_000, output: 12_400,
                                   reasoningOutput: 8_000, total: 136_400)
@@ -26,6 +28,7 @@ public enum DemoData {
 
         var finished = CodexSession(id: "demo-finished")
         finished.projectPath = "/demo/projects/studio-web"
+        finished.title = "Retry failed webhooks"
         finished.origin = "Codex CLI"
         finished.model = "example-model"
         finished.phase = .completed
@@ -36,15 +39,18 @@ public enum DemoData {
 
         var stale = CodexSession(id: "demo-stale")
         stale.projectPath = "/demo/projects/asset-kit"
+        stale.title = "Resize app icons"
         stale.origin = "Codex Desktop"
         stale.phase = .running
         stale.lastActivity = now.addingTimeInterval(-900)
 
         var claude = CodexSession(id: "demo-claude", agent: .claude)
         claude.projectPath = "/demo/projects/billing-core"
+        claude.title = "Add CSV export"
         claude.origin = "Claude Code · cli"
         claude.model = "example-model"
         claude.phase = .running
+        claude.stateChangedAt = now.addingTimeInterval(-190)
         claude.backgroundAgents = 1
         claude.lastActivity = now.addingTimeInterval(-4)
         claude.usage = TokenUsage(input: 210_000, cachedInput: 180_000, cacheWriteInput: 20_000, output: 9_600, total: 219_600)
@@ -59,13 +65,41 @@ public enum DemoData {
 
         var waiting = CodexSession(id: "demo-waiting", agent: .claude)
         waiting.projectPath = "/demo/projects/docs-site"
+        waiting.title = "Publish docs for 0.5"
         waiting.origin = "Claude Code · cli"
         waiting.model = "example-model"
         waiting.phase = .attention
+        waiting.attention = .command
         waiting.lastActivity = now.addingTimeInterval(-420)
         waiting.stateChangedAt = waiting.lastActivity
 
-        return ScanSnapshot(sessions: [active, claude, finished, cursor, stale, waiting], updatedAt: now)
+        var question = CodexSession(id: "demo-question", agent: .claude)
+        question.projectPath = "/demo/home/.codex/worktrees/invoices/orbit-api"
+        question.title = "Fix invoice rounding"
+        question.origin = "Claude Code · cli"
+        question.model = "example-model"
+        question.phase = .attention
+        question.attention = .question
+        question.lastActivity = now.addingTimeInterval(-60)
+        question.stateChangedAt = question.lastActivity
+
+        return ScanSnapshot(sessions: [active, claude, finished, cursor, stale, waiting, question], updatedAt: now)
+    }
+
+    /// Twelve waiting and twenty working sessions, for checking the panel under load.
+    public static func manySessions(at now: Date = Date()) -> [CodexSession] {
+        let names = ["Fix invoice rounding", "Move settings to tabs", "Add CSV export", "Clean up old migrations", "Update the login copy", "Cache project icons"]
+        let projects = ["orbit-api", "billing-core", "studio-web", "landing"]
+        return (0..<32).map { index in
+            var value = CodexSession(id: "many-\(index)", agent: index.isMultiple(of: 2) ? .claude : .codex)
+            value.projectPath = "/demo/projects/\(projects[index % 4])"
+            value.title = names[index % names.count]
+            value.phase = index < 12 ? .attention : .running
+            value.attention = index < 12 ? [.question, .command, .lengthLimit][index % 3] : nil
+            value.lastActivity = now.addingTimeInterval(-Double(index + 1) * (index < 12 ? 60 : 3))
+            value.stateChangedAt = now.addingTimeInterval(-Double(index + 1) * 60)
+            return value
+        }
     }
 
     public static func worktrees(at now: Date = Date()) -> WorktreeSnapshot {

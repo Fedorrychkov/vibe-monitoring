@@ -11,22 +11,23 @@ final class MonitorStore: ObservableObject {
     private var relistRequested = false
     private let monitoringSince = Date()
     @Published var showFinished = true
-    @Published var groupByProject = false
     @Published var codexHome: String
     @Published var notifyOnFinish: Bool
     @Published var notifyOnAttention: Bool
     @Published var notificationIssue: String?
     @Published var focusedSession: SessionFocus?
-    @Published var returnInterval: DateInterval?
-    @Published var showReturnSummary: Bool {
+    @Published var tab = DashboardTab.work
+    /// Task names paraphrase the conversation: shown on screen only, never in notifications or on disk.
+    @Published var showTaskNames: Bool {
+        didSet { if !isDemo { UserDefaults.standard.set(!showTaskNames, forKey: "hideTaskNames") } }
+    }
+    @Published private(set) var seen: SeenTurns {
         didSet {
-            guard !isDemo else { return }
-            UserDefaults.standard.set(!showReturnSummary, forKey: "disableReturnSummary")
-            absence = AbsenceTracker()
-            returnInterval = nil
+            guard !isDemo, seen != oldValue, let data = try? JSONEncoder().encode(seen) else { return }
+            UserDefaults.standard.set(data, forKey: "seenTurns")
         }
     }
-    private var absence = AbsenceTracker()
+    private let threadNames = CodexThreadNames()
     private var sleepObservers = Set<AnyCancellable>()
     @Published var agentFilter: AgentKind?
     @Published var claudeLimits: AgentLimitReport?
@@ -70,7 +71,9 @@ final class MonitorStore: ObservableObject {
 
     init(demo: Bool = false, startPolling: Bool = true) {
         isDemo = demo
-        showReturnSummary = demo || !UserDefaults.standard.bool(forKey: "disableReturnSummary")
+        showTaskNames = demo || !UserDefaults.standard.bool(forKey: "hideTaskNames")
+        let saved = demo ? nil : UserDefaults.standard.data(forKey: "seenTurns").flatMap { try? JSONDecoder().decode(SeenTurns.self, from: $0) }
+        seen = saved ?? SeenTurns(since: demo ? .distantPast : Date())
         quickping = QuickpingStore(demo: demo)
         vpn = VPNStore(demo: demo)
         worktrees = WorktreeStore(demo: demo)
@@ -117,41 +120,30 @@ final class MonitorStore: ObservableObject {
     deinit { polling?.cancel(); teamTask?.cancel() }
 
     private func observeSleep() {
-        let center = NSWorkspace.shared.notificationCenter
-        center.publisher(for: NSWorkspace.willSleepNotification).receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, self.showReturnSummary else { return }
-                self.absence.willSleep(at: Date())
-            }.store(in: &sleepObservers)
-        center.publisher(for: NSWorkspace.didWakeNotification).receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, self.showReturnSummary else { return }
-                if let interval = self.absence.didWake(at: Date()) {
-                    self.presentReturn(interval)
-                    Task { await self.refresh(relist: true) }
-                }
-            }.store(in: &sleepObservers)
+        // Journals may have moved on while this Mac slept.
+        NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.refresh(relist: true) } }.store(in: &sleepObservers)
+        // The first launch fixes the date before which finished turns are history.
+        if UserDefaults.standard.data(forKey: "seenTurns") == nil, let data = try? JSONEncoder().encode(seen) {
+            UserDefaults.standard.set(data, forKey: "seenTurns")
+        }
     }
 
-    private func presentReturn(_ interval: DateInterval) {
-        // The first input after a break may itself be a notification click.
-        if let focus = focusedSession, focus.selectedAt < interval.start { focusedSession = nil }
-        returnInterval = interval
+    func markSeen(_ sessions: [CodexSession]) { seen.mark(sessions) }
+
+    func open(_ session: CodexSession) {
+        markSeen([session])
+        control.open(session, load: load.report, codexHome: codexHome)
     }
 
-    private func checkForReturn() {
-        guard showReturnSummary, !isDemo else { return }
-        let now = Date()
-        if let end = returnInterval?.end, now < end || now.timeIntervalSince(end) >= AbsenceTracker.lifetime {
-            returnInterval = nil
-        }
-        // kCGAnyInputEventType. Only query elapsed seconds, without listening to events.
-        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return }
-        let seconds = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
-        if let interval = absence.sample(idle: seconds, at: now) {
-            presentReturn(interval)
-            relistRequested = true
-        }
+    func taskName(of session: CodexSession) -> String? { showTaskNames ? session.title : nil }
+
+    /// The chosen tab may be gone: its last block was hidden, or the problem that showed it ended.
+    var activeTab: DashboardTab { visibleTabs.contains(tab) ? tab : .work }
+
+    var visibleTabs: [DashboardTab] {
+        let tabs = layout.layout.tabs
+        return DashboardTab.allCases.filter { tabs.contains($0) || ($0 == .network && vpn.needsAttention) }
     }
 
     @Published var period: UsagePeriod = .today
@@ -248,7 +240,10 @@ final class MonitorStore: ObservableObject {
     }
 
     var sections: SessionSections {
-        SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished,
+        SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished, seen: seen,
+                        // With the hook, requests are known exactly and there is nothing to guess.
+                        mayNeedPermission: { !control.claudeConnected && $0.mayNeedPermission(load: load.report?.sessions[$0.identity]) },
+                        reason: { control.reason(for: $0) ?? $0.attention },
                         phase: { control.isWaiting($0) ? .attention : displayPhase(for: $0) })
     }
 
@@ -257,7 +252,6 @@ final class MonitorStore: ObservableObject {
         if relist { relistRequested = true }
         guard !isRefreshing else { return }
         isRefreshing = true
-        checkForReturn()
         defer { isRefreshing = false }
         // A click during a background poll must still trigger a fresh directory walk.
         repeat {
@@ -298,6 +292,10 @@ final class MonitorStore: ObservableObject {
         // A missing directory only matters for a Codex home the user chose explicitly.
         let customHome = UserDefaults.standard.string(forKey: "codexHome") != nil
         var next = ScanSnapshot.merged(parts, reportMissing: customHome ? [.codex] : [])
+        if enabledAgents.contains(.codex) {
+            let names = await threadNames.read(home: home)
+            for i in next.sessions.indices where next.sessions[i].agent == .codex { next.sessions[i].title = names[next.sessions[i].id] }
+        }
         if monitoringTeam {
             for i in next.sessions.indices where next.sessions[i].agent == .claude {
                 let id = next.sessions[i].id
@@ -321,7 +319,7 @@ final class MonitorStore: ObservableObject {
                let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 {
                 await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")", session: session.identity)
             } else if notifyOnAttention, session.needsAttentionNotification(previous: before, monitoringSince: monitoringSince) {
-                await notify("\(session.agent.title) needs you", session.projectName, id: Self.attentionID(session.identity), session: session.identity)
+                await notify("\(session.agent.title) needs you", [session.projectName, session.attention?.title].compactMap { $0 }.joined(separator: " · "), id: Self.attentionID(session.identity), session: session.identity)
             }
         }
     }
@@ -416,8 +414,6 @@ final class MonitorStore: ObservableObject {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         resetHistory()
-        returnInterval = nil
-        absence = AbsenceTracker()
         focusedSession = nil
         codexHome = NSString(string: trimmed).expandingTildeInPath
         UserDefaults.standard.set(codexHome, forKey: "codexHome")

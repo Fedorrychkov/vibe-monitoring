@@ -63,9 +63,9 @@ struct UsageByModel: View {
         if codex || claude {
             BlockCard(block: .usageByModel, symbol: "chart.pie.fill",
                       title: DashboardBlock.usageByModel.title, layout: store.layout) {
-                if codex && claude { Text("Across providers") }
-                else if codex { Text("Codex") }
-                else { Text(store.monitoringTeam ? "Claude & TeamClaude" : "Claude Code") }
+                if let usd = store.history?[.today].total.usd {
+                    Text("Today ≈ \(usd.formatted(.currency(code: "USD"))) at API rates").help("An estimate, not a bill")
+                } else { Text("Open to calculate") }
             } content: {
                 report
             }
@@ -98,7 +98,7 @@ struct UsageByModel: View {
             }
             if let error = store.historyError {
                 HStack {
-                    Text(error).foregroundStyle(.orange)
+                    Text(error).foregroundStyle(Color.attention)
                     Button("Retry") { store.refreshHistory(force: true) }.buttonStyle(.borderless)
                 }
             }
@@ -270,8 +270,7 @@ extension DemoPreview {
         let store = MonitorStore(demo: true, startPolling: false)
         store.period = .week
         try configureTeam(store)
-        store.layout.layout.setExpanded(.limits, true)
-        store.layout.layout.setExpanded(.usageByModel, true)
+        store.layout.layout.setOpen(.usageByModel, true)
         let view = VStack(spacing: 10) {
             LimitsCard(store: store)
             UsageByModel(store: store)

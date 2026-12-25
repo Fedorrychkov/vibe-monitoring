@@ -25,7 +25,7 @@ struct QuickpingView: View {
                             Text(service.name).font(.caption).lineLimit(2)
                             Text(serviceStatus(service)).font(.caption2).foregroundStyle(.secondary)
                             if !service.openIncidents.isEmpty {
-                                Text("\(service.openIncidents.count) open incident(s)").font(.caption2).foregroundStyle(.orange)
+                                Text("\(service.openIncidents.count) open incident(s)").font(.caption2).foregroundStyle(Color.attention)
                             }
                         }
                         Spacer()
@@ -44,7 +44,7 @@ struct QuickpingView: View {
                     Button("Connect…") { SettingsTab.services.open(openWindow) }.font(.caption).buttonStyle(.borderless)
                 }
             }
-            if let issue = store.issue { Text(issue).font(.caption2).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+            if let issue = store.issue { Text(issue).font(.caption2).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true) }
         }
     }
 
@@ -115,7 +115,7 @@ struct QuickpingPreferencesView: View {
                     }
                 }
             }
-            if let issue = store.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
+            if let issue = store.issue { Text(issue).font(.caption).foregroundStyle(Color.attention) }
             Text("Sign in and approve read-only monitoring in your browser. Credentials are stored in macOS Keychain. The server needs the desktop integration update.")
                 .font(.caption).foregroundStyle(.secondary)
         }.onAppear { server = store.serverText }

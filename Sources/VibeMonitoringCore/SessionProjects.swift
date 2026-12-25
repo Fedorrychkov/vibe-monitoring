@@ -9,11 +9,12 @@ public struct SessionProject: Identifiable, Sendable {
         public var id: String { worktree?.path ?? (isT3History ? "t3-history" : "folder") }
         public fileprivate(set) var rows: [SessionSections.Row]
 
-        /// Keep active and pinned sessions visible even in a checkout with a long history.
-        public func previewRows(recentLimit: Int) -> [SessionSections.Row] {
-            var remaining = recentLimit
+        /// Waiting, uncertain, new and pinned sessions are always shown. Many running ones and a long history are cut.
+        public func previewRows(recentLimit: Int, workingLimit: Int = .max) -> [SessionSections.Row] {
+            var remaining = recentLimit, working = workingLimit
             return rows.filter { row in
-                if row.isPinned || row.phase == .running || row.phase == .attention { return true }
+                if row.isPinned || row.isNew || row.isCheck || row.phase == .attention { return true }
+                if row.phase == .running { working -= 1; return working >= 0 }
                 guard remaining > 0 else { return false }
                 remaining -= 1
                 return true
@@ -35,7 +36,7 @@ public extension SessionSections {
         let locations = ProjectLocations(snapshot)
         var projects: [SessionProject] = []
         var indices: [String: Int] = [:]
-        for row in waiting + working + recent {
+        for row in all {
             let folder = row.session.projectPath.flatMap { $0.hasPrefix("/") ? $0 : nil }
                 ?? row.session.cursorWorkspaceKey.flatMap { locations.metadata.cursor[$0] }
             let location = folder.map { locations.resolve($0) }

@@ -230,11 +230,13 @@ extension DemoPreview {
     }
 
     static func render<Content: View>(_ view: Content, size: NSSize, to path: String) throws {
+        let dark = CommandLine.arguments.contains("--dark")
         let content = view.frame(width: size.width, height: size.height)
-            .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, .light)
+            .background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light)
         let host = NSHostingView(rootView: content)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))

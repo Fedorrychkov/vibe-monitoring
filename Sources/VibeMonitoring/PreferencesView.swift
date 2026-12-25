@@ -51,9 +51,9 @@ struct PreferencesView: View {
                 Section("Blocks") {
                     LayoutEditor(store: store.layout).frame(height: store.layout.layout.vpnAvailable ? 296 : 264)
                 }
-                Section("While you were away") {
-                    Toggle("Summarize agent changes after 5 minutes away", isOn: $store.showReturnSummary)
-                    Text("Uses elapsed idle time and sleep events on this Mac. The summary clears after 30 minutes or when dismissed.")
+                Section("Task names") {
+                    Toggle("Show task names", isOn: $store.showTaskNames)
+                    Text("Claude Code and Codex name their sessions, often after your first message. Names are read from local files, shown only on screen, and never put in notifications or saved.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("Notifications") {
@@ -63,7 +63,7 @@ struct PreferencesView: View {
                     Toggle("Notify when an agent needs you", isOn: Binding(
                         get: { store.notifyOnAttention }, set: { store.setNotifications(\.notifyOnAttention, key: "notifyOnAttention", $0) }
                     ))
-                    if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                    if let issue = store.notificationIssue { Text(issue).font(.caption).foregroundStyle(Color.attention) }
                 }
             }
         case .agents:
@@ -95,16 +95,16 @@ struct PreferencesView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Agent control · off by default") {
-                    LabeledContent("Answer Claude Code permission prompts") {
+                    LabeledContent("Exact Claude Code permission requests") {
                         if control.claudeConnected { Button("Disconnect") { control.disconnectClaude() } }
                         else { Button("Connect…") { control.connectClaude() }.disabled(store.isDemo) }
                     }
-                    Text("Adds one hook to Claude Code settings. The panel shows the whole command with Allow once and Deny. Without an answer in a minute, or while VibeMonitoring is closed, Claude Code asks as usual. Questions and plans are always answered in Claude Code.")
+                    Text("Claude Code does not record that it waits for permission, so without this the panel can only guess. Adds one hook to Claude Code settings. The panel then shows the whole command with Allow once and Deny. Without an answer in a minute, or while VibeMonitoring is closed, Claude Code asks as usual. Questions and plans are always answered in Claude Code.")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("Send messages to Codex sessions", isOn: $control.codexMessages)
                     Text("Shows a message field in the details of a Codex session and passes your text to `codex queue`. An idle session is asked to continue, which starts a new turn and uses your Codex limits.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if let issue = control.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                    if let issue = control.issue { Text(issue).font(.caption).foregroundStyle(Color.attention) }
                 }
                 Section("TeamClaude · T3 Code") {
                     Toggle("Show TeamClaude limits and resume matched sessions with tcclaude", isOn: Binding(
@@ -116,7 +116,7 @@ struct PreferencesView: View {
                         Toggle("Notify when two or fewer accounts have no reported restrictions", isOn: Binding(
                             get: { store.notifyOnLowPool }, set: { store.setNotifications(\.notifyOnLowPool, key: "notifyOnLowPool", $0) }
                         )).disabled(store.isDemo)
-                        if let issue = store.notificationIssue ?? store.teamIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                        if let issue = store.notificationIssue ?? store.teamIssue { Text(issue).font(.caption).foregroundStyle(Color.attention) }
                     }
                 }
                 Section("Limits") {
@@ -129,7 +129,7 @@ struct PreferencesView: View {
                     }.disabled(store.isDemo)
                     Text("Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if let issue = store.limitsIssue { Text(issue).font(.caption).foregroundStyle(.orange) }
+                    if let issue = store.limitsIssue { Text(issue).font(.caption).foregroundStyle(Color.attention) }
                 }
                 Section("Codex") {
                     TextField("Codex home", text: $path).onSubmit { store.applyHome(path) }

@@ -73,6 +73,11 @@ public struct JournalParser {
             case "exec_approval_request", "apply_patch_approval_request", "request_user_input", "error":
                 if canChangeState(at: date, in: session) {
                     session.phase = .attention
+                    switch payload.type {
+                    case "exec_approval_request", "apply_patch_approval_request": session.attention = .command
+                    case "request_user_input": session.attention = .question
+                    default: session.attention = .error
+                    }
                     session.stateChangedAt = date
                 }
             case "token_count":

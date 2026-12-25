@@ -1,5 +1,17 @@
 # Downloads and source builds
 
+## Next version · not released
+
+Branch `projects-first`, based on 0.4.2 (32). The version and build are not changed yet.
+
+- Projects are the main view; Usage, Mac and Network are tabs. The dashboard window has lanes for your turn, the agent's turn and results to review.
+- Task names from Claude Code and Codex, the reason a session waits, and an honest *may need permission*.
+- Finished turns stay new until seen. This replaces the return summary, so the idle clock is no longer read.
+- Removed: guessed TeamClaude accounts in session rows, the Status view and the compact layout choice. Saved layouts, pins and hidden items are kept.
+- Dates follow the English interface; clock and currency format follow the region.
+- VPN, Network Lock and routing logic is unchanged.
+
+Checked with unit tests, renders of fictional data in both themes and a build with the VPN sources. Not checked: the installed app, keyboard and VoiceOver by hand, real permission prompts.
 
 ## 0.4.2 (build 32) · experimental pre-release
 

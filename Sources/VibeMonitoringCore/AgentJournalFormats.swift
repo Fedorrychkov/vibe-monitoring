@@ -17,6 +17,9 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         var turnStartedAt: Date?
         /// Last `<task-notification>` per background task id, seen in the main transcript.
         var notified: [String: Date] = [:]
+        /// Calls without a result by id; only tools that can stop for permission.
+        var openTools: [String: Date] = [:]
+        var hasCustomTitle = false
     }
 
     /// A background subagent that has not written for this long is treated as gone (killed with its session).
@@ -66,6 +69,12 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
             }
             return
         }
+        // Rewritten during the session: the last name wins, one set by the user over a generated one.
+        if let title = SessionTitle.clean(record.customTitle) {
+            session.title = title
+            state.hasCustomTitle = true
+        } else if !state.hasCustomTitle, let title = SessionTitle.clean(record.aiTitle) { session.title = title }
+        if let mode = record.permissionMode { session.permissionMode = mode }
         let date = record.timestamp.flatMap { fractional.date(from: $0) ?? plain.date(from: $0) }
         if let cwd = record.cwd, !cwd.isEmpty { session.projectPath = cwd }
         if let entrypoint = record.entrypoint, !entrypoint.isEmpty { session.origin = "Claude Code · \(entrypoint)" }
@@ -97,8 +106,20 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         if record.type == "user", let id = Self.notifiedTask(record.message?.content?.firstText) {
             state.notified[id] = max(state.notified[id] ?? .distantPast, date ?? .distantPast)
         }
+        let kind = classify(record)
+        if let content = record.message?.content {
+            for id in content.results { state.openTools[id] = nil }
+            if record.type == "assistant", let date {
+                for tool in content.tools where !Self.neverAsks.contains(tool.name) { state.openTools[tool.id] = date }
+            }
+        }
+        switch kind {
+        case .prompt, .finished, .interrupted, .needsAttention: state.openTools.removeAll()
+        case .activity, .ignored: break
+        }
+        session.openToolSince = state.openTools.values.max()
         guard (date ?? .distantPast) >= (session.stateChangedAt ?? .distantPast) else { return }
-        switch classify(record) {
+        switch kind {
         case .prompt:
             session.phase = .running
             session.activeTurnID = record.promptId ?? record.uuid
@@ -119,8 +140,9 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         case .interrupted:
             session.phase = .interrupted
             session.stateChangedAt = date
-        case .needsAttention:
+        case .needsAttention(let reason):
             session.phase = .attention
+            session.attention = reason
             session.stateChangedAt = date
         case .ignored:
             break
@@ -202,7 +224,11 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         return id.isEmpty ? nil : id
     }
 
-    private enum Kind { case prompt, activity, finished, interrupted, needsAttention, ignored }
+    /// Reading and coordination tools: a long call is ordinary work, and most never ask.
+    private static let neverAsks: Set<String> = ["Agent", "Task", "TaskOutput", "BashOutput", "Workflow", "Read", "Grep", "Glob",
+                                                 "LS", "TodoWrite", "ToolSearch", "Skill", "AskUserQuestion", "ExitPlanMode"]
+
+    private enum Kind { case prompt, activity, finished, interrupted, needsAttention(AttentionReason), ignored }
 
     private func classify(_ record: ClaudeRecord) -> Kind {
         switch record.type {
@@ -219,9 +245,13 @@ public struct ClaudeJournalFormat: JournalFormat, @unchecked Sendable {
         case "assistant":
             switch record.message?.stopReason {
             case "end_turn", "stop_sequence": return .finished
-            case "max_tokens", "refusal": return .needsAttention
+            case "max_tokens": return .needsAttention(.lengthLimit)
+            case "refusal": return .needsAttention(.refusal)
             // These tools wait for the person until their result is recorded.
-            case "tool_use" where record.message?.content?.asksUser == true: return .needsAttention
+            case "tool_use" where record.message?.content?.tools.contains { $0.name == "ExitPlanMode" } == true:
+                return .needsAttention(.plan)
+            case "tool_use" where record.message?.content?.tools.contains { $0.name == "AskUserQuestion" } == true:
+                return .needsAttention(.question)
             default: return .activity
             }
         default:
@@ -240,6 +270,9 @@ private struct ClaudeRecord: Decodable {
     let isSidechain: Bool?
     let isMeta: Bool?
     let isCompactSummary: Bool?
+    let customTitle: String?
+    let aiTitle: String?
+    let permissionMode: String?
     let message: ClaudeMessage?
 }
 
@@ -257,24 +290,27 @@ private struct ClaudeMessage: Decodable {
 }
 
 private struct ClaudeContent: Decodable {
-    private struct Block: Decodable { let type: String?; let text: String?; let name: String? }
-    static let userInputTools: Set<String> = ["AskUserQuestion", "ExitPlanMode"]
+    private struct Block: Decodable { let type: String?; let text: String?; let name: String?; let id: String?; let tool_use_id: String? }
+    struct Tool { let id: String; let name: String }
     let firstText: String?
     let hasToolResult: Bool
     let hasImage: Bool
-    let asksUser: Bool
+    let tools: [Tool]
+    /// Ids of the calls these results answer.
+    let results: [String]
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if let text = try? container.decode(String.self) {
-            firstText = text; hasToolResult = false; hasImage = false; asksUser = false
+            firstText = text; hasToolResult = false; hasImage = false; tools = []; results = []
             return
         }
         let blocks = (try? container.decode([Block].self)) ?? []
         firstText = blocks.first { $0.type == "text" }?.text
         hasToolResult = blocks.contains { $0.type == "tool_result" }
         hasImage = blocks.contains { $0.type == "image" }
-        asksUser = blocks.contains { $0.type == "tool_use" && Self.userInputTools.contains($0.name ?? "") }
+        tools = blocks.compactMap { $0.type == "tool_use" ? Tool(id: $0.id ?? "", name: $0.name ?? "") : nil }
+        results = blocks.compactMap { $0.type == "tool_result" ? $0.tool_use_id : nil }
     }
 }
 
@@ -413,6 +449,7 @@ public struct CursorJournalFormat: JournalFormat, @unchecked Sendable {
             session.stateChangedAt = modified
         case .ended(let phase):
             session.phase = phase
+            session.attention = phase == .attention ? .error : nil
             session.stateChangedAt = modified
         case .reply:
             if now.timeIntervalSince(modified) < quietPeriod {

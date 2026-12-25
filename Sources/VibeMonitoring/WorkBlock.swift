@@ -1,0 +1,230 @@
+import AppKit
+import SwiftUI
+import VibeMonitoringCore
+
+/// Projects with what each one needs: waiting, uncertain, working and new results. Quiet projects stay folded.
+struct WorkBlock: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    let sections: SessionSections
+    let compact: Bool
+    let selection: String?
+    let customize: () -> Void
+    @State private var allProjects = false
+
+    private static let quietProjects = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            WorkBar(store: store, layout: layout, sections: sections, customize: customize)
+            if store.snapshot.sessions.isEmpty {
+                NoAgents(store: store)
+            } else {
+                let projects = store.projects(sections)
+                let quiet = projects.filter(\.isQuiet)
+                let shown = allProjects ? projects : projects.filter { project in !project.isQuiet || quiet.prefix(Self.quietProjects).contains { $0.id == project.id } }
+                if projects.isEmpty {
+                    Text("Nothing else to show.").font(.caption).foregroundStyle(.secondary).padding(.vertical, 8)
+                }
+                ProjectList(projects: shown, store: store, compact: compact, crowded: sections.working.count > 8, selection: selection)
+                if quiet.count > Self.quietProjects {
+                    Button(allProjects ? "Show fewer" : "Show \(quiet.count - Self.quietProjects) more projects") { allProjects.toggle() }
+                        .buttonStyle(.borderless).font(.caption)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
+    }
+}
+
+/// Filter, unseen results and hidden sessions, shared by the panel and the wide dashboard.
+struct WorkBar: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    let sections: SessionSections
+    let customize: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if let agent = store.agentFilter {
+                Button { store.agentFilter = nil } label: { Label("Only \(agent.title)", systemImage: "xmark.circle.fill") }
+                    .help("Show all agents")
+            }
+            let new = sections.newResults
+            if !new.isEmpty {
+                Button(new.count == 1 ? "Mark 1 result as seen" : "Mark \(new.count) results as seen") { store.markSeen(new.map(\.session)) }
+                    .help("They stay in the list. A session is new again when its agent finishes another turn.")
+            }
+            Spacer(minLength: 0)
+            if sections.mutedCount > 0 {
+                Button("\(sections.mutedCount) hidden" + (sections.mutedActive > 0 ? " · \(sections.mutedActive) active" : ""), action: customize)
+                    .foregroundStyle(sections.mutedActive > 0 ? .primary : .secondary).help("Manage hidden projects and sessions")
+            }
+            Menu {
+                Picker("Agent", selection: $store.agentFilter) {
+                    Text("All agents").tag(AgentKind?.none)
+                    ForEach(AgentKind.allCases.filter { store.enabledAgents.contains($0) }) { agent in
+                        Text(agent.title).tag(AgentKind?.some(agent))
+                    }
+                }.pickerStyle(.inline)
+                Toggle("Show finished", isOn: $store.showFinished)
+                Toggle("Show task names", isOn: $store.showTaskNames)
+            } label: {
+                Label("Filter", systemImage: store.agentFilter == nil && store.showFinished
+                      ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless).font(.caption)
+    }
+}
+
+/// The first useful step on a Mac where no agent has run yet.
+private struct NoAgents: View {
+    @ObservedObject var store: MonitorStore
+    @Environment(\.openWindow) private var openWindow
+    private let command = "claude \"explain this project\""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if store.enabledAgents.isEmpty {
+                Text("All agents are turned off").font(.system(size: 14, weight: .semibold))
+                Button("Choose agents…") { SettingsTab.agents.open(openWindow) }
+            } else {
+                Text("Start any agent, it appears here").font(.system(size: 14, weight: .semibold))
+                Text("VibeMonitoring reads the history your agents already keep on this Mac. There is no account and nothing to connect. For example, run this in a project folder:")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(command).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                HStack {
+                    Button("Copy command") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                    Button("Choose agents…") { SettingsTab.agents.open(openWindow) }
+                }
+            }
+        }.font(.caption).padding(.vertical, 16)
+    }
+}
+
+/// The large window: projects on the left, and whose turn it is on the right.
+struct WideDashboard<Cards: View, Blocks: View>: View {
+    @ObservedObject var store: MonitorStore
+    @ObservedObject var layout: DashboardLayoutStore
+    let sections: SessionSections
+    @Binding var project: String?
+    let selection: String?
+    @ViewBuilder let cards: () -> Cards
+    @ViewBuilder let block: (DashboardTab) -> Blocks
+
+    var body: some View {
+        let projects = store.projects(sections)
+        let current = projects.first { $0.id == project }
+        HStack(spacing: 0) {
+            sidebar(projects)
+            Divider()
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if store.activeTab == .work {
+                            cards()
+                            if store.snapshot.sessions.isEmpty || !layout.layout.isVisible(.agents) {
+                                block(.work)
+                            } else {
+                                work(current)
+                                if current == nil, layout.layout.isVisible(.worktrees) { WorktreeSummaryCard(store: store.worktrees) }
+                            }
+                        } else {
+                            block(store.activeTab)
+                        }
+                    }
+                    .padding(16).frame(maxWidth: store.activeTab == .work ? .infinity : 640, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .onChange(of: selection) { if let id = $0 { reader.scrollTo(id) } }
+            }
+        }
+    }
+
+    private func sidebar(_ projects: [SessionProject]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 1) {
+                item("All projects", on: store.activeTab == .work && project == nil, waiting: sections.waiting.count) { store.tab = .work; project = nil }
+                Text("Projects").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
+                ForEach(projects) { value in
+                    item(value.title, on: store.activeTab == .work && project == value.id, waiting: value.count(.attention), working: value.count(.running)) {
+                        store.tab = .work
+                        project = value.id
+                    }.help(value.path ?? "No local folder recorded")
+                }
+                Text("This Mac").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
+                ForEach(store.visibleTabs.filter { $0 != .work }) { tab in
+                    item(tab.title, on: store.activeTab == tab, dot: tab) { store.tab = tab }
+                }
+            }.padding(8)
+        }
+        .frame(width: 176).background(.secondary.opacity(0.05))
+    }
+
+    private func item(_ title: String, on: Bool, waiting: Int = 0, working: Int = 0, dot: DashboardTab? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2)
+                if let dot { TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: dot) }
+                if waiting > 0 { Text("\(waiting)").fontWeight(.semibold).foregroundStyle(Color.attention).accessibilityLabel("\(waiting) need you") }
+                else if working > 0 { Text("\(working)").foregroundStyle(.secondary).accessibilityLabel("\(working) working") }
+            }
+            .font(.system(size: 12)).padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+            .background(on ? Color.indigo.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    @ViewBuilder private func work(_ current: SessionProject?) -> some View {
+        WorkBar(store: store, layout: layout, sections: sections) { SettingsTab.panel.open(openWindow) }
+        if let current {
+            Text(current.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+            ProjectBranches(project: current, store: store, github: store.github)
+        }
+        let rows = current.map { $0.checkouts.flatMap(\.rows) } ?? sections.all
+        let review = rows.filter { !($0.phase == .attention || $0.isCheck || $0.phase == .running) }
+        HStack(alignment: .top, spacing: 12) {
+            lane("Your turn", rows.filter { $0.phase == .attention || $0.isCheck }, color: .attention, empty: "Nothing needs you", current: current)
+            lane("Agent's turn", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", current: current)
+            lane("To review", review, color: .good, empty: "No results yet", current: current)
+        }
+    }
+
+    @Environment(\.openWindow) private var openWindow
+    @State private var longLanes: Set<String> = []
+
+    private func lane(_ title: String, _ rows: [SessionSections.Row], color: Color, empty: String, current: SessionProject?) -> some View {
+        let limit = 12
+        let all = longLanes.contains(title)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+                Spacer()
+                Text("\(rows.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            if rows.isEmpty { Text(empty).font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
+            ForEach(all ? rows : Array(rows.prefix(limit))) { row in
+                SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control,
+                           place: .lane, ci: ci(row, in: current), selected: selection == row.id)
+            }
+            if rows.count > limit {
+                Button(all ? "Show fewer" : "Show \(rows.count - limit) more") { longLanes.formSymmetricDifference([title]) }
+                    .buttonStyle(.borderless).font(.caption)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .topLeading).cardBackground()
+    }
+
+    private func ci(_ row: SessionSections.Row, in project: SessionProject?) -> GitHubReport.Checks? {
+        guard let project, let checkout = project.checkouts.first(where: { $0.rows.contains { $0.id == row.id } }) else { return nil }
+        return store.checks(project, checkout)
+    }
+}

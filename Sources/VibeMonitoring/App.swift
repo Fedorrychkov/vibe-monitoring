@@ -78,7 +78,12 @@ struct VibeMonitoringApp: App {
                                ("--render-panel-projects-demo", DemoPreview.writePanelProjects),
                                ("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
                                ("--render-projects-demo", DemoPreview.writeProjects), ("--render-costs-demo", DemoPreview.writeCosts),
-                               ("--render-return-demo", DemoPreview.writeReturn), ("--render-session-demo", DemoPreview.writeSelectedSession),
+                               ("--render-project-demo", DemoPreview.writeProjectPage), ("--render-empty-demo", DemoPreview.writeEmpty),
+                               ("--render-busy-demo", DemoPreview.writeBusy),
+                               ("--render-usage-tab-demo", { try DemoPreview.writeTab(.usage, to: $0) }),
+                               ("--render-mac-tab-demo", { try DemoPreview.writeTab(.mac, to: $0) }),
+                               ("--render-network-tab-demo", { try DemoPreview.writeTab(.network, to: $0) }),
+                               ("--render-session-demo", DemoPreview.writeSelectedSession),
                                ("--render-routing-demo", DemoPreview.writeRouting), ("--render-history-demo", DemoPreview.writeHistory), ("--render-dashboard-demo", DemoPreview.writeDashboard),
                                ("--render-usage-demo", DemoPreview.writeUsage), ("--render-layout-demo", DemoPreview.writeLayout), ("--render-team-demo", DemoPreview.writeTeam),
                                ("--render-settings-demo", DemoPreview.writeSettings), ("--render-control-demo", DemoPreview.writeControl)] {
@@ -87,9 +92,7 @@ struct VibeMonitoringApp: App {
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
             }
         }
-        let returnDemo = CommandLine.arguments.contains("--demo-return")
-        let monitor = MonitorStore(demo: returnDemo || CommandLine.arguments.contains("--demo"), startPolling: !returnDemo)
-        if returnDemo { monitor.prepareReturnDemo() }
+        let monitor = MonitorStore(demo: CommandLine.arguments.contains("--demo"))
         _store = StateObject(wrappedValue: monitor)
         _menuBarLabel = StateObject(wrappedValue: MenuBarLabelModel(store: monitor, vpn: monitor.vpn))
     }
@@ -104,7 +107,7 @@ struct VibeMonitoringApp: App {
 
         Window("VibeMonitoring", id: "dashboard") {
             WhileWindowOpen { DashboardView(store: store) }.frame(minWidth: 420, minHeight: 360)
-        }.defaultSize(width: 520, height: 760)
+        }.defaultSize(width: 980, height: 680)
 
         Window("Agent diagnostics", id: "agent-diagnostics") {
             WhileWindowOpen { AgentDiagnosticsView(store: store) }

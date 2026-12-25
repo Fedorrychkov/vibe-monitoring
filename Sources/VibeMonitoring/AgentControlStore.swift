@@ -37,7 +37,7 @@ final class AgentControlStore: ObservableObject {
     }
 
     /// Prompts left to the agent; the session waits until its journal moves on.
-    private var asked: [String: Date] = [:]
+    private var asked: [String: (at: Date, reason: AttentionReason)] = [:]
     private var answered: Set<UUID> = []
     private var server: ClaudePermissionServer?
     private var quitObserver: NSObjectProtocol?
@@ -79,12 +79,12 @@ final class AgentControlStore: ObservableObject {
     private func handle(_ event: ClaudePermissionServer.Event) {
         switch event {
         case .received(let request):
-            if request.isDecidable { pending.append(request) } else { asked[request.identity] = request.receivedAt; objectWillChange.send() }
+            if request.isDecidable { pending.append(request) } else { asked[request.identity] = (request.receivedAt, request.reason); objectWillChange.send() }
             onRequest(request)
         case .ended(let id):
             guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
             let request = pending.remove(at: index)
-            if answered.remove(id) == nil { asked[request.identity] = request.receivedAt }
+            if answered.remove(id) == nil { asked[request.identity] = (request.receivedAt, request.reason) }
         }
     }
 
@@ -103,9 +103,14 @@ final class AgentControlStore: ObservableObject {
 
     func waitingSince(_ session: CodexSession, now: Date = Date()) -> Date? {
         if let request = pending.last(where: { $0.identity == session.identity }) { return request.receivedAt }
-        guard let date = asked[session.identity], now.timeIntervalSince(date) < SessionSections.waitingWindow,
+        guard let date = asked[session.identity]?.at, now.timeIntervalSince(date) < SessionSections.waitingWindow,
               (session.lastActivity ?? .distantPast) <= date.addingTimeInterval(1) else { return nil }
         return date
+    }
+
+    func reason(for session: CodexSession) -> AttentionReason? {
+        if let request = pending.last(where: { $0.identity == session.identity }) { return request.reason }
+        return isWaiting(session) ? asked[session.identity]?.reason : nil
     }
 
     func connectClaude() {
@@ -314,14 +319,19 @@ enum CommandRunner {
 struct PermissionCard: View {
     let request: ClaudePermissionRequest
     @ObservedObject var control: AgentControlStore
+    var title: String?
     /// Another request can slide under the pointer when one ends; a click meant for the old one must not count.
     @State private var armed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                Text("\(request.projectName) asks to use \(request.tool)").font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                Image(systemName: "hand.raised.fill").foregroundStyle(Color.attention)
+                VStack(alignment: .leading, spacing: 1) {
+                    if let title { Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
+                    Text("\(request.projectName) asks to use \(request.tool)")
+                        .font(.system(size: title == nil ? 12 : 11, weight: title == nil ? .semibold : .regular)).lineLimit(2)
+                }
             }
             if let directory = request.directory {
                 Text(directory).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(directory)

@@ -5,7 +5,7 @@ import Foundation
 public enum PanelIntroduction: Equatable, Sendable {
     case welcome, whatsNew
 
-    private static let release = "0.4"
+    private static let release = "0.5"
     private static let releaseKey = "panelIntroductionRelease"
     private static let welcomeKey = "panelGuideDismissed"
 

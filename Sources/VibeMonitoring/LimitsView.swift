@@ -50,6 +50,15 @@ extension MonitorStore {
     }
 }
 
+extension MonitorStore {
+    /// A window close to its limit, a low shared pool or a failed read.
+    var limitsProblem: Bool {
+        let low = teamReport?.low == true && teamReport?.stale() == false && teamIssue == nil
+        let near = [codexLimits, claudeLimits].compactMap { $0 }.flatMap(\.windows).contains { !$0.isExpired && $0.usedPercent >= 90 }
+        return limitsIssue != nil || (monitoringTeam && (low || teamIssue != nil)) || near
+    }
+}
+
 struct LimitsCard: View {
     @ObservedObject var store: MonitorStore
 
@@ -61,11 +70,11 @@ struct LimitsCard: View {
             let team = store.monitoringTeam
             let low = store.teamReport?.low == true && store.teamReport?.stale() == false && store.teamIssue == nil
             BlockCard(block: .limits, symbol: "chart.bar.fill", title: "Usage limits", layout: store.layout,
-                      problem: store.limitsIssue != nil || (team && (low || store.teamIssue != nil)) || peaks.contains { $0.1.usedPercent >= 90 }) {
+                      problem: store.limitsProblem) {
                 if peaks.isEmpty && !team { Text("No report yet") }
                 if team {
                     if let report = store.teamReport, store.teamIssue == nil, !report.stale() {
-                        Text("TeamClaude \(report.unflagged)/\(report.accounts.count)")
+                        Text("TeamClaude \(report.unflagged) of \(report.accounts.count) not limited")
                             .foregroundStyle(low ? Color.orange : .secondary)
                     } else { Text(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude offline") }
                 }
@@ -82,7 +91,7 @@ struct LimitsCard: View {
                     row(agent)
                 }
                 if let issue = store.limitsIssue {
-                    Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(.orange)
+                    Label(issue, systemImage: "exclamationmark.triangle").font(.system(size: 10)).foregroundStyle(Color.attention)
                 }
             }
         }
@@ -202,23 +211,23 @@ private struct TeamClaudeSection: View {
                 Text("TeamClaude").fontWeight(.semibold)
                 if let report = store.teamReport {
                     let stale = report.stale() || store.teamIssue != nil
-                    Text("\(report.unflagged)/\(report.accounts.count) unflagged")
+                    Text("\(report.unflagged) of \(report.accounts.count) accounts not limited")
                         .foregroundStyle(stale ? .secondary : report.low ? Color.orange : .primary)
                         .help("Accounts without a restriction in the last report. Model-specific limits may differ.")
                     Spacer(minLength: 2)
-                    if stale { Text("Last seen").foregroundStyle(.orange) }
-                    Text(report.observedAt, format: .relative(presentation: .numeric)).foregroundStyle(.secondary)
+                    if stale { Text("Last seen").foregroundStyle(Color.attention) }
+                    Text(min(report.observedAt, Date()), format: .relative(presentation: .numeric)).foregroundStyle(.secondary)
                 } else { Spacer() }
                 Button { store.refreshTeam(force: true) } label: {
                     Image(systemName: "arrow.clockwise")
                 }.buttonStyle(.borderless).disabled(store.teamRefreshing || store.isDemo).help("Refresh TeamClaude")
             }
             if store.teamMappingUnavailable && store.teamIssue == nil {
-                Text("T3 session mapping unavailable. Terminal resume for Claude is paused.").foregroundStyle(.orange)
+                Text("T3 session mapping unavailable. Terminal resume for Claude is paused.").foregroundStyle(Color.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let issue = store.teamIssue {
-                Text(issue).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Text(issue).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true)
             } else if store.teamReport == nil { Text("Checking pool…").foregroundStyle(.secondary) }
             if let report = store.teamReport {
                 HStack(spacing: 5) {
@@ -253,7 +262,7 @@ private struct TeamClaudeSection: View {
                                 Text(verbatim: account.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                                 Spacer(minLength: 2)
                                 if let status = account.status {
-                                    Text(verbatim: status).foregroundStyle(.orange).lineLimit(1)
+                                    Text(verbatim: status).foregroundStyle(Color.attention).lineLimit(1)
                                 }
                             }
                             HStack(spacing: 12) {

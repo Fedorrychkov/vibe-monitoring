@@ -5,13 +5,12 @@ struct PanelGuide: View {
     @ObservedObject var layout: DashboardLayoutStore
     let demo: Bool
     let kind: PanelIntroduction
-    let showProjects: () -> Void
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Label(kind == .welcome ? "Welcome to VibeMonitoring" : "What’s new in 0.4",
+                Label(kind == .welcome ? "Welcome to VibeMonitoring" : "What’s new in 0.5",
                       systemImage: kind == .welcome ? "waveform.path.ecg" : "sparkles")
                     .font(.headline).foregroundStyle(.indigo)
                 Spacer()
@@ -19,35 +18,21 @@ struct PanelGuide: View {
                     .buttonStyle(.borderless).accessibilityLabel("Dismiss guide").help("Dismiss and keep current layout")
             }
             if kind == .whatsNew {
-                Text("Choose Projects in Agents to see branches and GitHub checks. Compare project costs in Usage & costs.")
-                HStack(spacing: 14) {
-                    projectsButton
-                    Button("Show guide") { layout.showGuide() }.buttonStyle(.link)
-                }
+                Text("Projects are the main view. Each row shows the task and what it needs; Usage, Mac and Network moved to the tabs below.")
+                Label("Finished turns stay marked as new until you look at them.", systemImage: "circle.fill")
+                Label("Hide task names in the Filter menu.", systemImage: "eye.slash")
+                Button("Show guide") { layout.showGuide() }.buttonStyle(.link)
             } else {
                 Text("Activity comes from local journals. Choose which agents to monitor in Settings → Agents.")
-                Label("Group sessions by project here or in the dashboard.", systemImage: "folder")
-                Label("Check connections and processes for a quiet session.", systemImage: "stethoscope")
-                HStack(spacing: 14) {
-                    projectsButton
-                    Button("Agents…") { SettingsTab.agents.open(openWindow) }.buttonStyle(.link).disabled(demo)
-                }
+                Label("Projects show who needs you and why. Open a row for details.", systemImage: "folder")
+                Label("↑ ↓ choose a task, Return opens it, ⌘1–⌘4 switch tabs.", systemImage: "keyboard")
+                Button("Agents…") { SettingsTab.agents.open(openWindow) }.buttonStyle(.link).disabled(demo)
                 Divider()
                 DashboardShortcutPicker(demo: demo).pickerStyle(.menu).controlSize(.small)
-                Text("Compact view shows agents, usage and load. You can restore other blocks with the sliders above.")
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Use compact view") { layout.finishWelcome(compact: true) }
-                    Button("Keep layout") { layout.finishWelcome() }
-                }
+                Button("Done") { layout.finishWelcome() }
             }
         }
         .font(.callout).fixedSize(horizontal: false, vertical: true)
         .padding(14).cardBackground()
-    }
-
-    private var projectsButton: some View {
-        Button(layout.layout.isVisible(.agents) ? "Show projects" : "Show Agents & projects", action: showProjects)
-            .buttonStyle(.borderedProminent).controlSize(.small)
     }
 }

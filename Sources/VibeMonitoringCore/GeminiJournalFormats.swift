@@ -134,7 +134,7 @@ public struct GeminiJournalFormat: JournalFormat, @unchecked Sendable {
         case .prompt, .toolResults, .toolCalls: session.phase = .running
         case .reply: session.phase = .completed
         case .cancelled: session.phase = .interrupted
-        case .error: session.phase = .attention
+        case .error: session.phase = .attention; session.attention = .error
         case .other: session.phase = .unknown
         }
         session.stateChangedAt = last.timestamp

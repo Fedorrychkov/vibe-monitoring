@@ -33,25 +33,15 @@ final class TeamActivityTests: XCTestCase {
         XCTAssertEqual(schedule.begin(live: true, now: time.addingTimeInterval(10)), .activity)
     }
 
-    func testOnlyRecentEventsForTheSameModelAndTeamSessionAreCandidates() throws {
+    func testRecentEventsAreNewestFirstWithoutFutureOrOldOnes() throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .millisecondsSince1970
         let activity = try decoder.decode(TeamClaudeActivity.self, from: Data("""
         {"rotation":2,"events":[
-          {"model":"x","name":"One","at":998000},{"model":"x","name":"One","at":997000},
-          {"model":"x","name":"Two","at":994000},{"model":"y","name":"Other","at":999000},
-          {"model":"x","name":"Older","at":950000},{"model":"x","name":"Future","at":1009000}
+          {"model":"x","name":"One","at":997000},{"model":"x","name":"Two","at":999000},
+          {"model":"x","name":"Old","at":100000},{"model":"x","name":"Future","at":1009000}
         ]}
         """.utf8))
-        var s = CodexSession(id: "example", agent: .claude)
-        s.model = "x"; s.phase = .running; s.lastActivity = now
-        XCTAssertEqual(activity.candidates(for: s, at: now), [])
-        s.claudeRoute = .team
-        XCTAssertEqual(activity.candidates(for: s, at: now), ["One", "Two"])
-        s.stateChangedAt = now
-        XCTAssertEqual(activity.candidates(for: s, at: now), ["One"])
-        XCTAssertTrue(activity.candidates(for: s, at: now.addingTimeInterval(45)).isEmpty)
-        s.phase = .completed
-        XCTAssertTrue(activity.candidates(for: s, at: now).isEmpty)
+        XCTAssertEqual(activity.recent(at: now).map(\.name), ["Two", "One"])
     }
 }

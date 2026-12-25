@@ -32,10 +32,10 @@ struct WorktreeSummaryCard: View {
                 if store.hasScanned {
                     HStack(spacing: 5) {
                         Text("\(snapshot.linked.count) in \(snapshot.repositories.filter { !$0.linked.isEmpty }.count) repos")
-                        if snapshot.dirtyCount > 0 { dot; Text("\(snapshot.dirtyCount) uncommitted").foregroundStyle(.orange) }
+                        if snapshot.dirtyCount > 0 { dot; Text("\(snapshot.dirtyCount) uncommitted").foregroundStyle(Color.attention) }
                         if snapshot.prunableCount > 0 { dot; Text("\(snapshot.prunableCount) missing").foregroundStyle(.secondary) }
-                        if snapshot.finishedCount > 0 { dot; Text("\(snapshot.finishedCount) look finished").foregroundStyle(.teal) }
-                    }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+                        if snapshot.finishedCount > 0 { dot; Text("\(snapshot.finishedCount) look finished").foregroundStyle(Color.good) }
+                    }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 } else {
                     Text(store.isScanning ? "Scanning git worktrees…" : "Waiting for first scan")
                         .font(.system(size: 10)).foregroundStyle(.secondary)
@@ -165,7 +165,7 @@ private struct RepositorySection: View {
                 }.buttonStyle(.borderless).help("Open main checkout")
             }
             if let issue = repository.issue {
-                Label(issue, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(issue, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.attention)
             }
             ForEach(rows) { WorktreeRow(store: store, worktree: $0) }
         }

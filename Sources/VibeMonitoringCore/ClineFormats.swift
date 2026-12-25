@@ -249,7 +249,7 @@ public actor ClineSessionScanner {
         switch row.text(2) {
         case "running", "pending": session.phase = .running
         case "idle", "completed": session.phase = .completed
-        case "failed": session.phase = .attention
+        case "failed": session.phase = .attention; session.attention = .error
         case "cancelled": session.phase = .interrupted
         default: session.phase = .unknown
         }

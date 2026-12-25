@@ -31,10 +31,10 @@ final class MenuBarLabelModel: ObservableObject {
     }
 
     private static func content(store: MonitorStore, vpn: VPNStore) -> Content {
-        let active = store.activeCount
-        let text = [vpn.traffic?.title, active > 0 ? "\(active)" : nil].compactMap { $0 }.joined(separator: " · ")
+        let active = store.activeCount, waiting = store.sections.waiting.count
+        let text = [waiting > 0 ? "\(waiting) waiting" : nil, vpn.traffic?.title, active > 0 ? "\(active)" : nil].compactMap { $0 }.joined(separator: " · ")
         let shield = vpn.engineAvailable || store.isDemo || vpn.needsAttention
-        let help = active == 1 ? "1 working" : "\(active) working"
+        let help = (waiting > 0 ? "\(waiting) waiting for you · " : "") + "\(active) working"
         return Content(state: shield ? vpn.state : nil, help: shield ? "\(help) · \(vpn.statusTitle)" : help, text: text)
     }
 }

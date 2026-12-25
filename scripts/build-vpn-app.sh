@@ -28,7 +28,7 @@ from pathlib import Path
 app=Path(sys.argv[1])
 version,build=sys.argv[2:]
 base={
-    'CFBundleIdentifier':'dev.vibemonitoring.app', 'CFBundleName':'VibeMonitoring',
+    'CFBundleIdentifier':'dev.vibemonitoring.app', 'CFBundleDevelopmentRegion':'en', 'CFBundleName':'VibeMonitoring',
     'CFBundleDisplayName':'VibeMonitoring', 'CFBundleExecutable':'VibeMonitoring', 'CFBundleIconFile':'AppIcon',
     'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':version, 'CFBundleVersion':build,
     'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSHighResolutionCapable':True,

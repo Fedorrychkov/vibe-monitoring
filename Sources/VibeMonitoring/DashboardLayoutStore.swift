@@ -12,8 +12,6 @@ final class DashboardLayoutStore: ObservableObject {
             UserDefaults.standard.set(data, forKey: Self.key)
         }
     }
-    /// Blocks opened by a problem and closed by the user; the next problem opens them again.
-    @Published private var dismissed: Set<DashboardBlock> = []
     /// Sessions with open details; kept while a session moves between sections.
     @Published var openSessions: Set<String> = []
     private let demo: Bool
@@ -40,26 +38,13 @@ final class DashboardLayoutStore: ObservableObject {
         layout = initial
     }
 
-    func finishWelcome(compact: Bool = false) {
-        if compact { layout.useCompactPanel() }
+    func finishWelcome() {
         guide = nil
         if !demo { PanelIntroduction.dismiss(in: .standard) }
     }
-
-    func isOpen(_ block: DashboardBlock, problem: Bool) -> Bool {
-        layout.expanded.contains(block) || (problem && !dismissed.contains(block))
-    }
-
-    func toggle(_ block: DashboardBlock, problem: Bool) {
-        let open = isOpen(block, problem: problem)
-        layout.setExpanded(block, !open)
-        if open, problem { dismissed.insert(block) }
-    }
-
-    func problemEnded(_ block: DashboardBlock) { dismissed.remove(block) }
 }
 
-/// One summary line that opens into details, by hand or when something needs a look.
+/// A titled block of a tab. Its summary stays when it is closed.
 struct BlockCard<Summary: View, Content: View>: View {
     let block: DashboardBlock
     let symbol: String
@@ -70,11 +55,11 @@ struct BlockCard<Summary: View, Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        let open = layout.isOpen(block, problem: problem)
+        let open = layout.layout.isOpen(block)
         VStack(alignment: .leading, spacing: 10) {
-            Button { layout.toggle(block, problem: problem) } label: {
+            Button { layout.layout.setOpen(block, !open) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: symbol).foregroundStyle(problem ? .orange : .secondary).frame(width: 18)
+                    Image(systemName: symbol).foregroundStyle(problem ? Color.attention : .secondary).frame(width: 18)
                     Text(title).font(.system(size: 12, weight: .semibold)).fixedSize()
                     Spacer(minLength: 4)
                     HStack(spacing: 6) { summary() }
@@ -90,7 +75,6 @@ struct BlockCard<Summary: View, Content: View>: View {
         .font(.caption)
         .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
         .cardBackground()
-        .onChange(of: problem) { if !$0 { layout.problemEnded(block) } }
     }
 }
 
@@ -111,7 +95,7 @@ struct LayoutEditor: View {
                 ForEach(store.layout.available) { block in
                     HStack(spacing: 8) {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
-                        Toggle(block.title, isOn: Binding(
+                        Toggle(block.title + (block.tab == .work ? "" : " · \(block.tab.title)"), isOn: Binding(
                             get: { store.layout.isVisible(block) }, set: { store.layout.setVisible(block, $0) }
                         )).toggleStyle(.checkbox)
                         Spacer()

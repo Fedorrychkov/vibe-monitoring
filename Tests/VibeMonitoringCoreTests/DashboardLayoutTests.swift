@@ -18,15 +18,28 @@ final class DashboardLayoutTests: XCTestCase {
         SessionSections(sessions: sessions, layout: layout, agent: agent, showFinished: showFinished, now: now) { $0.displayPhase(at: now) }
     }
 
-    func testCompactPanelKeepsSessionChoicesAndExpansion() {
-        var layout = DashboardLayout(hidden: [.agents], expanded: [.worktrees], pinned: ["a"], muted: ["b"])
-        layout.useCompactPanel()
-        XCTAssertEqual(layout.visible, [.agents, .limits, .usageByModel, .load])
-        XCTAssertEqual(layout.pinned, ["a"])
-        XCTAssertEqual(layout.muted, ["b"])
-        XCTAssertEqual(layout.expanded, [.worktrees])
-        layout.setVisible(.worktrees, true)
-        XCTAssertTrue(layout.isVisible(.worktrees))
+    func testTabsHoldTheirBlocksAndWorkIsAlwaysThere() {
+        var layout = DashboardLayout()
+        XCTAssertEqual(layout.tabs, [.work, .usage, .mac, .network])
+        XCTAssertEqual(DashboardTab.allCases.flatMap(layout.visible(in:)).count, DashboardBlock.allCases.count)
+        for block in [DashboardBlock.agents, .worktrees, .load] { layout.setVisible(block, false) }
+        XCTAssertEqual(layout.tabs, [.work, .usage, .network])
+        XCTAssertTrue(layout.visible(in: .work).isEmpty)
+    }
+
+    func testBlocksAreOpenUntilClosedExceptTheExpensiveOne() throws {
+        var layout = DashboardLayout()
+        XCTAssertTrue(layout.isOpen(.limits))
+        XCTAssertFalse(layout.isOpen(.usageByModel))
+        layout.setOpen(.limits, false)
+        layout.setOpen(.usageByModel, true)
+        let restored = try JSONDecoder().decode(DashboardLayout.self, from: JSONEncoder().encode(layout))
+        XCTAssertFalse(restored.isOpen(.limits))
+        XCTAssertTrue(restored.isOpen(.usageByModel))
+        // A block an older version kept closed is open in its tab.
+        let old = try JSONDecoder().decode(DashboardLayout.self, from: Data(#"{"expanded":["usageByModel"]}"#.utf8))
+        XCTAssertTrue(old.isOpen(.limits))
+        XCTAssertTrue(old.isOpen(.usageByModel))
     }
 
     func testMonitoringEditionPreservesVPNPreferencesAcrossReorderAndSave() throws {
@@ -36,11 +49,10 @@ final class DashboardLayoutTests: XCTestCase {
             layout.vpnAvailable = false
             XCTAssertFalse(layout.isVisible(.vpn))
             XCTAssertFalse(layout.available.contains(.vpn))
-            layout.step(.limits, up: true)
+            layout.move(from: [1], to: 0)
             XCTAssertEqual(layout.visible.prefix(2), [.limits, .agents])
             layout.move(from: [0, 1], to: layout.available.count)
             XCTAssertEqual(layout.available.suffix(2), [.limits, .agents])
-            layout.useCompactPanel()
             let restored = try JSONDecoder().decode(DashboardLayout.self, from: JSONEncoder().encode(layout))
             XCTAssertEqual(restored.isVisible(.vpn), !hidden)
             XCTAssertTrue(restored.expanded.contains(.vpn))
@@ -54,10 +66,9 @@ final class DashboardLayoutTests: XCTestCase {
         layout.vpnAvailable = false
         XCTAssertFalse(layout.canStep(.vpn, up: false))
         XCTAssertFalse(layout.canStep(.agents, up: true))
-        layout.step(.agents, up: false)
+        layout.move(from: [0], to: 3)
+        XCTAssertEqual(layout.available.prefix(3), [.limits, .usageByModel, .agents])
         XCTAssertEqual(layout.visible.prefix(2), [.usageByModel, .agents])
-        layout.move(from: [0], to: 2)
-        XCTAssertEqual(layout.available.prefix(2), [.usageByModel, .limits])
     }
 
     func testOrderAlwaysHoldsEveryBlockOnce() {
@@ -76,7 +87,7 @@ final class DashboardLayoutTests: XCTestCase {
         var layout = DashboardLayout()
         layout.step(.usageByModel, up: true)
         layout.setVisible(.limits, false)
-        layout.setExpanded(.usageByModel, true)
+        layout.setOpen(.usageByModel, true)
         let restored = try JSONDecoder().decode(DashboardLayout.self, from: JSONEncoder().encode(layout))
         XCTAssertEqual(restored.order, [.agents, .vpn, .usageByModel, .limits, .load, .quickping, .worktrees])
         XCTAssertEqual(restored.expanded, [.usageByModel])
@@ -97,14 +108,15 @@ final class DashboardLayoutTests: XCTestCase {
         XCTAssertEqual(layout.order.count, DashboardBlock.allCases.count)
     }
 
-    func testStepSkipsHiddenNeighbours() {
-        var layout = DashboardLayout(order: [.agents, .vpn, .limits], hidden: [.vpn])
-        layout.step(.limits, up: true)
-        XCTAssertEqual(layout.visible.first, .limits)
-        XCTAssertFalse(layout.canStep(.limits, up: true))
-        XCTAssertTrue(layout.canStep(.limits, up: false))
-        layout.step(.limits, up: false)
-        XCTAssertEqual(Array(layout.visible.prefix(2)), [.agents, .limits])
+    func testStepStaysInsideTheTabAndSkipsHiddenNeighbours() {
+        var layout = DashboardLayout(order: [.vpn, .limits, .agents, .usageByModel, .worktrees])
+        layout.step(.usageByModel, up: true)
+        XCTAssertEqual(layout.visible(in: .usage), [.usageByModel, .limits])
+        XCTAssertFalse(layout.canStep(.usageByModel, up: true))
+        XCTAssertTrue(layout.canStep(.usageByModel, up: false))
+        layout.setVisible(.worktrees, false)
+        XCTAssertFalse(layout.canStep(.agents, up: false))
+        XCTAssertEqual(Set(layout.order), Set(DashboardBlock.allCases))
     }
 
     func testLayoutSurvivesUnknownAndMissingFields() throws {
@@ -159,18 +171,25 @@ final class DashboardLayoutTests: XCTestCase {
         var answered = session("ask", .attention, age: 1_800)
         answered.lastActivity = now.addingTimeInterval(-900)
         XCTAssertEqual(sections([answered]).waiting.count, 0)
-        XCTAssertEqual(sections([answered]).recent.first?.phase, .stale)
+        XCTAssertEqual(sections([answered]).check.first?.phase, .stale)
     }
 
-    func testRecentKeepsPinnedAndSilentTurnsFirst() {
-        var list = (0..<8).map { session("done\($0)", .completed, age: Double($0) + 1) }
-        list.append(session("silent", .running, age: 1_200))
-        list.append(session("old", .completed, age: 90_000))
-        let layout = DashboardLayout(pinned: ["project:/work/old"])
-        let result = sections(list, layout)
-        XCTAssertEqual(result.recent(limit: 3).map(\.session.id), ["old", "silent", "done0"])
-        XCTAssertEqual(result.recent.count, 10)
-        XCTAssertEqual(result.recent(limit: 0).map(\.session.id), ["old"])
+    func testRecentPutsPinnedThenNewThenLatestAndSilentTurnsGoToCheck() {
+        var list = (0..<4).map { session("done\($0)", .completed, age: Double($0) + 1) }
+        list += [session("silent", .running, age: 1_200), session("abandoned", .running, age: 7_200), session("old", .completed, age: 90_000)]
+        var seen = SeenTurns(since: now.addingTimeInterval(-100_000))
+        seen.mark(list.filter { !["done3", "old"].contains($0.id) })
+        let result = SessionSections(sessions: list, layout: DashboardLayout(pinned: ["project:/work/old"]), seen: seen, now: now) { $0.displayPhase(at: now) }
+        XCTAssertEqual(result.check.map(\.session.id), ["silent"])
+        XCTAssertEqual(result.recent.map(\.session.id), ["old", "done3", "done0", "done1", "done2", "abandoned"])
+        XCTAssertEqual(Set(result.newResults.map(\.session.id)), ["old", "done3"])
+        let filtered = SessionSections(sessions: list, showFinished: false, seen: seen, now: now) { $0.displayPhase(at: now) }
+        XCTAssertEqual(filtered.recent.map(\.session.id), ["done3", "old", "abandoned"], "a new result is shown even when finished ones are hidden")
+    }
+
+    func testLongestWaitIsFirst() {
+        XCTAssertEqual(sections([session("a", .attention, age: 20), session("b", .attention, age: 900), session("c", .attention, age: 60)])
+            .waiting.map(\.session.id), ["b", "c", "a"])
     }
 
     func testHiddenProjectIsCountedAndAPinnedSessionStays() {
