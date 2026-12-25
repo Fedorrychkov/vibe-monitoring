@@ -252,8 +252,9 @@ struct PipelineView: View {
     }
     private func usageLine(_ usage: ProductPipeline.Usage) -> some View {
         let cost = usage.estimatedUSD.map { " · ≈ " + $0.formatted(.currency(code: "USD")) } ?? ""
-        return Text(usage.source + " · " + usage.tokens.formatted() + " session tokens" + cost + (usage.partial ? " · partial" : ""))
-            .font(.caption).foregroundStyle(.secondary)
+        let partial = usage.partial ? " · partial" : ""
+        let label = "\(usage.source) · \(usage.tokens.formatted()) session tokens\(cost)\(partial)"
+        return Text(label).font(.caption).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func actions(_ step: ProductPipeline.Step) -> some View {
