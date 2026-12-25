@@ -25,6 +25,17 @@ final class SessionProjectTests: XCTestCase {
         XCTAssertEqual(checkout.previewRows(recentLimit: 20).map(\.id), checkout.rows.map(\.id))
     }
 
+    func testAddedFoldersMergeWithoutInventingAnAgent() {
+        let main = "/demo/projects/orbit-api"
+        let linked = "/demo/home/.codex/worktrees/invoices/orbit-api"
+        let projects = SessionSections(sessions: [session("a", main, .completed)], phase: { $0.phase })
+            .projects(in: DemoData.worktrees(), folders: [linked, main, main, "/else/orbit-api"])
+        XCTAssertEqual(projects.map(\.manualFolders), [[linked, main], ["/else/orbit-api"]])
+        XCTAssertEqual(projects.map { $0.rows.count }, [1, 0])
+        XCTAssertEqual(projects.first?.checkouts.count, 2)
+        XCTAssertFalse(projects.contains(where: \.isQuiet))
+    }
+
     func testProjectsKeepWorktreesAndSessionStatesSeparate() throws {
         let snapshot = DemoData.worktrees()
         let main = "/demo/projects/orbit-api"

@@ -28,6 +28,7 @@ final class WorktreeStore: ObservableObject {
         didSet { UserDefaults.standard.set(!enabled, forKey: "worktreesDisabled") }
     }
     let isDemo: Bool
+    var manualFolders: [String] = []
     private let scanner = WorktreeScanner()
     private var lastScan: Date?
     private let interval: TimeInterval = 60
@@ -45,7 +46,11 @@ final class WorktreeStore: ObservableObject {
         isScanning = true
         if force { await scanner.forgetDiscovery() }
         defer { isScanning = false }
-        snapshot = await scanner.scan(sessions: sessions)
+        repeat {
+            let seeds = manualFolders
+            let next = await scanner.scan(sessions: sessions, extraSeeds: seeds)
+            if seeds == manualFolders { snapshot = next; break }
+        } while enabled
         lastScan = Date()
         hasScanned = true
     }

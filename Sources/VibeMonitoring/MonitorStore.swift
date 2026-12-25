@@ -55,6 +55,7 @@ final class MonitorStore: ObservableObject {
     let isDemo: Bool
     let quickping: QuickpingStore
     let vpn: VPNStore
+    let workspace: WorkspaceStore
     let worktrees: WorktreeStore
     let github = GitHubStore()
     let diagnostics = AgentDiagnosticStore()
@@ -79,6 +80,7 @@ final class MonitorStore: ObservableObject {
         seen = saved ?? SeenTurns(since: demo ? .distantPast : Date())
         quickping = QuickpingStore(demo: demo)
         vpn = VPNStore(demo: demo)
+        workspace = WorkspaceStore(demo: demo)
         worktrees = WorktreeStore(demo: demo)
         load = ProcessLoadStore(demo: demo)
         layout = DashboardLayoutStore(demo: demo)
@@ -97,6 +99,13 @@ final class MonitorStore: ObservableObject {
             tab = destination.target(previous: prefs.string(forKey: "lastDashboardTab"), visible: layout.layout.tabs)
             if remembersProject { period = UsagePeriod(rawValue: prefs.integer(forKey: "lastUsagePeriod")) ?? .today }
         }
+        worktrees.manualFolders = workspace.home.folders
+        workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &sleepObservers)
+        workspace.$home.map(\.folders).removeDuplicates().dropFirst().sink { [weak self] folders in
+            guard let self else { return }
+            self.worktrees.manualFolders = folders
+            Task { await self.worktrees.refreshIfDue(sessions: self.snapshot.sessions, force: true) }
+        }.store(in: &sleepObservers)
         loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         quickping.canPoll = { [weak vpn] in vpn?.mayPollServices == true }
         github.canPoll = quickping.canPoll

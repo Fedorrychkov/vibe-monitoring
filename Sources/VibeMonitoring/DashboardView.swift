@@ -140,6 +140,7 @@ struct DashboardView: View {
         ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) {
             PermissionCard(request: $0, control: control, title: title(of: $0, in: sections))
         }
+        WorkspaceSummary(store: store, sections: sections)
         if let guide = layout.guide {
             PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind).id(guide.id)
         }
@@ -641,6 +642,9 @@ struct SessionRow: View {
                 Text("No model or token counts in the local transcript.").foregroundStyle(.secondary)
             }
             HStack(spacing: 14) {
+                Button(store.workspace.home.reviews.contains(row.id) ? "Remove reminder" : "Review later") {
+                    store.workspace.toggleReview(row.id)
+                }
                 if let target { Button(target.title, action: open).disabled(control.busy.contains(row.id)) }
                 if let path = session.projectPath {
                     Button("Open project folder") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }

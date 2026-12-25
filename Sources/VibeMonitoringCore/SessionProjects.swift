@@ -23,11 +23,12 @@ public struct SessionProject: Identifiable, Sendable {
     }
 
     public var rows: [SessionSections.Row] { checkouts.flatMap(\.rows) }
-    public var isQuiet: Bool { !checkouts.contains { $0.rows.contains { $0.isPinned || $0.isExpanded || $0.isActionable } } }
+    public var isQuiet: Bool { manualFolders.isEmpty && !checkouts.contains { $0.rows.contains { $0.isPinned || $0.isExpanded || $0.isActionable } } }
 
     public let id: String
     public let path: String?
     public let title: String
+    public fileprivate(set) var manualFolders: [String] = []
     public let github: GitHubRepository?
     public fileprivate(set) var checkouts: [Checkout]
 }
@@ -35,7 +36,7 @@ public struct SessionProject: Identifiable, Sendable {
 public extension SessionSections {
     /// Preserve the dashboard's filters and ordering. The first visible row
     /// determines the priority of its repository and checkout.
-    func projects(in snapshot: WorktreeSnapshot?) -> [SessionProject] {
+    func projects(in snapshot: WorktreeSnapshot?, folders: [String] = []) -> [SessionProject] {
         let locations = ProjectLocations(snapshot)
         var projects: [SessionProject] = []
         var indices: [String: Int] = [:]
@@ -57,6 +58,21 @@ public extension SessionSections {
                 projects[index].checkouts[checkout].rows.append(row)
             } else {
                 projects[index].checkouts.append(.init(worktree: tree, isT3History: history, rows: [row]))
+            }
+        }
+        // Keep explicitly selected directories even with no visible sessions.
+        for folder in folders where folder.hasPrefix("/") {
+            let location = locations.resolve(folder)
+            let key = location.repository.map { "git:" + $0.id } ?? "folder:" + location.path
+            let index = indices[key] ?? projects.count
+            if index == projects.count {
+                indices[key] = index
+                projects.append(SessionProject(id: key, path: location.path,
+                    title: (location.path as NSString).lastPathComponent, github: location.repository?.github, checkouts: []))
+            }
+            if !projects[index].manualFolders.contains(folder) { projects[index].manualFolders.append(folder) }
+            if let tree = location.tree, !projects[index].checkouts.contains(where: { $0.worktree?.path == tree.path }) {
+                projects[index].checkouts.append(.init(worktree: tree, isT3History: false, rows: []))
             }
         }
         return projects

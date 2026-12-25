@@ -9,7 +9,7 @@ extension SessionProject {
 
 extension MonitorStore {
     func projects(_ sections: SessionSections) -> [SessionProject] {
-        sections.projects(in: worktrees.enabled && worktrees.hasScanned ? worktrees.snapshot : nil)
+        sections.projects(in: worktrees.enabled && worktrees.hasScanned ? worktrees.snapshot : nil, folders: workspace.home.folders)
     }
 
     /// Only a fresh result for exactly the commit on disk, with nothing changed on top of it.
@@ -50,6 +50,7 @@ struct ProjectBranches: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            FolderLinks(project: project, workspace: store.workspace)
             GitHubToggle(project: project, store: store, github: github)
             ForEach(project.checkouts) { CheckoutHeader(project: project, checkout: $0, store: store, github: github) }
         }
@@ -103,7 +104,13 @@ private struct CheckoutHeader: View {
 
     @ViewBuilder private func branch(_ tree: AgentWorktree) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: "arrow.triangle.branch")
+            Menu {
+                if let head = tree.entry.head { Text("HEAD · " + head.prefix(10)) }
+                Button("Reveal in Finder") { store.worktrees.reveal(tree) }
+                Button("Open in Terminal") { store.worktrees.openInTerminal(tree) }
+                Button("Open in editor") { store.worktrees.openInEditor(tree) }
+            } label: { Image(systemName: "arrow.triangle.branch") }
+            .menuStyle(.borderlessButton).fixedSize().disabled(store.isDemo).help("Checkout actions")
             Text(tree.branchTitle).lineLimit(1).truncationMode(.middle).layoutPriority(-1).help(tree.branchTitle)
             Spacer(minLength: 4)
             if let status = tree.status {
@@ -180,6 +187,7 @@ private struct ProjectSection: View {
             .help(project.path ?? "No local folder recorded")
             if open {
                 VStack(alignment: .leading, spacing: 4) {
+                    FolderLinks(project: project, workspace: store.workspace)
                     GitHubToggle(project: project, store: store, github: github)
                     ForEach(project.checkouts) { checkout in
                         VStack(alignment: .leading, spacing: 0) {

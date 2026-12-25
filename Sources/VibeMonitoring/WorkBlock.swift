@@ -17,7 +17,7 @@ struct WorkBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             WorkBar(store: store, sections: sections, results: sections.newResults, customize: customize)
-            if store.snapshot.sessions.isEmpty {
+            if (store.snapshot.sessions.isEmpty && store.workspace.home.folders.isEmpty) {
                 NoAgents(store: store)
             } else {
                 let projects = store.projects(sections)
@@ -131,7 +131,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if store.activeTab == .work {
                             cards()
-                            if store.snapshot.sessions.isEmpty || !layout.layout.isVisible(.agents) {
+                            if (store.snapshot.sessions.isEmpty && store.workspace.home.folders.isEmpty) || !layout.layout.isVisible(.agents) {
                                 block(.work)
                             } else if project != nil && current == nil {
                                 Text("No sessions for this project match the current filters.").foregroundStyle(.secondary)
