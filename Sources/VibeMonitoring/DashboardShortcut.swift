@@ -78,7 +78,7 @@ struct DashboardShortcutPicker: View {
 
     var body: some View {
         Picker("Dashboard shortcut", selection: Binding(get: { shortcut.choice }, set: { shortcut.select($0) })) {
-            ForEach(DashboardShortcut.Choice.allCases, id: \.self) { Text($0.title).tag($0) }
+            ForEach(DashboardShortcut.Choice.allCases, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
         }.disabled(demo)
         if let issue = shortcut.issue {
             Text(issue).font(.caption).foregroundStyle(Color.attention)

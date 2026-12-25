@@ -12,6 +12,7 @@ if [[ -e "$APP_DIR/Contents/Library/SystemExtensions" ]]; then
     exit 1
 fi
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+cp -R Assets/en.lproj Assets/ru.lproj "$APP_DIR/Contents/Resources/"
 cp LICENSE "$APP_DIR/Contents/Resources/VibeMonitoring-LICENSE"
 cp Assets/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
 cp "$BIN_DIR/VibeMonitoring" "$APP_DIR/Contents/MacOS/.VibeMonitoring.new"

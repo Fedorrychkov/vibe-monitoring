@@ -39,7 +39,7 @@ struct ProductOverview: View {
                 HStack(spacing: 10) {
                     ForEach(["Reproduce", "Plan a fix", "Retest"], id: \.self) { title in
                         if title != "Reproduce" { Image(systemName: "arrow.right").foregroundStyle(.secondary) }
-                        Label(title, systemImage: title == "Plan a fix" ? "bubble.left.and.bubble.right" : "checklist")
+                        Label(LocalizedStringKey(title), systemImage: title == "Plan a fix" ? "bubble.left.and.bubble.right" : "checklist")
                             .font(.callout.weight(.medium)).foregroundStyle(Color.indigo)
                     }
                 }.padding(11).frame(maxWidth: .infinity).background(Color.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))

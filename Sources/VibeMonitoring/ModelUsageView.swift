@@ -236,7 +236,7 @@ struct UsageByModel: View {
 
     private func count(_ title: String, _ amount: Int64, _ price: Double?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(title)).foregroundStyle(.secondary)
             Text(amount.formatted(.number.notation(.compactName))).fontWeight(.medium)
             if let price {
                 Text(price > 0 && price < 0.01 ? "< $0.01" : price.formatted(.currency(code: "USD")))

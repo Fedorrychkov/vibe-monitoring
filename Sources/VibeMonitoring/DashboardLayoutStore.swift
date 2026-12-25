@@ -60,7 +60,7 @@ struct BlockCard<Summary: View, Content: View>: View {
             Button { layout.layout.setOpen(block, !open) } label: {
                 HStack(spacing: 10) {
                     Image(systemName: symbol).foregroundStyle(problem ? Color.attention : .secondary).frame(width: 18)
-                    Text(title).font(.system(size: 12, weight: .semibold)).fixedSize()
+                    Text(LocalizedStringKey(title)).font(.system(size: 12, weight: .semibold)).fixedSize()
                     Spacer(minLength: 4)
                     HStack(spacing: 6) { summary() }
                         .font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
@@ -95,15 +95,20 @@ struct LayoutEditor: View {
                 ForEach(store.layout.available) { block in
                     HStack(spacing: 8) {
                         Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary).accessibilityHidden(true)
-                        Toggle(block.title + (block.tab == .work ? "" : " · \(block.tab.title)"), isOn: Binding(
+                        Toggle(isOn: Binding(
                             get: { store.layout.isVisible(block) }, set: { store.layout.setVisible(block, $0) }
-                        )).toggleStyle(.checkbox)
+                        )) {
+                            HStack {
+                                Text(LocalizedStringKey(block.title))
+                                if block.tab != .work { Text(LocalizedStringKey(block.tab.title)).foregroundStyle(.secondary) }
+                            }
+                        }.toggleStyle(.checkbox)
                         Spacer()
                         step(block, up: true)
                         step(block, up: false)
                     }.padding(.vertical, 2)
                 }.onMove { store.layout.move(from: $0, to: $1) }
-                Text(store.layout.vpnAvailable ? "Hidden blocks keep monitoring. VPN warnings stay visible." : "Hiding a block keeps monitoring and notifications on.")
+                Text(LocalizedStringKey(store.layout.vpnAvailable ? "Hidden blocks keep monitoring. VPN warnings stay visible." : "Hiding a block keeps monitoring and notifications on."))
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             keys("Hidden projects and sessions", store.layout.muted, action: "Show") { store.layout.setMuted($0, false) }
@@ -123,12 +128,12 @@ struct LayoutEditor: View {
 
     @ViewBuilder private func keys(_ title: String, _ keys: Set<String>, action: String, perform: @escaping (String) -> Void) -> some View {
         if !keys.isEmpty {
-            Section(title) {
+            Section(LocalizedStringKey(title)) {
                 ForEach(keys.sorted(), id: \.self) { key in
                     HStack {
                         Text(Self.name(key)).font(.caption).lineLimit(1).truncationMode(.middle).help(key)
                         Spacer()
-                        Button(action) { perform(key) }.buttonStyle(.borderless).font(.caption)
+                        Button(LocalizedStringKey(action)) { perform(key) }.buttonStyle(.borderless).font(.caption)
                     }
                 }
             }

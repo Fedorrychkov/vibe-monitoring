@@ -87,14 +87,14 @@ struct VPNView: View {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: store.state.symbol).foregroundStyle(Color(nsColor: store.state.nsColor))
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(store.statusTitle).font(.system(size: 12, weight: .semibold))
+                        Text(LocalizedStringKey(store.statusTitle)).font(.system(size: 12, weight: .semibold))
                         if let value = store.subscription, let node = value.selected {
                             HStack(spacing: 5) {
                                 Text(node.name).lineLimit(1)
                                 Text(value.routeLabel(node)).fontWeight(.medium).layoutPriority(1)
                             }.font(.caption).foregroundStyle(.secondary)
                         } else {
-                            Text(store.subscription == nil ? "Import a subscription in Settings." : "Choose a server below.")
+                            Text(LocalizedStringKey(store.subscription == nil ? "Import a subscription in Settings." : "Choose a server below."))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -156,7 +156,7 @@ private struct VPNRoutingSummary: View {
             HStack(spacing: 8) {
                 let level = store.stability?.level ?? .unknown
                 Circle().fill(level.color).frame(width: 7, height: 7)
-                Text(level.title).font(.caption)
+                Text(LocalizedStringKey(level.title)).font(.caption)
                 VPNHealthStrip(events: Array(store.history.since(Date().addingTimeInterval(-3_600))), span: 3_600, buckets: 30)
                     .frame(maxWidth: 140).scaleEffect(y: 0.6)
                 Spacer()
@@ -190,7 +190,7 @@ private struct VPNQuickControls: View {
             }
             HStack {
                 if !store.requested || store.state == .blocked || store.state == .unverified {
-                    Button(store.requested ? "Retry VPN + lock" : "Connect VPN + lock") {
+                    Button(LocalizedStringKey(store.requested ? "Retry VPN + lock" : "Connect VPN + lock")) {
                         VPNActionConfirmation.perform("Connect VPN + lock", activeTurns: activeTurns) { store.enable() }
                     }.disabled(!store.installed || !store.networkLock.installed || store.subscription?.selected == nil)
                 }
@@ -208,9 +208,9 @@ private struct VPNQuickControls: View {
             Button("Open macOS network settings…") {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
             }.buttonStyle(.borderless).font(.caption)
-            Text(store.networkLock.confirmed && (store.networkLock.locked || store.state == .blocked)
+            Text(LocalizedStringKey(store.networkLock.confirmed && (store.networkLock.locked || store.state == .blocked)
                  ? "Network Lock acknowledged. Connect VPN or explicitly allow direct Internet. Closing this window keeps the saved lock."
-                 : "Pausing VPN keeps the lock. If protection is not confirmed, Internet access is not verified. To use Happ or another VPN, first choose Allow direct Internet and wait for confirmation; this removes our VPN profile and disables our filter.")
+                 : "Pausing VPN keeps the lock. If protection is not confirmed, Internet access is not verified. To use Happ or another VPN, first choose Allow direct Internet and wait for confirmation; this removes our VPN profile and disables our filter."))
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if store.networkLock.disabledOutsideApp {
                 Text("VibeMonitoring Network Lock was disabled or removed outside the app while the lock was requested. Direct traffic is not blocked. Retry VPN + lock to re-enable it, or allow direct Internet to make this explicit.")
@@ -228,13 +228,13 @@ private struct VPNQuickControls: View {
     private func component(_ name: String, build: String?, ready: Bool, available: Bool, action: @escaping () -> Void) -> some View {
         let target = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return HStack {
-            Text(name).fontWeight(.medium)
+            Text(LocalizedStringKey(name)).fontWeight(.medium)
             Spacer()
             if ready {
                 Label("Build \(target)", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good)
             } else {
                 Text(build.map { "Build \($0) → \(target)" } ?? "Build \(target)").foregroundStyle(.secondary)
-                Button(build == nil ? "Install…" : "Update…", action: action)
+                Button(LocalizedStringKey(build == nil ? "Install…" : "Update…"), action: action)
                     .disabled(!available || store.busy || store.networkLock.busy)
                     .accessibilityLabel("Install or update " + name)
             }
@@ -277,7 +277,7 @@ private struct VPNServerList: View {
                 HStack {
                     Toggle("Auto Switch", isOn: $store.autoSwitch).toggleStyle(.checkbox)
                     Spacer()
-                    Button(store.probingServers ? "Measuring…" : "Measure TCP") { store.probeServers() }
+                    Button(LocalizedStringKey(store.probingServers ? "Measuring…" : "Measure TCP")) { store.probeServers() }
                         .buttonStyle(.borderless).disabled(store.probingServers || store.busy)
                 }.font(.caption)
                 if subscription.groups == nil {

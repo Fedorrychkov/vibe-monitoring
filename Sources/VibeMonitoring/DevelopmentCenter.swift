@@ -26,7 +26,7 @@ struct DevelopmentCenter: View {
                     Button { store.workspace.developmentPage = item } label: {
                         HStack(spacing: 6) {
                             Image(systemName: icon(item))
-                            Text(item.rawValue)
+                            Text(LocalizedStringKey(item.rawValue))
                         }.font(.system(size: 12, weight: page == item ? .semibold : .medium))
                             .fixedSize().padding(.horizontal, 11).frame(height: 32)
                             .foregroundStyle(page == item ? Color.indigo : .secondary)
@@ -183,14 +183,14 @@ private struct ToolBrowser: View {
         let entries = report.entries.filter { matches($0.title + " " + $0.detail) }
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(page.rawValue).font(.title2.bold())
+                Text(LocalizedStringKey(page.rawValue)).font(.title2.bold())
                 if let date = report.date { Text(date, style: .time).foregroundStyle(.secondary) }
                 Spacer()
                 TextField("Filter", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
                 if busy { ProgressView().controlSize(.small) }
                 Button("Refresh") { scans.read(page, store: store) }.disabled(busy || store.isDemo)
             }
-            Text(hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(LocalizedStringKey(hint)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if let issue = report.issue { Text(issue).foregroundStyle(Color.attention) }
@@ -202,7 +202,7 @@ private struct ToolBrowser: View {
                                 Text("Nothing matches this filter.")
                                 Button("Clear filter") { query = "" }
                             } else {
-                                Text(emptyMessage)
+                                Text(LocalizedStringKey(emptyMessage))
                             }
                         }.frame(maxWidth: .infinity).foregroundStyle(.secondary).padding(.vertical, 30)
                     }

@@ -2,6 +2,7 @@ import SwiftUI
 import VibeMonitoringCore
 
 struct TaskWorkspace: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var store: MonitorStore
     @ObservedObject var library: ProductLibrary
     @ObservedObject var session: TaskSession
@@ -33,13 +34,13 @@ struct TaskWorkspace: View {
                 if let activity = session.activity {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(activity).fontWeight(.medium)
+                        Text(LocalizedStringKey(activity)).fontWeight(.medium)
                         Spacer()
                         if session.cancellable { Button("Stop", action: session.stop).buttonStyle(CenterButton()) }
                     }.padding(12).cardBackground()
                 }
                 if let issue = session.issue {
-                    Label(issue, systemImage: "exclamationmark.triangle").foregroundStyle(Color.attention)
+                    Label(LocalizedStringKey(issue), systemImage: "exclamationmark.triangle").foregroundStyle(Color.attention)
                     if let response = session.failedReply {
                         DisclosureGroup("See the rejected response") { TaskText(text: response) }
                     }
@@ -99,7 +100,7 @@ struct TaskWorkspace: View {
         }
     }
 
-    private func title(_ text: String, _ detail: String, _ icon: String) -> some View {
+    private func title(_ text: LocalizedStringKey, _ detail: LocalizedStringKey, _ icon: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).foregroundStyle(Color.indigo).font(.system(size: 17, weight: .medium))
                 .frame(width: 38, height: 38).background(Color.indigo.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
@@ -139,11 +140,11 @@ struct TaskWorkspace: View {
                 }
                 if session.automatic { provider }
                 HStack {
-                    Text(goal.utf8.count > 8000 ? "Shorten the task to 8 KB." : "Creates a private checkout from the latest commit.")
+                    Text(LocalizedStringKey(goal.utf8.count > 8000 ? "Shorten the task to 8 KB." : "Creates a private checkout from the latest commit."))
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button { session.open(product: product, source: path, goal: goal, previewRun: session.automatic) } label: {
-                        Label(session.automatic ? "Preview run…" : "Create worktree", systemImage: "arrow.right")
+                        Label(LocalizedStringKey(session.automatic ? "Preview run…" : "Create worktree"), systemImage: "arrow.right")
                     }.buttonStyle(CenterButton(primary: true))
                         .disabled(goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || goal.utf8.count > 8000)
                 }
@@ -220,12 +221,13 @@ struct TaskWorkspace: View {
         }.padding(16).cardBackground()
     }
 
-    private func example(_ name: String, _ text: String, _ symbol: String) -> some View {
-        Button { goal = text } label: {
+    private func example(_ name: String, _ content: String, _ symbol: String) -> some View {
+        let text = name == "From Pipeline" ? content : locale.interfaceLanguage.string(content)
+        return Button { goal = text } label: {
             HStack(spacing: 10) {
                 Image(systemName: symbol).frame(width: 20).foregroundStyle(Color.indigo)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(name).fontWeight(.semibold)
+                    Text(LocalizedStringKey(name)).fontWeight(.semibold)
                     Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 Spacer()
@@ -255,7 +257,7 @@ struct TaskWorkspace: View {
                     HStack(spacing: 5) {
                         Image(systemName: done ? "checkmark.circle.fill" : "\(step.rawValue + 1).circle.fill")
                             .foregroundStyle(done ? Color.good : current ? Color.indigo : Color.secondary)
-                        Text(step.title).font(.callout.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(LocalizedStringKey(step.title)).font(.callout.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
                     }.padding(.vertical, 9).frame(maxWidth: .infinity)
                         .background(current ? Color.indigo.opacity(0.11) : .clear, in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
@@ -305,7 +307,7 @@ struct TaskWorkspace: View {
             DisclosureGroup("Repository files · \(session.selected.count) selected",
                             isExpanded: Binding(get: { browsing || !search.isEmpty }, set: { browsing = $0; if !$0 { search = "" } })) {
                 if visible.isEmpty {
-                    Text(search.isEmpty ? "Enter a new path above to create a file." : "No more matching files.")
+                    Text(LocalizedStringKey(search.isEmpty ? "Enter a new path above to create a file." : "No more matching files."))
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     ScrollView {
@@ -346,7 +348,7 @@ struct TaskWorkspace: View {
                     ForEach(LocalAssistant.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.frame(maxWidth: 225)
                 Spacer()
-                Button(reviewing ? "Preview review…" : "Preview task…", action: session.prepare)
+                Button(LocalizedStringKey(reviewing ? "Preview review…" : "Preview task…"), action: session.prepare)
                     .buttonStyle(CenterButton(primary: true)).disabled(!reviewing && session.selected.isEmpty)
             }
             if !control.localChat { Text("You can preview the request now. Enable chat to send it.").font(.caption).foregroundStyle(.secondary) }
@@ -380,7 +382,7 @@ struct TaskWorkspace: View {
             HStack {
                 revise(run.test?.log ?? "")
                 Spacer()
-                Button(run.test == nil ? "Run tests…" : "Run again…", action: session.prepare)
+                Button(LocalizedStringKey(run.test == nil ? "Run tests…" : "Run again…"), action: session.prepare)
                     .buttonStyle(CenterButton(primary: run.test?.passed != true))
                     .disabled(session.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.command.utf8.count > 1024)
             }
@@ -434,7 +436,7 @@ struct TaskWorkspace: View {
             Label("Exit 0 · " + (run.test?.command ?? ""), systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).textSelection(.enabled)
             if let patch = run.changes { TaskPatch(snapshot: patch).equatable() }
             ForEach(run.review?.replies ?? []) { reply in
-                Label(reply.agent.rawValue + " review", systemImage: "text.magnifyingglass").font(.headline)
+                Label("\(reply.agent.rawValue) review", systemImage: "text.magnifyingglass").font(.headline)
                 TaskText(text: reply.text, code: false)
             }
             Text("Decision to save in Notes").font(.callout.weight(.medium))

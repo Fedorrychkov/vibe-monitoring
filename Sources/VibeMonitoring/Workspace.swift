@@ -47,8 +47,8 @@ final class WorkspaceStore: ObservableObject {
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = true
-        picker.prompt = prompt
-        picker.message = message
+        picker.prompt = AppLanguage.current.string(prompt)
+        picker.message = AppLanguage.current.string(message)
         NSApp.activate(ignoringOtherApps: true)
         let complete: (NSApplication.ModalResponse) -> Void = { response in
             guard response == .OK else { return }
@@ -149,7 +149,7 @@ struct WorkspaceSummary: View {
                 HStack {
                     Label("Review later · \(home.reviews.count)", systemImage: "bookmark.fill").fontWeight(.medium)
                     Spacer()
-                    if home.reviews.count > 3 { Button(more ? "Less" : "Show all") { more.toggle() } }
+                    if home.reviews.count > 3 { Button(LocalizedStringKey(more ? "Less" : "Show all")) { more.toggle() } }
                 }
                 ForEach(Array(home.reviews.prefix(more ? home.reviews.count : 3)), id: \.self) { id in
                     let session = sections.visibleRow(for: id)?.session
@@ -179,7 +179,7 @@ struct WorkspaceSummary: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: active ? "xmark.circle.fill" : item.icon)
-                Text(item.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Text(LocalizedStringKey(item.rawValue)).font(.system(size: 11, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 0)
                 Text("\(amount)").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
             }
@@ -217,14 +217,14 @@ private struct ProductShortcuts: View {
                     Text(product.name).fontWeight(.medium).lineLimit(1)
                     Spacer()
                     if pipeline.pauseReason != nil { Text("Paused").foregroundStyle(Color.attention) }
-                    else if let next = pipeline.steps.first { Text(next.kind.rawValue).foregroundStyle(.secondary) }
+                    else if let next = pipeline.steps.first { Text(LocalizedStringKey(next.kind.rawValue)).foregroundStyle(.secondary) }
                     Text("\(pipeline.results.count)/\(pipeline.results.count + pipeline.steps.count)").monospacedDigit()
                         .help("Accepted steps / total")
                     Image(systemName: "chevron.right").foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
         }
-        if library.products.count > 4 { Button(all ? "Fewer products" : "All products") { all.toggle() } }
+        if library.products.count > 4 { Button(LocalizedStringKey(all ? "Fewer products" : "All products")) { all.toggle() } }
     }
 }
 

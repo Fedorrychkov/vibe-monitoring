@@ -78,7 +78,7 @@ struct LimitsCard: View {
                             .foregroundStyle(low ? Color.orange : .secondary)
                     } else if store.teamReport != nil {
                         Text("TeamClaude · last known")
-                    } else { Text(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude unavailable") }
+                    } else { Text(LocalizedStringKey(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude unavailable")) }
                 }
                 ForEach(peaks, id: \.0) { agent, window in
                     Text("\(agent == .claude ? "Claude" : agent.title) \(window.usedPercent, specifier: "%.0f")%")
@@ -179,7 +179,12 @@ struct QuotaView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(window.title)
+                Group {
+                    if window.label == nil, let minutes = window.minutes, minutes != 10_080 {
+                        if minutes % 60 == 0 { Text("\(minutes / 60)h window") }
+                        else { Text("\(minutes)m window") }
+                    } else { Text(LocalizedStringKey(window.title)) }
+                }
                 Spacer()
                 Text("\(window.usedPercent, specifier: "%.0f")% used").monospacedDigit()
             }

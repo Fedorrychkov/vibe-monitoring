@@ -1,8 +1,12 @@
-# Development Center · local 0.5.15 (49)
+# Development Center · local 0.5.16 (50)
 
 The [Harness guide](harness.md) walks through an autonomous worktree task, automatic test repairs, review and explicit staging. It also covers read-only reviews of existing changes. The public 0.5.12 download supports manual chat drafts and pipelines.
 
 Open **Dashboard → Dev Center**. For a first run, try the [bug fix example](#example-workflow).
+
+## Interface language
+
+Open **Settings → Panel → Language**. **System default** follows the first supported language in the macOS list and falls back to English. Choose **English** or **Русский** to override it for this app. The choice persists across launches. Project names, notes, commands and agent replies stay in their original language.
 
 ## Local UI preview
 

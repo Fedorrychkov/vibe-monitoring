@@ -105,6 +105,7 @@ struct ProductChatButton: View {
 }
 
 struct LocalChat: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var store: MonitorStore
     @ObservedObject var control: AgentControlStore
     @ObservedObject var chat: ChatSession
@@ -148,13 +149,13 @@ struct LocalChat: View {
 
     private func suggestion(_ title: String, kind: ProductPipeline.Kind, text: String) -> some View {
         Button {
-            chat.draft = text + "\n"
+            chat.draft = locale.interfaceLanguage.string(text) + "\n"
             typing = true
         } label: {
             VStack(alignment: .leading, spacing: 9) {
                 FlowIcon(kind: kind)
-                Text(title).font(.headline)
-                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(title)).font(.headline)
+                Text(LocalizedStringKey(text)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Label("Use prompt", systemImage: "arrow.down.right").font(.caption.weight(.medium)).foregroundStyle(.indigo)
             }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).cardBackground().contentShape(Rectangle())
@@ -163,7 +164,7 @@ struct LocalChat: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(selected.map { "Ask about " + $0.name } ?? "Ask a local agent").font(.system(size: 22, weight: .bold)).lineLimit(1)
+            (selected.map { Text("Ask about \($0.name)") } ?? Text("Ask a local agent")).font(.system(size: 22, weight: .bold)).lineLimit(1)
             Text("This chat starts in an empty folder. Paste code or attach notes for context. Your existing sessions stay in Work.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if chat.draft.isEmpty && !chat.pending {
@@ -173,7 +174,7 @@ struct LocalChat: View {
                     suggestion("Design a test", kind: .manual, text: "Turn this bug report into reproduction steps and a regression test.")
                 }.fixedSize(horizontal: false, vertical: true)
             } else if let origin {
-                Label(origin.kind.help, systemImage: "lightbulb").foregroundStyle(.indigo)
+                Label(LocalizedStringKey(origin.kind.help), systemImage: "lightbulb").foregroundStyle(.indigo)
             }
         }.frame(maxWidth: 820, alignment: .leading).padding(.vertical, 16)
     }
@@ -185,7 +186,7 @@ struct LocalChat: View {
             Text("Looking for local agents…").foregroundStyle(.secondary)
         } else if binary == nil {
             HStack {
-                Text(chat.agent == .team ? "TeamClaude needs Claude Code and a recognized T3 wrapper." : "Agent not found. Choose another or check its path in Dev Doctor.")
+                Text(LocalizedStringKey(chat.agent == .team ? "TeamClaude needs Claude Code and a recognized T3 wrapper." : "Agent not found. Choose another or check its path in Dev Doctor."))
                     .foregroundStyle(Color.attention)
                 Button("Check again") { binaries = nil; discovery = UUID() }
                 Button("Dev Doctor") { store.workspace.developmentPage = .doctor }
@@ -198,7 +199,7 @@ struct LocalChat: View {
         } else {
             HStack {
                 Toggle("Enable chat until quit", isOn: $control.localChat).toggleStyle(.switch).controlSize(.small)
-                Text(control.localChat ? "Review each message before sending. Your provider may use your plan." : "Enable to review and send a message using your CLI. You can draft while it’s off.")
+                Text(LocalizedStringKey(control.localChat ? "Review each message before sending. Your provider may use your plan." : "Enable to review and send a message using your CLI. You can draft while it’s off."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -215,7 +216,7 @@ struct LocalChat: View {
                         Text(origin.instruction).lineLimit(2).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(chat.replyStepID == origin.id ? "Review result in Pipeline" : "Back to Pipeline") {
+                    Button(LocalizedStringKey(chat.replyStepID == origin.id ? "Review result in Pipeline" : "Back to Pipeline")) {
                         library.selected = selected.id
                         library.page = "Pipeline"
                         store.workspace.developmentPage = .products

@@ -113,17 +113,17 @@ struct HarnessView: View {
                     ForEach(product.folders, id: \.self) { path in Text(path).truncationMode(.middle).tag(path) }
                 }
                 Picker("Review", selection: $scope) {
-                    ForEach(ReviewSnapshot.Scope.allCases, id: \.self) { value in Text(value.rawValue).tag(value) }
+                    ForEach(ReviewSnapshot.Scope.allCases, id: \.self) { value in Text(LocalizedStringKey(value.rawValue)).tag(value) }
                 }.pickerStyle(.segmented)
-                Text(scope == .staged ? "Only changes added to the Git index. Unstaged edits stay out." :
-                     "Compare HEAD to its parent. Local edits stay out. Merge commits are unsupported.")
+                Text(LocalizedStringKey(scope == .staged ? "Only changes added to the Git index. Unstaged edits stay out." :
+                     "Compare HEAD to its parent. Local edits stay out. Merge commits are unsupported."))
                     .font(.callout).foregroundStyle(.secondary)
-                Text(currentStep == nil ? "Review goal" : "Review goal from Pipeline").font(.headline)
+                Text(LocalizedStringKey(currentStep == nil ? "Review goal" : "Review goal from Pipeline")).font(.headline)
                 TextField("What could break?", text: $goal, axis: .vertical)
                     .lineLimit(2...5).textFieldStyle(.roundedBorder)
                     .onAppear { if goal.isEmpty { goal = question } }
                 HStack {
-                    Text(currentStep == nil ? "Save your decision in Notes." : "Your decision can complete this AI review.")
+                    Text(LocalizedStringKey(currentStep == nil ? "Save your decision in Notes." : "Your decision can complete this AI review."))
                         .font(.callout).foregroundStyle(.secondary)
                     Spacer()
                     Button {
@@ -169,7 +169,7 @@ struct HarnessView: View {
 
     private func sendPanel(_ input: String, second: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(second ? "Second opinion · Optional" : "Choose a reviewer").font(.headline)
+            Text(LocalizedStringKey(second ? "Second opinion · Optional" : "Choose a reviewer")).font(.headline)
             Text(second ? "A separate session will see the same patch and the first reply. Choose a different agent for another perspective." :
                     "Only the goal and patch go into the review prompt. Check the full text before sending.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -198,7 +198,7 @@ struct HarnessView: View {
             Text(run.source).textSelection(.enabled)
                 .font(.caption).foregroundStyle(.secondary)
             if session.decision.utf8.count > 4000 { Text("Shorten the decision to 4 KB.").foregroundStyle(Color.attention) }
-            Button(run.stepID == nil ? "Save decision to Notes" : "Accept review & continue") { session.save(library: library) }
+            Button(LocalizedStringKey(run.stepID == nil ? "Save decision to Notes" : "Accept review & continue")) { session.save(library: library) }
                 .buttonStyle(CenterButton(primary: true))
                 .disabled(busy || session.decision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || session.decision.utf8.count > 4000)
         }.padding(16).cardBackground()

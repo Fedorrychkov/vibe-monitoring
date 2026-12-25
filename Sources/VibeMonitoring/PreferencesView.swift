@@ -7,6 +7,7 @@ struct PreferencesView: View {
     @ObservedObject var control: AgentControlStore
     @ObservedObject var worktrees: WorktreeStore
     @ObservedObject var load: ProcessLoadStore
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
     @AppStorage(SettingsTab.key) private var tab = SettingsTab.panel
     @Environment(\.openWindow) private var openWindow
     @State private var path = ""
@@ -39,6 +40,14 @@ struct PreferencesView: View {
         switch selectedTab {
         case .panel:
             Form {
+                Section {
+                    Picker("Language", selection: $language) {
+                        Text("System default").tag(AppLanguage.system)
+                        Text(verbatim: "English").tag(AppLanguage.english)
+                        Text(verbatim: "Русский").tag(AppLanguage.russian)
+                    }
+                    .pickerStyle(.menu)
+                }
                 StartupSection(store: store)
                 Section("Dashboard") {
                     DashboardShortcutPicker(demo: store.isDemo)

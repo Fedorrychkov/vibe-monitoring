@@ -89,7 +89,7 @@ struct TaskPatch: View, Equatable {
             }
         } label: {
             HStack {
-                Text(parts.indices.contains(focused) ? "Selected file" : parts.count == 1 ? "1 file" : "\(parts.count) files")
+                (parts.indices.contains(focused) ? Text("Selected file") : parts.count == 1 ? Text("1 file") : Text("\(parts.count) files"))
                     .fontWeight(.semibold)
                 Text("+\(plus)").foregroundStyle(Color.good)
                 Text("−\(minus)").foregroundStyle(Color.attention)
@@ -111,7 +111,7 @@ struct TaskApproval: View {
     let confirm: () -> Void
     var enableChat: (() -> Void)? = nil
 
-    private var heading: String {
+    private var heading: LocalizedStringKey {
         if let plan = approval.automation { return "Run with \(plan.agent.rawValue)?" }
         switch approval.step {
         case .edit: return "Send task to \(approval.agent.rawValue)?"
@@ -143,7 +143,7 @@ struct TaskApproval: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(heading).font(.title2.bold())
-            Text(detail).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+            Text(LocalizedStringKey(detail)).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             if let binary = approval.binary {
                 Text(binary).font(.caption.monospaced()).textSelection(.enabled)
                 if let plan = approval.automation {
@@ -178,14 +178,17 @@ struct TaskApproval: View {
                 }
             }
             HStack {
-                Text(approval.automation != nil ? "15 min per workspace call · 5 min per test" :
-                      approval.step == .review && run.review?.usesFile == true ? "Read-only · 15 minute limit" :
-                      approval.binary != nil ? "\(approval.text.utf8.count) bytes · 3 minute limit" :
-                      approval.step == .test ? "5 minute limit" : "Base " + run.work.base.prefix(12))
+                Group {
+                    if approval.automation != nil { Text("15 min per workspace call · 5 min per test") }
+                    else if approval.step == .review && run.review?.usesFile == true { Text("Read-only · 15 minute limit") }
+                    else if approval.binary != nil { Text("\(approval.text.utf8.count) bytes · 3 minute limit") }
+                    else if approval.step == .test { Text("5 minute limit") }
+                    else { Text("Base \(run.work.base.prefix(12))") }
+                }
                     .foregroundStyle(.secondary).font(.callout)
                 Spacer()
-                Button(approval.automation == nil ? "Cancel" : "Back to settings", action: cancel).keyboardShortcut(.cancelAction)
-                Button(approval.automation != nil ? "Start run" : approval.binary != nil ? "Send once" : approval.step == .test ? "Run once" : "Accept & stage", action: confirm)
+                Button(LocalizedStringKey(approval.automation == nil ? "Cancel" : "Back to settings"), action: cancel).keyboardShortcut(.cancelAction)
+                Button(LocalizedStringKey(approval.automation != nil ? "Start run" : approval.binary != nil ? "Send once" : approval.step == .test ? "Run once" : "Accept & stage"), action: confirm)
                     .buttonStyle(CenterButton(primary: true)).disabled(approval.binary != nil && !allowed)
             }
         }.padding(20).frame(width: 660, height: approval.automation == nil ? 520 : 576)

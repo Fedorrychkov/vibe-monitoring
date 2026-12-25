@@ -37,7 +37,7 @@ struct WorktreeSummaryCard: View {
                         if snapshot.finishedCount > 0 { dot; Text("\(snapshot.finishedCount) look finished").foregroundStyle(Color.good) }
                     }.font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 } else {
-                    Text(store.isScanning ? "Scanning git worktrees…" : "Waiting for first scan")
+                    Text(LocalizedStringKey(store.isScanning ? "Scanning git worktrees…" : "Waiting for first scan"))
                         .font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
@@ -101,11 +101,11 @@ struct WorktreesView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Picker("Show", selection: $store.filter) {
-                ForEach(WorktreeStore.Filter.allCases) { Text($0.title).tag($0) }
+                ForEach(WorktreeStore.Filter.allCases) { Text(LocalizedStringKey($0.title)).tag($0) }
             }.fixedSize()
             Picker("Owner", selection: $store.ownerFilter) {
                 Text("Any owner").tag(WorktreeOwner?.none)
-                ForEach(WorktreeOwner.allCases.filter { $0 != .main }) { Text($0.title).tag(WorktreeOwner?.some($0)) }
+                ForEach(WorktreeOwner.allCases.filter { $0 != .main }) { Text(LocalizedStringKey($0.title)).tag(WorktreeOwner?.some($0)) }
             }.labelsHidden().fixedSize()
             Spacer()
             if let total = store.measuredTotal {

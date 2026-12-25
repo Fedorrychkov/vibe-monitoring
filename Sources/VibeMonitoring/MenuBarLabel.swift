@@ -9,8 +9,21 @@ import VibeMonitoringCore
 final class MenuBarLabelModel: ObservableObject {
     struct Content: Equatable {
         var state: VPNProtectionState?
-        var help: String
-        var text: String
+        var waiting: Int
+        var active: Int
+        var traffic: String?
+        var status: String?
+
+        func text(_ ui: AppLanguage) -> String {
+            [waiting > 0 ? ui.format("%lld waiting", waiting) : nil, traffic, active > 0 ? String(active) : nil]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+
+        func help(_ ui: AppLanguage) -> String {
+            [waiting > 0 ? ui.format("%lld waiting for you", waiting) : nil,
+             ui.format("%lld working", active), status.map { ui.string($0) }]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
     }
 
     @Published private(set) var content: Content
@@ -48,10 +61,9 @@ final class MenuBarLabelModel: ObservableObject {
 
     private static func content(store: MonitorStore, vpn: VPNStore) -> Content {
         let active = store.activeCount, waiting = store.sections.waiting.count
-        let text = [waiting > 0 ? "\(waiting) waiting" : nil, vpn.traffic?.title, active > 0 ? "\(active)" : nil].compactMap { $0 }.joined(separator: " · ")
         let shield = vpn.engineAvailable || store.isDemo || vpn.needsAttention
-        let help = (waiting > 0 ? "\(waiting) waiting for you · " : "") + "\(active) working"
-        return Content(state: shield ? vpn.state : nil, help: shield ? "\(help) · \(vpn.statusTitle)" : help, text: text)
+        return Content(state: shield ? vpn.state : nil, waiting: waiting, active: active,
+                       traffic: vpn.traffic?.title, status: shield ? vpn.statusTitle : nil)
     }
 }
 
@@ -59,7 +71,11 @@ struct MenuBarLabel: View {
     @ObservedObject var model: MenuBarLabelModel
     @Environment(\.openWindow) private var openWindow
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
+        let ui = locale.interfaceLanguage
+        let help = model.content.help(ui)
         Group {
             if let state = model.content.state {
                 Image(nsImage: VPNMenuIcon.image(state)).renderingMode(.original)
@@ -72,7 +88,7 @@ struct MenuBarLabel: View {
                 if !model.demo { DashboardShortcut.shared.start() }
                 model.restoreOnce { openWindow(id: "dashboard") }
             }
-            .accessibilityLabel(model.content.help).help(model.content.help)
-        Text(model.content.text).monospacedDigit()
+            .accessibilityLabel(help).help(help)
+        Text(model.content.text(ui)).monospacedDigit()
     }
 }

@@ -90,7 +90,7 @@ struct PipelineView: View {
                             Label(template.name, systemImage: "bookmark")
                             Spacer()
                             Text("\(template.steps.count) steps").foregroundStyle(.secondary)
-                            Button(pipeline.steps.isEmpty ? "Use template" : "Append steps") {
+                            Button(LocalizedStringKey(pipeline.steps.isEmpty ? "Use template" : "Append steps")) {
                                 if pipeline.steps.isEmpty { present(template) }
                                 else {
                                     let copies = template.steps.map { ProductPipeline.Step(kind: $0.kind, instruction: $0.instruction, checkout: $0.checkout) }
@@ -187,7 +187,7 @@ struct PipelineView: View {
                 FlowIcon(kind: first.kind)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("STEP \(n) OF \(total)   /   " + first.kind.owner.uppercased()).font(.caption.bold()).foregroundStyle(first.kind.color)
-                    Text(first.kind.rawValue).font(.headline)
+                    Text(LocalizedStringKey(first.kind.rawValue)).font(.headline)
                 }
                 Spacer()
                 if pipeline.pauseReason == nil { Button("Pause…") { reason = ""; pausing = true }.buttonStyle(.borderless) }
@@ -200,7 +200,7 @@ struct PipelineView: View {
                     Button("Resume") { edit { $0.pause(nil) } }.buttonStyle(CenterButton(primary: true))
                 }
             } else {
-                Text(first.kind.help).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(first.kind.help)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if let previous = pipeline.results.first {
                     DisclosureGroup("Previous result · " + previous.step.kind.rawValue) {
                         Text(previous.evidence).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -286,7 +286,7 @@ struct PipelineView: View {
                     issue = nil
                     openChat()
                 } label: {
-                    Label(chat.stepID == step.id ? "Return to chat" : "Draft in Chat", systemImage: "bubble.left.and.bubble.right")
+                    Label(LocalizedStringKey(chat.stepID == step.id ? "Return to chat" : "Draft in Chat"), systemImage: "bubble.left.and.bubble.right")
                 }.buttonStyle(CenterButton())
                 if !pipeline.results.isEmpty && chat.stepID != step.id {
                     Toggle("Include previous result", isOn: $includePrevious)
@@ -336,7 +336,7 @@ struct PipelineView: View {
         HStack {
             Text("Accepted results stay in local history.").font(.caption).foregroundStyle(.secondary)
             Spacer()
-            Button(pipeline.steps.count == 1 ? "Accept & finish" : "Accept & continue") {
+            Button(LocalizedStringKey(pipeline.steps.count == 1 ? "Accept & finish" : "Accept & continue")) {
                 let latest = step.kind == .checks ? check(step) : nil
                 guard step.kind != .checks || (latest != nil && shown == latest) else {
                     issue = "Checkout or checks changed. Refresh and review again."

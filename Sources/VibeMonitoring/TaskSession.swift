@@ -200,8 +200,10 @@ final class TaskSession: ObservableObject {
 
     private func show(_ event: TaskAutomation.Update) {
         task = event.task
-        progress.append("Attempt \(event.attempt) · \(event.message)")
-        activity = event.message
+        let ui = AppLanguage.current
+        let description = event.description(in: ui)
+        progress.append(ui.format("Attempt %lld · %@", event.attempt, description))
+        activity = description
         if !event.summary.isEmpty { summary = String(event.summary.prefix(5000)) }
         switch event.phase {
         case .coding: step = .edit
@@ -210,7 +212,7 @@ final class TaskSession: ObservableObject {
         case .finished:
             step = available
             if event.task.ready {
-                decision = "Accepted after local tests and \(agent.rawValue) review."
+                decision = ui.format("Accepted after local tests and %@ review.", agent.rawValue)
                 feedback = ""
             }
         }
@@ -315,8 +317,9 @@ final class TaskSession: ObservableObject {
                 let note = try await run.accept(product: book, decision: approval.text)
                 acceptedChecks[run.work.source] = run.test?.command
                 let saved = library.update(book.id) { $0.notes.insert(note, at: 0) }
-                var message = "Staged on \(run.work.branch). Inspect with git diff --cached. No commit was made."
-                message += saved ? " Decision saved in Notes." : " Could not save the note."
+                let ui = AppLanguage.current
+                var message = ui.format("Staged on %@. Inspect with git diff --cached. No commit was made.", run.work.branch)
+                message += ui.string(saved ? " Decision saved in Notes." : " Could not save the note.")
                 do {
                     try await run.work.verify(run.changes)
                     try await Task.detached(priority: .utility) { [work = run.work] in try work.discard() }.value

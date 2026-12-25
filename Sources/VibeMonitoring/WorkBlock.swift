@@ -184,7 +184,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon).frame(width: 14).foregroundStyle(on ? Color.indigo : .secondary)
-                Text(title).fontWeight(on ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
+                (icon == "folder" ? Text(verbatim: title) : Text(LocalizedStringKey(title))).fontWeight(on ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 2)
                 if let dot { TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: dot) }
                 if waiting > 0 { Text("\(waiting)").fontWeight(.semibold).foregroundStyle(Color.attention).accessibilityLabel("\(waiting) need you") }
@@ -245,12 +245,12 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Circle().fill(color).frame(width: 7, height: 7)
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(LocalizedStringKey(title)).font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Text("\(rows.count)").font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
                     .padding(.horizontal, 7).padding(.vertical, 3).background(color.opacity(0.1), in: Capsule())
             }
-            if rows.isEmpty { Text(empty).font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
+            if rows.isEmpty { Text(LocalizedStringKey(empty)).font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
             ForEach(all ? rows : Array(rows.prefix(limit))) { row in
                 Divider().padding(.vertical, 3)
                 SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control,

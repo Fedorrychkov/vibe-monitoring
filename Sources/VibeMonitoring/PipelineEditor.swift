@@ -102,8 +102,8 @@ struct PipelineGallery: View {
                                 Spacer()
                                 if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(tint) }
                             }
-                            Text(item.rawValue).font(.system(size: 13, weight: .semibold))
-                            Text(item == .release ? "3 steps · GitHub CI" : item == .feature ? "4 steps · AI review" : "3 steps · Regression")
+                            Text(LocalizedStringKey(item.rawValue)).font(.system(size: 13, weight: .semibold))
+                            Text(LocalizedStringKey(item == .release ? "3 steps · GitHub CI" : item == .feature ? "4 steps · AI review" : "3 steps · Regression"))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(13)
@@ -195,7 +195,7 @@ struct PipelineEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(starting ? "New pipeline" : "Edit remaining steps").font(.title2.bold())
+            Text(LocalizedStringKey(starting ? "New pipeline" : "Edit remaining steps")).font(.title2.bold())
             TextField("Pipeline name", text: $title).textFieldStyle(.roundedBorder).font(.title3)
             HStack(alignment: .top, spacing: 18) {
                 VStack(alignment: .leading) {
@@ -206,7 +206,7 @@ struct PipelineEditor: View {
                                     Button { index = n } label: {
                                         HStack {
                                             Text("\(n+1)").monospacedDigit().foregroundStyle(.secondary)
-                                            Text(step.kind.rawValue).fontWeight(.medium)
+                                            Text(LocalizedStringKey(step.kind.rawValue)).fontWeight(.medium)
                                             Spacer()
                                             if !valid(step) { Image(systemName: "exclamationmark.circle").foregroundStyle(Color.attention) }
                                         }.padding(10).background(Color.indigo.opacity(index == n ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 8))
@@ -229,7 +229,7 @@ struct PipelineEditor: View {
                 Text(problem ?? (failed ? "Save failed. Check the product and try again." : "You can change pending steps at any time.")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(CenterButton())
-                Button(starting ? "Create pipeline" : "Save changes") {
+                Button(LocalizedStringKey(starting ? "Create pipeline" : "Save changes")) {
                     if writtenResults.isSubset(of: Set(steps.map(\.id))) { commit() }
                     else { discard = true }
                 }.buttonStyle(CenterButton(primary: true)).disabled(problem != nil)
@@ -265,9 +265,9 @@ struct PipelineEditor: View {
                 } label: { Image(systemName: "trash") }.disabled(steps.count == 1).help("Remove from draft")
             }
             Picker("Type", selection: Binding(get: { step.kind }, set: { replace(kind: $0) })) {
-                ForEach(ProductPipeline.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(ProductPipeline.Kind.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
             }.labelsHidden().pickerStyle(.segmented)
-            Text(step.kind.help).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(LocalizedStringKey(step.kind.help)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if step.kind == .checks {
                 if paths.isEmpty {
                     Text("Link a Git folder and enable worktree discovery, or change the type above.").font(.caption).foregroundStyle(Color.attention)

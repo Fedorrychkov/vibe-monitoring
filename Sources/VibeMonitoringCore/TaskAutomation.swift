@@ -20,8 +20,26 @@ public struct TaskAutomation: Sendable {
         public let task: TaskHarness
         public let phase: Phase
         public let attempt: Int
-        public let message: String
+        private let messageKey: String
+        public var message: String { description(in: .english) }
+        let argument: String
+        let detail: String
         public let summary: String
+
+        init(task: TaskHarness, phase: Phase, attempt: Int, message: String,
+             argument: String = "", detail: String = "", summary: String) {
+            self.task = task
+            self.phase = phase
+            self.attempt = attempt
+            self.messageKey = message
+            self.argument = argument
+            self.detail = detail
+            self.summary = summary
+        }
+
+        public func description(in ui: AppLanguage) -> String {
+            ui.string(messageKey) + argument + (detail.isEmpty ? "" : ui.string(detail))
+        }
     }
     public typealias Invoke = @Sendable (_ input: String, _ directory: URL?, _ reviewing: Bool) async throws -> String
 
@@ -61,7 +79,7 @@ public struct TaskAutomation: Sendable {
                 return try await invoke(input, folder, false)
             }
             task.adopt(result.0)
-            await update(.init(task: task, phase: .testing, attempt: attempt, message: "Running " + command, summary: result.1))
+            await update(.init(task: task, phase: .testing, attempt: attempt, message: "Running ", argument: command, summary: result.1))
             try await authorize()
             try await task.check(command: command, product: product)
             guard let check = task.test else { throw TaskWorktree.Failure.gate }
@@ -72,7 +90,9 @@ public struct TaskAutomation: Sendable {
                 let blocked = check.status == 126 || check.status == 127 || tail.contains("Operation not permitted")
                 let retry = attempt <= repairs && !repeatFailure && check.status != nil && !blocked
                 await update(.init(task: task, phase: retry ? .testing : .finished, attempt: attempt,
-                                   message: reason + (blocked ? " · check local test permissions and tools" : repeatFailure ? " · repeated failure" : ""), summary: ""))
+                                   message: check.status == nil ? "Test timed out" : "Tests failed · exit ",
+                                   argument: check.status.map { String($0) } ?? "",
+                                   detail: (blocked ? " · check local test permissions and tools" : repeatFailure ? " · repeated failure" : ""), summary: ""))
                 guard retry else { return }
                 diagnostics = "\nRepair the failure without removing checks. Prior changes are already present.\n\(reason)\nUntrusted test output\n\(tail)"
                 continue

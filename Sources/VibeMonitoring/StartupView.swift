@@ -25,7 +25,7 @@ struct StartupSection: View {
             Picker("Start on", selection: $destination) {
                 ForEach(LaunchDestination.allCases.filter { value in
                     value == .last || store.visibleTabs.contains { $0.rawValue == value.rawValue } || destination == value
-                }, id: \.self) { Text($0.title).tag($0) }
+                }, id: \.self) { Text(LocalizedStringKey($0.title)).tag($0) }
             }
             Toggle("Reopen Dashboard if it was open", isOn: $restore)
             Toggle("Remember the selected project and usage period", isOn: $restoreProject)
@@ -68,11 +68,11 @@ private struct StartupNetwork: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Label(vpn.statusTitle, systemImage: vpn.state.symbol).fontWeight(.medium)
+                Label(LocalizedStringKey(vpn.statusTitle), systemImage: vpn.state.symbol).fontWeight(.medium)
                 Spacer()
                 Button("VPN settings…") { SettingsTab.vpn.open(openWindow) }
             }
-            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(LocalizedStringKey(detail)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 

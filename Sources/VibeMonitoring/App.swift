@@ -4,6 +4,7 @@ import VibeMonitoringCore
 
 @main
 struct VibeMonitoringApp: App {
+    @AppStorage(AppLanguage.key) private var language = AppLanguage.system
     @StateObject private var store: MonitorStore
     @StateObject private var menuBarLabel: MenuBarLabelModel
 
@@ -104,39 +105,47 @@ struct VibeMonitoringApp: App {
     var body: some Scene {
         MenuBarExtra {
             WhileWindowOpen { DashboardView(store: store, popover: true) }.frame(width: 440, height: 650)
+                .environment(\.locale, language.locale)
         } label: {
-            MenuBarLabel(model: menuBarLabel)
+            MenuBarLabel(model: menuBarLabel).environment(\.locale, language.locale)
         }
         .menuBarExtraStyle(.window)
 
         Window(store.isDemo ? "VibeMonitoring · Demo" : "VibeMonitoring", id: "dashboard") {
             WhileWindowOpen { DashboardView(store: store) }
                 .background { if !store.isDemo { DashboardPresence() } }.frame(minWidth: 420, minHeight: 360)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 980, height: 680)
 
-        Window("Development Center", id: "development") {
+        Window(language.string("Development Center"), id: "development") {
             WhileWindowOpen { DevelopmentCenter(store: store) }.frame(minWidth: 790, minHeight: 500)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 1020, height: 740)
 
-        Window("Agent diagnostics", id: "agent-diagnostics") {
+        Window(language.string("Agent diagnostics"), id: "agent-diagnostics") {
             WhileWindowOpen { AgentDiagnosticsView(store: store) }
                 .frame(minWidth: 500, minHeight: 420)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 560, height: 720)
 
-        Window("Agent worktrees", id: "worktrees") {
+        Window(language.string("Agent worktrees"), id: "worktrees") {
             WorktreesView(store: store.worktrees, monitor: store)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 700, height: 760)
 
-        Window("VPN routing", id: "vpn-routing") {
+        Window(language.string("VPN routing"), id: "vpn-routing") {
             VPNRoutingView(store: store.vpn)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 620, height: 760)
 
-        Window("VPN connection history", id: "vpn-history") {
+        Window(language.string("VPN connection history"), id: "vpn-history") {
             VPNHistoryView(activeTurns: store.activeCount, store: store.vpn)
+                .environment(\.locale, language.locale)
         }.defaultSize(width: 680, height: 720)
 
-        Window("VibeMonitoring Settings", id: "preferences") {
+        Window(language.string("VibeMonitoring Settings"), id: "preferences") {
             PreferencesView(store: store, control: store.control, worktrees: store.worktrees, load: store.load)
+                .environment(\.locale, language.locale)
         }.windowResizability(.contentSize)
     }
 }

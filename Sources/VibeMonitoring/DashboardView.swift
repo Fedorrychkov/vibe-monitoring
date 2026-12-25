@@ -277,6 +277,7 @@ struct DashboardView: View {
 
 /// Who waits, then who works. Everything else is one level down.
 private struct DashboardHeadline: View {
+    @Environment(\.locale) private var locale
     let sections: SessionSections
     let empty: Bool
 
@@ -288,20 +289,21 @@ private struct DashboardHeadline: View {
         }.lineLimit(1).accessibilityElement(children: .combine)
     }
 
-    private var title: String {
+    private var title: LocalizedStringKey {
         if empty { return "No agents yet" }
         if !sections.waiting.isEmpty { return sections.waiting.count == 1 ? "1 needs you" : "\(sections.waiting.count) need you" }
         return sections.working.isEmpty ? "Nothing needs you" : "\(sections.working.count) working"
     }
 
     private var details: String {
-        if empty { return "Watching local agent history" }
+        let ui = locale.interfaceLanguage
+        if empty { return ui.string("Watching local agent history") }
         var parts: [String] = []
-        if sections.waiting.isEmpty { parts.append(sections.working.isEmpty ? "No agents working" : "Nothing needs you") }
-        else { parts.append(sections.working.isEmpty ? "No others working" : "\(sections.working.count) working") }
-        if !sections.check.isEmpty { parts.append("\(sections.check.count) to check") }
+        if sections.waiting.isEmpty { parts.append(ui.string(sections.working.isEmpty ? "No agents working" : "Nothing needs you")) }
+        else { parts.append(sections.working.isEmpty ? ui.string("No others working") : ui.format("%lld working", sections.working.count)) }
+        if !sections.check.isEmpty { parts.append(ui.format("%lld to check", sections.check.count)) }
         let new = sections.newResults.count
-        if new > 0 { parts.append(new == 1 ? "1 new result" : "\(new) new results") }
+        if new > 0 { parts.append(new == 1 ? ui.string("1 new result") : ui.format("%lld new results", new)) }
         return parts.joined(separator: " · ")
     }
 }
@@ -334,7 +336,7 @@ private struct PanelMenu: View {
             Button("Settings…") { show("preferences") }
             Divider()
             Text(version)
-            Text(store.control.isActive ? "Agent replies are on" : "Agents are read only")
+            Text(LocalizedStringKey(store.control.isActive ? "Agent replies are on" : "Agents are read only"))
             Divider()
             if layout.layout.vpnAvailable {
                 Button("Quit · keep current network mode") { NSApp.terminate(nil) }
@@ -367,7 +369,7 @@ private struct NetworkBanner: View {
             HStack(spacing: 9) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundStyle(.red)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).fontWeight(.semibold)
+                    Text(LocalizedStringKey(title)).fontWeight(.semibold)
                     if let consequence { Text(consequence).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 4)
@@ -411,7 +413,7 @@ private struct PanelTabs: View {
                 Button { store.tab = tab } label: {
                     HStack(spacing: 5) {
                         Image(systemName: tab.icon)
-                        Text(tab.title).fontWeight(store.activeTab == tab ? .semibold : .regular)
+                        Text(LocalizedStringKey(tab.title)).fontWeight(store.activeTab == tab ? .semibold : .regular)
                         TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: tab)
                     }
                     .font(.system(size: 12)).foregroundStyle(store.activeTab == tab ? Color.indigo : .secondary)
@@ -473,6 +475,7 @@ private struct HiddenVPNAlert: View {
 
 /// The task, then who works on it and what it needs. Everything else opens on click.
 struct SessionRow: View {
+    @Environment(\.locale) private var locale
     enum Place { case project, lane }
 
     @Environment(\.openWindow) private var openWindow
@@ -581,31 +584,32 @@ struct SessionRow: View {
 
     private var context: String {
         let named = store.taskName(of: session) != nil
-        if place == .project { return named ? agentTitle : "No task name" }
+        if place == .project { return named ? agentTitle : locale.interfaceLanguage.string("No task name") }
         return named ? "\(projectTitle ?? session.projectName) · \(agentTitle)" : agentTitle
     }
 
     private var status: String {
+        let ui = locale.interfaceLanguage
         switch row.phase {
-        case .attention: return row.reason?.title ?? row.phase.title
-        case _ where row.mayNeedPermission: return "Quiet, may need permission"
+        case .attention: return ui.string(row.reason?.title ?? row.phase.title)
+        case _ where row.mayNeedPermission: return ui.string("Quiet, may need permission")
         case .completed:
             switch ci {
-            case .success: return "Finished, CI passed"
-            case .failure, .error: return "Finished, CI failed"
-            default: return "Finished, not checked"
+            case .success: return ui.string("Finished, CI passed")
+            case .failure, .error: return ui.string("Finished, CI failed")
+            default: return ui.string("Finished, not checked")
             }
         case .running:
-            var parts = ["Working"]
+            var parts = [ui.string("Working")]
             if session.activeSubagentCount > 0 {
-                parts.append(session.activeSubagentCount == 1 ? "1 subagent" : "\(session.activeSubagentCount) subagents")
+                parts.append(session.activeSubagentCount == 1 ? ui.string("1 subagent") : ui.format("%lld subagents", session.activeSubagentCount))
             }
             if let load, load.cpu >= 10 {
                 parts.append("\(load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)) of this Mac")
                 if let name = load.busiest.first { parts.append(name) }
             }
             return parts.joined(separator: " · ")
-        default: return row.phase.title
+        default: return ui.string(row.phase.title)
         }
     }
 
@@ -644,7 +648,7 @@ struct SessionRow: View {
                session.modelBreakdown.keys.contains(where: { $0 != "Unattributed" }) || canReadModels {
                 ModelUsageView(summary: UsageSummary([session]), title: "By model")
                 if canReadModels {
-                    Button(store.loadingModels == session.id ? "Reading journal…" : "Read full model breakdown") {
+                    Button(LocalizedStringKey(store.loadingModels == session.id ? "Reading journal…" : "Read full model breakdown")) {
                         store.loadEarlierModels([session.id])
                     }.buttonStyle(.plain).foregroundStyle(.tint).disabled(store.loadingModels != nil)
                         .help("Read earlier token records in this thread once. Large journals may take a while.")

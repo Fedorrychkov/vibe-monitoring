@@ -60,6 +60,7 @@ lock.write_bytes(plistlib.dumps({
     },
 }))
 PY
+cp -R Assets/en.lproj Assets/ru.lproj "$VPN_APP_DIR/Contents/Resources/"
 cp LICENSE "$VPN_APP_DIR/Contents/Resources/VibeMonitoring-LICENSE"
 cp Assets/AppIcon.icns "$VPN_APP_DIR/Contents/Resources/AppIcon.icns"
 cp THIRD_PARTY_NOTICES.md "$VPN_APP_DIR/Contents/Resources/THIRD_PARTY_NOTICES.md"

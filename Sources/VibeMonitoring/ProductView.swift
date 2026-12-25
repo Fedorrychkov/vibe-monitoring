@@ -90,6 +90,7 @@ final class ProductLibrary: ObservableObject {
 }
 
 struct ProductsView: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var store: MonitorStore
     @ObservedObject var library: ProductLibrary
     let openChat: () -> Void
@@ -138,7 +139,11 @@ struct ProductsView: View {
                                 ProductMark(name: product.name, size: 31)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(product.name).fontWeight(.medium).lineLimit(1)
-                                    Text(product.pipeline?.steps.first.map { "Next · " + $0.kind.rawValue } ?? (product.folders.count == 1 ? "1 folder" : "\(product.folders.count) folders"))
+                                    Group {
+                                        if let step = product.pipeline?.steps.first {
+                                            Text(locale.interfaceLanguage.string("Next · ") + locale.interfaceLanguage.string(step.kind.rawValue))
+                                        } else { Text("Folders: \(product.folders.count)") }
+                                    }
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -198,6 +203,7 @@ struct ProductsView: View {
 }
 
 private struct ProductDetail: View {
+    @Environment(\.locale) private var locale
     @ObservedObject var store: MonitorStore
     @ObservedObject var library: ProductLibrary
     let openChat: () -> Void
@@ -210,6 +216,9 @@ private struct ProductDetail: View {
     private var summary: String {
         func count(_ n: Int, _ noun: String) -> String {
             n == 1 ? "1 \(noun)" : "\(n) \(noun)s"
+        }
+        if locale.interfaceLanguage == .russian {
+            return AppLanguage.russian.format("Folders: %lld · Notes: %lld · Tools: %lld", product.folders.count, product.notes.count, product.tools?.count ?? 0)
         }
         let folders = count(product.folders.count, "folder")
         let notes = count(product.notes.count, "note")
@@ -255,7 +264,7 @@ private struct ProductDetail: View {
             HStack(spacing: 24) {
                 ForEach(["Overview", "Pipeline", "Harness", "Notes"], id: \.self) { item in
                     Button { page = item } label: {
-                        Text(item).fontWeight(item == page ? .semibold : .regular)
+                        Text(LocalizedStringKey(item)).fontWeight(item == page ? .semibold : .regular)
                             .foregroundStyle(item == page ? Color.indigo : .secondary)
                             .padding(.vertical, 11).contentShape(Rectangle())
                             .overlay(alignment: .bottom) {
@@ -334,27 +343,27 @@ private struct ProductDetail: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 12) {
-                Label(editingNote == nil ? "Keep project context" : "Edit note", systemImage: "note.text").font(.headline)
+                Label(LocalizedStringKey(editingNote == nil ? "Keep project context" : "Edit note"), systemImage: "note.text").font(.headline)
                 Text("Turn a note into a pipeline step, or attach your notes in Chat. Notes stay on this Mac until you choose to share them.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker("Kind", selection: $kind) {
-                    ForEach(ProductBook.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(ProductBook.Kind.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden()
                 Text("Example · " + noteExample).font(.callout).foregroundStyle(.indigo).fixedSize(horizontal: false, vertical: true)
-                TextField("Write a " + kind.rawValue.lowercased(), text: $text, axis: .vertical)
+                TextField("Write a note", text: $text, axis: .vertical)
                     .lineLimit(2...8).textFieldStyle(.plain).padding(10).background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                 HStack {
                     TextField("Source · name, issue or document", text: $source).textFieldStyle(.roundedBorder)
                     if editingNote != nil { Button("Cancel") { resetNote() }.buttonStyle(CenterButton()) }
-                    Button(editingNote == nil ? "Save note" : "Update", action: save).buttonStyle(CenterButton(primary: true)).disabled(!valid)
+                    Button(LocalizedStringKey(editingNote == nil ? "Save note" : "Update"), action: save).buttonStyle(CenterButton(primary: true)).disabled(!valid)
                 }
                 Text("Both fields are required. Keep secrets out of notes.").font(.caption).foregroundStyle(.secondary)
             }.padding(18).cardBackground()
             ForEach(product.notes) { note in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text(note.kind.rawValue).fontWeight(.semibold).foregroundStyle(.indigo)
-                        Text(note.created.formatted(.dateTime.day().month().year().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
+                        Text(LocalizedStringKey(note.kind.rawValue)).fontWeight(.semibold).foregroundStyle(.indigo)
+                        Text(note.created.formatted(.dateTime.day().month().year().locale(locale))).foregroundStyle(.secondary)
                         Spacer()
                         Button("Add as step") {
                             var flow = product.pipeline ?? ProductPipeline()
@@ -423,7 +432,7 @@ private struct ProductDetail: View {
         }.padding(16).cardBackground()
     }
 
-    private func metric(_ name: String, _ amount: String, color: Color = .primary) -> some View {
+    private func metric(_ name: LocalizedStringKey, _ amount: String, color: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name).foregroundStyle(.secondary).font(.caption)
             Text(amount).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit()
@@ -453,16 +462,16 @@ private struct ProductDetail: View {
                 if totals.isEmpty { Text("No matched responses in this snapshot.") }
                 else {
                     HStack(spacing: 20) {
-                        metric("Tokens", totals.reduce(0.0) { $0 + Double($1.tokens.total) }.formatted(.number.notation(.compactName).locale(Locale(identifier: "en_US"))))
+                        metric("Tokens", totals.reduce(0.0) { $0 + Double($1.tokens.total) }.formatted(.number.notation(.compactName).locale(locale)))
                         Divider()
                         metric("Responses", totals.reduce(0) { $0 + $1.responses }.formatted())
                         Divider()
-                        metric("API estimate", prices.isEmpty ? "—" : prices.reduce(0, +).formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))), color: .indigo)
+                        metric("API estimate", prices.isEmpty ? "—" : prices.reduce(0, +).formatted(.currency(code: "USD").locale(locale)), color: .indigo)
                     }.padding(.vertical, 4)
                     if history.skipped > 0 { Text("Some journals were skipped. Totals may be incomplete.").foregroundStyle(Color.attention) }
                     if totals.contains(where: { $0.unpriced > 0 }) { Text("Some tokens have no price.").foregroundStyle(Color.attention) }
                 }
-                Text("Matched local journals · " + history.checked.formatted(.dateTime.day().month().hour().minute().locale(Locale(identifier: "en_GB"))) + ". Shared repos count once per product.")
+                Text("Matched local journals · \(history.checked.formatted(.dateTime.day().month().hour().minute().locale(locale))). Shared repos count once per product.")
                     .foregroundStyle(.secondary).font(.caption)
             } else if store.historyProgress == nil { Text("Refresh to read local usage journals.").foregroundStyle(.secondary) }
         }.padding(16).cardBackground()
