@@ -9,15 +9,20 @@ public struct TaskWorktree: Sendable {
         case stale = "The branch, commit or worktree changed. Keep this diff for reference and start again."
         case storage = "Could not verify the private worktree. Check its folder in Finder."
         case git = "Git could not complete this operation. Check space, repository permissions and the worktree."
+        case large = "This change exceeds the 16 MiB local diff budget. Exclude generated files or split the task."
+        case unchanged = "The agent made no new text changes. Inspect the summary or refine the task."
         case limit = "Choose fewer or smaller text files. Requests can contain up to 64 KB."
         case path = "Choose regular text files inside the repository. Links, submodules and special paths are excluded."
         case patch = "The response is not a matching text patch for the selected files. Check the selection and retry."
         case conflict = "Git could not stage this patch cleanly. Inspect the destination before retrying."
         case inspect = "Git reported a write, but the result could not be verified. Inspect git diff --cached in the destination. The private copy was kept."
+        case verdict = "Reviewer returned no clear decision. Request a fresh review before accepting."
         case gate = "Run a passing test and review the current patch before accepting."
         public var errorDescription: String? { rawValue }
     }
 
+    // A memory guard for Git output, independent of the model's context.
+    static let diffBudget = 16 * 1024 * 1024
     private struct Record: Codable, Equatable, Sendable {
         let id: UUID
         let product: UUID
@@ -47,7 +52,7 @@ public struct TaskWorktree: Sendable {
             "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.untrackedCache=false",
             "-c", "core.protectHFS=true", "-c", "submodule.recurse=false", "-c", "gc.auto=0"] + args,
             timeout: 45, environment: environment, outputLimit: limit, isolated: true)
-        guard result.status != -2 else { throw Failure.limit }
+        guard result.status != -2 else { if limit >= diffBudget { throw Failure.large }; throw Failure.limit }
         guard result.status == 0, !result.timedOut else { throw Failure.git }
         guard !result.output.contains("\u{fffd}") else { throw Failure.path }
         return result.output
@@ -139,7 +144,7 @@ public struct TaskWorktree: Sendable {
     }
 
     public func request(paths: Set<String>, feedback: String) async throws -> String {
-        guard !paths.isEmpty, paths.count <= 12, paths.allSatisfy(Self.allowed) else { throw Failure.path }
+        guard !paths.isEmpty, paths.allSatisfy(Self.allowed) else { throw Failure.path }
         var body = """
         Implement the task below. Return ONLY a git unified diff against the supplied current files.
         Use diff --git a/path b/path, --- and +++ headers, @@ hunks with three context lines.
@@ -176,13 +181,18 @@ public struct TaskWorktree: Sendable {
     }
 
     public func snapshot() async throws -> ReviewSnapshot? {
+        try await snapshot(allowIgnored: false)
+    }
+
+    private func snapshot(allowIgnored: Bool) async throws -> ReviewSnapshot? {
+        let others = allowIgnored ? ["ls-files", "--others", "--exclude-standard", "-z"] : ["ls-files", "--others", "-z"]
         guard try await git(["rev-parse", "HEAD"]) == base + "\n",
               try await git(["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z"]).isEmpty,
-              try await git(["ls-files", "--others", "-z"]).isEmpty else { throw Failure.stale }
-        let raw = try await git(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "-z", base, "--"])
+              try await git(others).isEmpty else { throw Failure.stale }
+        let raw = try await git(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "-z", base, "--"], limit: Self.diffBudget)
         if raw.isEmpty { return nil }
         try Self.validateChanges(raw)
-        return try await ReviewSnapshot.read(folder: checkout.path, scope: .staged)
+        return try await ReviewSnapshot.read(folder: checkout.path, scope: .staged, task: true)
     }
 
     public func verify(_ expected: ReviewSnapshot?) async throws {
@@ -216,15 +226,50 @@ public struct TaskWorktree: Sendable {
             let diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index"]
             let raw = try await git(diff + ["--raw", "-z", oldTree, "--"], index: trial.path)
             try Self.validateChanges(raw, allowedPaths: paths)
-            let total = try await git(diff + ["-p", base, "--"], index: trial.path, limit: 42_000)
+            let total = try await git(diff + ["-p", base, "--"], index: trial.path, limit: Self.diffBudget)
             guard !total.isEmpty, !total.contains("\nBinary files "), !total.contains("\0") else { throw Failure.patch }
-            let delta = try await git(diff + ["-p", oldTree, "--"], index: trial.path, limit: 90_000)
+            let delta = try await git(diff + ["-p", oldTree, "--"], index: trial.path, limit: Self.diffBudget)
             try Data(delta.utf8).write(to: file)
             try await verify(previous)
             _ = try await git(["apply", "--index", "--whitespace=nowarn", file.path])
         } catch Failure.git { throw Failure.patch }
         guard let value = try await snapshot() else { throw Failure.patch }
         return value
+    }
+
+    /// Each agent gets a disposable worktree. Only validated Git text deltas
+    /// enter the durable task. A stopped agent cannot corrupt a prior pass.
+    func edit(previous: ReviewSnapshot?, operation: @Sendable (URL) async throws -> String) async throws -> (ReviewSnapshot, String) {
+        try await verify(previous)
+        let scratch = directory.appendingPathComponent(UUID().uuidString)
+        let fm = FileManager.default
+        defer { try? fm.removeItem(at: scratch) }
+        let draft = try await Self.create(root: scratch, product: product, source: source, goal: goal)
+        guard draft.base == base, draft.branch == branch else { throw Failure.stale }
+        let patch = scratch.appendingPathComponent("proposal.diff")
+        if let previous {
+            try Data(previous.patch.utf8).write(to: patch)
+            _ = try await draft.git(["apply", "--index", "--whitespace=nowarn", patch.path])
+        }
+        let before = try await draft.git(["write-tree"]).trimmingCharacters(in: .newlines)
+        let reply = try await operation(draft.checkout)
+        try Task.checkCancellation()
+        guard try await draft.git(["rev-parse", "HEAD"]) == base + "\n" else { throw Failure.stale }
+        _ = try await draft.git(["add", "--all", "--", "."])
+        let args = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index"]
+        let raw = try await draft.git(args + ["--raw", "-z", before, "--"], limit: Self.diffBudget)
+        guard !raw.isEmpty else { throw Failure.unchanged }
+        try Self.validateChanges(raw)
+        guard let proposal = try await draft.snapshot(allowIgnored: true) else { throw Failure.unchanged }
+        let delta = try await draft.git(args + ["-p", before, "--"], limit: 2 * Self.diffBudget)
+        try Data(delta.utf8).write(to: patch, options: .atomic)
+        try await verify(previous)
+        _ = try await git(["apply", "--index", "--whitespace=nowarn", patch.path])
+        // An applied result must be published even when Stop races with Git.
+        return try await Task.detached(priority: .utility) {
+            guard let actual = try await snapshot(), actual.fingerprint == proposal.fingerprint else { throw Failure.stale }
+            return (actual, reply)
+        }.value
     }
 
     func export(to location: URL, expected: ReviewSnapshot) async throws {

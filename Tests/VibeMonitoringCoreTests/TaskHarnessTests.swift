@@ -218,4 +218,122 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertEqual(try git("worktree", "list"), before)
         try next.discard()
     }
+
+    private actor Progress {
+        var events: [TaskAutomation.Update] = []
+        func record(_ event: TaskAutomation.Update) { events.append(event) }
+        var task: TaskHarness? { events.last?.task }
+    }
+
+    func testAutomationExploresManyFilesFixesTestsAndReviewsLargePatch() async throws {
+        let task = try await start()
+        let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 2)
+        let history = Progress()
+        try await plan.run(task: task, product: book, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+            let cwd = try XCTUnwrap(directory)
+            if reviewing {
+                XCTAssertTrue(input.contains("changes.diff"))
+                let diff = try String(contentsOf: cwd.appendingPathComponent("changes.diff"))
+                XCTAssertTrue(diff.contains("+after"))
+                XCTAssertGreaterThan(diff.utf8.count, 42_000)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: cwd.appendingPathComponent(".git").path))
+                return "REVIEWED\nLooks good."
+            }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: cwd.appendingPathComponent(".git").path))
+            let file = cwd.appendingPathComponent("name.txt")
+            let retry = input.contains("Tests failed")
+            XCTAssertEqual(try String(contentsOf: file), retry ? "almost\n" : "before\n")
+            try (retry ? "after\n" : "almost\n").write(to: file, atomically: true, encoding: .utf8)
+            if !retry {
+                for n in 0..<18 {
+                    try String(repeating: "text\n", count: 750).write(to: cwd.appendingPathComponent("data-\(n).txt"), atomically: true, encoding: .utf8)
+                }
+            }
+            return "Updated files"
+        }
+        let latest = await history.task
+        let result = try XCTUnwrap(latest)
+        XCTAssertTrue(result.ready)
+        XCTAssertEqual(try String(contentsOf: file), "before\n")
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+        let events = await history.events
+        XCTAssertEqual(events.last?.attempt, 2)
+        _ = try await result.accept(product: book, decision: "Verified")
+        XCTAssertEqual(try git("diff", "--cached", "--name-only").split(separator: "\n").count, 19)
+    }
+
+    func testAutomationRepairAfterReviewAndNoImplicitAcceptance() async throws {
+        let history = Progress()
+        let plan = TaskAutomation(agent: .claude, command: "sh test.sh", repairs: 1)
+        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+            if reviewing {
+                return input.contains("+more coverage") ? "REVIEWED" : "REQUEST_CHANGES\nMissing test"
+            }
+            let cwd = try XCTUnwrap(directory)
+            try "after\n".write(to: cwd.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+            if input.contains("Missing test") {
+                try "more coverage\n".write(to: cwd.appendingPathComponent("test.txt"), atomically: true, encoding: .utf8)
+            }
+            return "Implemented"
+        }
+        let events = await history.events
+        XCTAssertEqual(events.filter { $0.phase == .reviewing && $0.task.test?.passed == true && $0.task.review?.replies.isEmpty == true }.count, 2)
+        XCTAssertEqual(events.last?.task.ready, true)
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testAmbiguousReviewKeepsAcceptanceLocked() async throws {
+        let history = Progress()
+        let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 1)
+        do {
+            try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
+                if reviewing { return "Review incomplete. Unable to read patch." }
+                let folder = try XCTUnwrap(directory)
+                try "after\n".write(to: folder.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+                return "Changed label"
+            }
+            XCTFail()
+        } catch { XCTAssertEqual(error as? TaskWorktree.Failure, .verdict) }
+        let latest = await history.task
+        XCTAssertEqual(latest?.test?.passed, true)
+        XCTAssertEqual(latest?.ready, false)
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testAbortedEditingPreservesPriorSnapshot() async throws {
+        let task = try await reviewed()
+        let plan = TaskAutomation(agent: .team, command: "sh test.sh", repairs: 2)
+        do {
+            try await plan.run(task: task, product: book, authorize: {}, update: { _ in }) { _, directory, _ in
+                let cwd = try XCTUnwrap(directory)
+                try "interrupted".write(to: cwd.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+                throw CancellationError()
+            }
+            XCTFail()
+        } catch is CancellationError {}
+        try await task.work.verify(task.changes)
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testRepeatedFailureStopsAndCLIUsesRestrictedModes() async throws {
+        let history = Progress()
+        let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 99)
+        XCTAssertEqual(plan.repairs, 3)
+        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
+            XCTAssertFalse(reviewing)
+            let file = try XCTUnwrap(directory).appendingPathComponent("name.txt")
+            let prior = try String(contentsOf: file)
+            try (prior + "broken\n").write(to: file, atomically: true, encoding: .utf8)
+            return "Attempt"
+        }
+        let events = await history.events
+        XCTAssertEqual(events.last?.attempt, 2)
+        XCTAssertEqual(events.last?.task.ready, false)
+        XCTAssertTrue(LocalAssistant.codex.workspaceArguments(reviewing: false).contains("workspace-write"))
+        XCTAssertTrue(LocalAssistant.codex.workspaceArguments(reviewing: true).contains("read-only"))
+        for agent in [LocalAssistant.claude, .team] {
+            XCTAssertTrue(agent.workspaceArguments(reviewing: false).contains("--restricted"))
+            XCTAssertFalse(agent.workspaceArguments(reviewing: true).joined().contains("Edit"))
+        }
+    }
 }

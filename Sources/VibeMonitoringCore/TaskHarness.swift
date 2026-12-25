@@ -8,7 +8,7 @@ public struct TaskHarness: Sendable {
     public private(set) var changes: ReviewSnapshot?
     public private(set) var test: Check?
     public private(set) var review: ReviewHarness?
-    public var ready: Bool { test?.passed == true && review?.replies.isEmpty == false }
+    public var ready: Bool { test?.passed == true && review?.replies.isEmpty == false && review?.requestsChanges == false }
     public struct Check: Sendable {
         public let command: String
         public let status: Int32?
@@ -19,6 +19,11 @@ public struct TaskHarness: Sendable {
     public init(work: TaskWorktree) async throws {
         self.work = work
         changes = try await work.snapshot()
+    }
+
+    mutating func adopt(_ verified: ReviewSnapshot) {
+        changes = verified
+        invalidate()
     }
 
     public mutating func invalidate() {
@@ -76,7 +81,16 @@ public struct TaskHarness: Sendable {
         let names = Set(files)
         var commands: [String] = []
         if names.contains("Package.swift") { commands.append(swiftTest) }
-        if names.contains("package.json") { commands.append("npm test --offline") }
+        if names.contains("package.json") {
+            if names.contains("pnpm-lock.yaml") { commands.append("pnpm test") }
+            else if names.contains("yarn.lock") { commands.append("yarn test") }
+            else { commands.append("npm test --offline") }
+        }
+        if names.contains("scripts/test.sh") { commands.append("sh scripts/test.sh") }
+        if names.contains("test.sh") { commands.append("sh test.sh") }
+        if names.contains("gradlew") { commands.append("sh gradlew test --offline --max-workers=2") }
+        if names.contains("pom.xml") { commands.append("mvn -o test") }
+        if names.contains("pytest.ini") || names.contains("pyproject.toml") { commands.append("python3 -m pytest") }
         if names.contains("Cargo.toml") { commands.append("cargo test --offline -j 2") }
         if names.contains("go.mod") { commands.append("go test -p 2 ./...") }
         if names.contains("Makefile") { commands.append("make -j 2 test") }
