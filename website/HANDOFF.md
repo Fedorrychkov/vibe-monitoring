@@ -21,4 +21,4 @@
 
 ## Запуск
 
-В каталоге сайта используй Node 24, затем `npm ci` и `npm run dev`. Подробности в README.md. Добавляй материалы в `src/articles/ru` и `src/articles/en`. Публичный домен и проект Firebase для прототипа пока не выбраны.
+В каталоге сайта используй Node 24, затем `npm ci` и `npm run dev`. Подробности в README.md. Добавляй материалы в `src/articles/ru` и `src/articles/en`. Публичный сайт находится на https://vibemonitoring.web.app/. Изменения в website/ публикуются из main.

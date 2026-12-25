@@ -1,0 +1,73 @@
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ['website/**', '.github/workflows/website.yml']
+  pull_request:
+    branches: [main]
+    paths: ['website/**', '.github/workflows/website.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SITE_URL: https://vibemonitoring.web.app
+  ASTRO_TELEMETRY_DISABLED: '1'
+
+defaults:
+  run:
+    working-directory: website
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: website/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+      - run: npm run release:check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  publish:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency: firebase-hosting-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: website/.nvmrc
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm install --prefix "$RUNNER_TEMP/cli" --no-fund --no-audit firebase-tools@16.0.1
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          project_id: vibemonitoring
+          workload_identity_provider: projects/16230827531/locations/global/workloadIdentityPools/github-site/providers/main
+          service_account: github-hosting@vibemonitoring.iam.gserviceaccount.com
+      - name: Publish to Firebase Hosting
+        run: |
+          "$RUNNER_TEMP/cli/node_modules/.bin/firebase" deploy --only hosting --project vibemonitoring --non-interactive
+      - name: Verify the live site
+        run: |
+          curl -fsS --retry 3 "$SITE_URL/" | grep -F 'rel="canonical" href="https://vibemonitoring.web.app/"' >/dev/null
+          curl -fsS --retry 3 "$SITE_URL/sitemap.xml" | grep -F "$SITE_URL/en/" >/dev/null
+          test "$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$SITE_URL/no-such-page/")" = 404

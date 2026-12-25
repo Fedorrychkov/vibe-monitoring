@@ -37,9 +37,15 @@ Build and preview with the Firebase CLI via `npm run build && npm run emulate`. 
 Local builds use the loopback origin for absolute SEO links. For a production deployment set `SITE_URL` to the actual HTTPS origin with no path. The Firebase predeploy hook checks the setting and rebuilds before upload. Select the intended project explicitly.
 
 ```sh
-export SITE_URL="https://YOUR-SITE.web.app"
+export SITE_URL="https://vibemonitoring.web.app"
 npm run release:check
-firebase deploy --only hosting --project YOUR-PROJECT-ID
+firebase deploy --only hosting --project vibemonitoring
 ```
 
-Replace both placeholders before deploying. A custom domain, if used, should be the canonical origin. After deployment verify `robots.txt`, `sitemap.xml` and the canonical URLs at that origin.
+A custom domain, if used, should be the canonical origin. After deployment verify `robots.txt`, `sitemap.xml` and the canonical URLs at that origin.
+
+## Automatic publication
+
+The live site is [vibemonitoring.web.app](https://vibemonitoring.web.app/). Edit `website/` on a branch based on `main`. Pull requests to `main` build and check the site. A push to `main` changing the site or its workflow also publishes it. The Website workflow can be run manually from `main`. When publishing a new public app release, update `src/release.mjs` to match the public DMG before deploying.
+
+The publishing job uses GitHub OIDC with Google Workload Identity Federation. Only this repository's Website workflow on `main` can impersonate the dedicated Hosting deployer. No long-lived Google key is required. Only `dist/` is served.
