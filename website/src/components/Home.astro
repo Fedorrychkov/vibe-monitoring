@@ -1,0 +1,288 @@
+---
+import {
+  ArrowRight,
+  Sun,
+  Moon,
+  X,
+  ChevronRight,
+  ChevronDown,
+  Plus,
+  ArrowUpRight,
+  CirclePlay,
+  ShieldCheck,
+  FolderGit2,
+  ChartNoAxesColumn,
+  GitBranch,
+} from '@lucide/astro';
+import { repo, source, tag, channel } from '../release.mjs';
+import { root } from '../content';
+import Download from './Download.astro';
+import Widget from './Widget.astro';
+import Posts from './Posts.astro';
+import Mark from './Mark.astro';
+const { lang } = Astro.props,
+  ru = lang === 'ru',
+  base = root(lang);
+const t = (a: string, b: string) => (ru ? a : b);
+const steps = [
+  [
+    FolderGit2,
+    'current',
+    t('Чей сейчас ход?', 'Whose turn is it?'),
+    t(
+      'В Dashboard три колонки. Слева — вопросы и запросы разрешений, в центре — задачи в работе, справа — результаты для проверки. Выбери один проект, чтобы разобраться, что изменилось в его ветках.',
+      'Dashboard puts requests on the left, work in progress in the middle and results to review on the right. Pick a project to see what changed across branches.',
+    ),
+    'agent-sessions',
+  ],
+  [
+    ChartNoAxesColumn,
+    'usage',
+    t('Куда ушли токены?', 'Where did the tokens go?'),
+    t(
+      'Сравни модели и проекты за сегодня, 7 или 30 дней. Открой проект и посмотри, сколько токенов пришлось на ввод, кэш и ответ. Оценка по тарифам API помогает сравнивать задачи. Сумма в счёте за подписку может отличаться.',
+      'Compare models and projects today or over 7 or 30 days. Open a project to see input, cache and output tokens. API estimates let you compare tasks. Subscription charges can differ.',
+    ),
+    'token-costs',
+  ],
+  [
+    GitBranch,
+    'worktrees',
+    t('Что осталось проверить?', 'What needs a review?'),
+    t(
+      'Посмотри, в каких рабочих копиях Git есть изменения без коммита. Открой папку в редакторе. Подключи проверки GitHub для нужных репозиториев и сверь результат CI с локальным коммитом.',
+      'Find Git worktrees with uncommitted changes. Open the folder in your editor. Enable GitHub checks for individual repositories and compare CI with your local commit.',
+    ),
+    'github-checks',
+  ],
+] as const;
+const faq = ru
+  ? [
+      [
+        'Это действительно бесплатно?',
+        'Да. Приложение распространяется по лицензии MIT. Аккаунт VibeMonitoring не нужен. Подписки и запросы к AI-провайдерам оплачиваются отдельно по условиям каждого сервиса.',
+      ],
+      [
+        'Какие агенты поддерживаются?',
+        'Codex, Claude Code и Grok Build (Cursor). Есть интеграция с TeamClaude. Поддержка Gemini CLI, Qwen Code, OpenCode, Cline и Roo Code пока экспериментальная. Для наблюдения нужны локальные журналы.',
+      ],
+      [
+        'Можно увидеть точную стоимость работы?',
+        'В Usage есть оценка по тарифам API на основе локальных счётчиков. Модели без известной цены не входят в сумму. В локальных записях Cursor нет счётчиков токенов, поэтому для него стоимость не показывается.',
+      ],
+      [
+        'Обязательно включать VPN?',
+        'Нет. Мониторинг работает сразу после запуска. VPN и Network Lock экспериментальные. Для них macOS отдельно запросит разрешение на установку расширений.',
+      ],
+      [
+        'Как понять, что агент завис?',
+        'Открой меню сессии и выбери Diagnose session. Сравни время последней записи, загрузку процесса и доступность сервиса. Долгая сборка тоже может идти без новых записей. Сетевой тест запускается вручную.',
+      ],
+      [
+        'Какой Mac подойдёт?',
+        'Готовый DMG рассчитан на Apple silicon и macOS 13 Ventura или новее. Для установки Xcode не нужен. Если уже пользуешься встроенным VPN, сначала прочти инструкцию по обновлению на странице релиза.',
+      ],
+    ]
+  : [
+      [
+        'Is it really free?',
+        'Yes. The app is MIT licensed and requires no VibeMonitoring account. AI subscriptions and API calls are still billed by your providers.',
+      ],
+      [
+        'Which agents can I monitor?',
+        'Codex, Claude Code and Grok Build (Cursor), with a TeamClaude integration. Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code support is experimental. Monitoring requires local journals.',
+      ],
+      [
+        'Does Usage show my exact bill?',
+        'Usage estimates API costs from local token counters. Models without a known rate are excluded. Cursor has no token data in its local transcripts, so its cost is unavailable.',
+      ],
+      [
+        'Do I need the VPN?',
+        'No. The monitor works on its own. VPN and Network Lock are experimental extensions. Each requires separate installation and approval in macOS.',
+      ],
+      [
+        'How can I tell if a session is stuck?',
+        'Choose Diagnose session in the session menu. Compare the last journal entry with CPU load and service availability. A long build may be quiet. Network checks are manual.',
+      ],
+      [
+        'Will it run on my Mac?',
+        'The DMG supports Apple silicon Macs running macOS 13 Ventura or later. You can install it without Xcode. If you already use the built-in VPN, read the release page before updating.',
+      ],
+    ];
+---
+
+<section class="hero">
+  <div class="scene" aria-hidden="true">
+    <img
+      src="/dawn.webp"
+      srcset="/dawn-small.webp 800w, /dawn.webp 1672w"
+      sizes="100vw"
+      fetchpriority="high"
+      width="1672"
+      height="941"
+      alt=""
+    />
+  </div>
+  <div class="stars" aria-hidden="true"></div>
+  <div class="wrap stage">
+    <div class="copy">
+      <a class="badge" href={base + 'releases/'}>
+        <i></i>
+        {tag}
+        <span>·</span>
+        {channel}
+        <ChevronRight size={15} />
+      </a>
+      <h1>
+        {t('Все агенты.', 'Your agents.')}
+        <br />
+        <em>{t('Один взгляд.', 'One glance.')}</em>
+      </h1>
+      <p>
+        {t(
+          'Codex, Claude Code и Cursor в строке меню macOS. Сразу видно, кто работает, кто ждёт ответа и сколько токенов ушло на проект.',
+          'Codex, Claude Code and Cursor in your Mac menu bar. See who’s working, who needs you and how many tokens each project used.',
+        )}
+      </p>
+      <div class="calls">
+        <Download ru={ru} />
+        <a class="how" href="#features">
+          <CirclePlay size={21} />
+          {t('Как работает', 'How it works')}
+        </a>
+      </div>
+      <div class="fine">
+        {t('Бесплатно', 'Free')} <span>·</span> <a href={source}>Open source</a> <span>·</span> macOS 13+{' '}
+        <span>·</span> Apple silicon
+      </div>
+    </div>
+    <Widget ru={ru} />
+  </div>
+  <div class="light" hidden>
+    <button aria-pressed="true" aria-label={t('Дневная тема', 'Daylight')}>
+      <Sun size={18} />
+    </button>
+    <button aria-pressed="false" aria-label={t('Ночная тема', 'Night')}>
+      <Moon size={17} />
+    </button>
+  </div>
+  <a href="#features" class="scroll" aria-label={t('К возможностям', 'Explore features')}>
+    <ChevronDown size={25} />
+  </a>
+</section>
+<section class="wrap tour" id="features">
+  <div data-reveal>
+    <div class="kicker">{t('Возможности', 'Features')}</div>
+    <h2>{t('От проекта до коммита', 'From project to commit')}</h2>
+  </div>
+  <div class="walk">
+    <div class="shots">
+      {steps.map(([, pic, title], i) => (
+        <a
+          href={'/' + pic + '.png'}
+          class:list={{ selected: !i }}
+          data-slide={i}
+          aria-hidden={i ? 'true' : 'false'}
+        >
+          <img alt={title} src={'/' + pic + '.png'} loading="lazy" />
+          <span>
+            <ArrowUpRight size={15} />
+            {t('Увеличить', 'Enlarge')}
+          </span>
+        </a>
+      ))}
+    </div>
+    <div class="chapters">
+      {steps.map(([Icon, pic, title, text, slug], i) => (
+        <section class:list={{ selected: !i }} data-step={i}>
+          <Icon size={28} />
+          <h3>{title}</h3>
+          <p>{text}</p>
+          <a class="more" href={base + 'articles/' + slug + '/'}>
+            {t('Читать инструкцию', 'Read guide')} <ArrowRight size={17} />
+          </a>
+          <a class="inline-shot" href={'/' + pic + '.png'}>
+            <img alt={title} src={'/' + pic + '.png'} loading="lazy" />
+          </a>
+        </section>
+      ))}
+    </div>
+  </div>
+  <noscript>
+    <style>
+      .shots {
+        display: none;
+      }
+      .walk {
+        display: block;
+      }
+      .inline-shot {
+        display: block;
+      }
+      .chapters section {
+        opacity: 1;
+        min-height: auto;
+      }
+    </style>
+  </noscript>
+</section>
+<dialog id="zoom" aria-label={t('Скриншот приложения', 'App screenshot')}>
+  <button aria-label={t('Закрыть', 'Close')}>
+    <X />
+  </button>
+  <img alt="" />
+</dialog>
+<section class="local">
+  <div class="wrap" data-reveal>
+    <ShieldCheck size={42} />
+    <h2>{t('История остаётся на Mac', 'Your history stays on your Mac')}</h2>
+    <p>
+      {t(
+        'VibeMonitoring читает журналы, которые агенты уже сохраняют на компьютере. Базовый мониторинг работает локально. Подключения к GitHub, TeamClaude и Quickping настраиваешь ты.',
+        'VibeMonitoring reads the journals your agents already keep on this computer. Core monitoring runs locally. You choose whether to connect GitHub, TeamClaude and Quickping.',
+      )}
+    </p>
+    <a class="more" href={base + 'privacy/'}>
+      {t('Что читает приложение', 'How data is used')} <ArrowRight size={18} />
+    </a>
+  </div>
+</section>
+<section class="wrap guides">
+  <div class="row-title">
+    <h2>{t('Статьи', 'Articles')}</h2>
+    <a class="more" href={base + 'articles/'}>
+      {t('Все статьи', 'All articles')} <ArrowRight size={18} />
+    </a>
+  </div>
+  <Posts lang={lang} />
+</section>
+<section class="wrap faq" id="faq">
+  <h2>{t('Вопросы и ответы', 'FAQ')}</h2>
+  <div>
+    {faq.map(([q, a]) => (
+      <details name="faq">
+        <summary>
+          {q}
+          <Plus size={21} />
+        </summary>
+        <p>{a}</p>
+      </details>
+    ))}
+  </div>
+</section>
+<div class="closing">
+  <div class="wrap" data-reveal>
+    <img src="/pulse.svg" width="68" height="68" alt="" loading="lazy" />
+    <h2>{t('Попробуй на своём Mac', 'Try it on your Mac')}</h2>
+    <p>{t('Бесплатно. Открытый код. Без регистрации.', 'Free. Open source. No sign-up.')}</p>
+    <div class="calls">
+      <Download ru={ru} />
+      <a class="how" href={repo}>
+        <Mark /> GitHub <ArrowUpRight size={17} />
+      </a>
+    </div>
+    <a class="more" href={base + 'releases/'}>
+      {tag} · {channel} <ArrowRight size={17} />
+    </a>
+  </div>
+</div>

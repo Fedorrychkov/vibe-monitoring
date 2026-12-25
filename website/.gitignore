@@ -1,0 +1,7 @@
+.firebase/
+.firebaserc
+*-debug.log
+
+node_modules/
+.astro/
+dist/

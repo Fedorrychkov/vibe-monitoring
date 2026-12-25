@@ -1,0 +1,20 @@
+{
+  "name": "vibemonitoring-site",
+  "version": "0.5.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.23.4" },
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1",
+    "build": "astro build && node scripts/check.mjs",
+    "preview": "astro preview --host 127.0.0.1",
+    "emulate": "firebase emulators:start --only hosting --project demo-vibe-monitoring",
+    "release:check": "node scripts/release.mjs"
+  },
+  "dependencies": {
+    "astro": "7.5.3",
+    "@fontsource-variable/onest": "5.3.2",
+    "@lucide/astro": "1.96.0",
+    "simple-icons": "16.41.0"
+  }
+}

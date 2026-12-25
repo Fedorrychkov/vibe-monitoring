@@ -1,0 +1,21 @@
+---
+import { ArrowUpRight } from '@lucide/astro';
+import { root, posts } from '../content';
+const { lang, skip, limit } = Astro.props;
+---
+
+<div class="post-list">
+  {posts(lang)
+    .filter((p) => p.slug !== skip)
+    .slice(0, limit)
+    .map((p) => (
+      <a href={root(lang) + p.slug} data-reveal>
+        <small>{p.category}</small>
+        <div>
+          <h3>{p.title}</h3>
+          <p>{p.description}</p>
+        </div>
+        <ArrowUpRight />
+      </a>
+    ))}
+</div>

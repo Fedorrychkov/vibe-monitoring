@@ -1,0 +1,9 @@
+---
+import Mark from './Mark.astro';
+import { dmg } from '../release.mjs';
+---
+
+<a class="primary" href={dmg}>
+  <Mark name="apple" size={21} />
+  {Astro.props.ru ? 'Скачать для Mac' : 'Download for Mac'}
+</a>

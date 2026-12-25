@@ -1,0 +1,54 @@
+---
+import Site from '../layouts/Site.astro';
+import Home from '../components/Home.astro';
+import Inside from '../components/Inside.astro';
+import { routes, root } from '../content';
+import { version } from '../release.mjs';
+export const getStaticPaths = () =>
+  routes.map((r) => ({ params: { path: (root(r.lang) + r.slug).slice(1, -1) || undefined }, props: r }));
+const { lang, slug, post } = Astro.props;
+const ru = lang === 'ru';
+const page = {
+  '': ru
+    ? [
+        'VibeMonitoring — мониторинг AI-агентов для macOS',
+        'Бесплатное приложение с открытым кодом для Mac. Следи за сессиями Codex, Claude Code и Cursor, расходом токенов, статусом CI и нагрузкой на Mac.',
+      ]
+    : [
+        'VibeMonitoring — AI agent monitor for macOS',
+        'Free, open source Mac menu bar app for Codex, Claude Code and Cursor. Track sessions, project token costs, GitHub checks and CPU load.',
+      ],
+  'releases/': ru
+    ? [
+        'Скачать VibeMonitoring ' + version + ' для macOS',
+        'Последняя сборка VibeMonitoring для Apple silicon. Изменения, проверка DMG, установка на Mac и обновление VPN.',
+      ]
+    : [
+        'Download VibeMonitoring ' + version + ' for macOS',
+        'Download the latest Apple silicon build. Explore changes, verify the disk image, install the app and update optional VPN extensions.',
+      ],
+  'articles/': ru
+    ? [
+        'Статьи об AI-агентах на Mac — VibeMonitoring',
+        'Практические инструкции по мониторингу сессий, токенов и проверок GitHub на Mac.',
+      ]
+    : [
+        'Mac AI agent guides — VibeMonitoring',
+        'Practical guides to monitoring agent sessions, token costs and GitHub checks on macOS.',
+      ],
+  'privacy/': ru
+    ? [
+        'Как VibeMonitoring работает с данными',
+        'Какие данные VibeMonitoring читает на Mac и когда приложение обращается к внешним сервисам.',
+      ]
+    : [
+        'Privacy and local data — VibeMonitoring',
+        'Learn what VibeMonitoring reads on your Mac and which features connect to external services.',
+      ],
+}[slug];
+const [title, description] = post ? [post.title + ' — VibeMonitoring', post.description] : page!;
+---
+
+<Site {lang} {slug} {title} {description} {post}>
+  {slug === '' ? <Home {lang} /> : <Inside {lang} {slug} {post} />}
+</Site>
