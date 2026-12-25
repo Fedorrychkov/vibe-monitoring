@@ -13,7 +13,7 @@ const ru = lang === 'ru',
 const url = (path: string) => new URL(path, Astro.site).href;
 const canonical = url(home + slug);
 const alternate = translated(other, slug);
-const social = url('/share-' + lang + '.png');
+const social = url(post?.image || (slug === 'releases/' ? '/pipeline.png' : '/share-' + lang + '.png'));
 const base = { name: 'VibeMonitoring', url: url(home) };
 const schema = landing
   ? {

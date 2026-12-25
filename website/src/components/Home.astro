@@ -13,6 +13,7 @@ import {
   FolderGit2,
   ChartNoAxesColumn,
   GitBranch,
+  ListChecks,
 } from '@lucide/astro';
 import { repo, source, tag, channel } from '../release.mjs';
 import { root } from '../content';
@@ -34,6 +35,16 @@ const steps = [
       'Dashboard puts requests on the left, work in progress in the middle and results to review on the right. Pick a project to see what changed across branches.',
     ),
     'agent-sessions',
+  ],
+  [
+    ListChecks,
+    'pipeline',
+    t('Как проверить исправление?', 'How do I verify a fix?'),
+    t(
+      'Открой Dev Center и выбери Fix a bug. Запиши, как повторить ошибку, обсуди план с Codex или Claude Code и сохрани результат проверки. Шаги можно менять и использовать снова.',
+      'Choose Fix a bug in Dev Center. Record how to reproduce it, discuss a plan with Codex or Claude Code and save your retest result. Edit the steps and reuse them next time.',
+    ),
+    'dev-center-pipelines',
   ],
   [
     ChartNoAxesColumn,
@@ -235,11 +246,11 @@ const faq = ru
 <section class="local">
   <div class="wrap" data-reveal>
     <ShieldCheck size={42} />
-    <h2>{t('История остаётся на Mac', 'Your history stays on your Mac')}</h2>
+    <h2>{t('Локальный мониторинг на Mac', 'Local monitoring on your Mac')}</h2>
     <p>
       {t(
-        'VibeMonitoring читает журналы, которые агенты уже сохраняют на компьютере. Базовый мониторинг работает локально. Подключения к GitHub, TeamClaude и Quickping настраиваешь ты.',
-        'VibeMonitoring reads the journals your agents already keep on this computer. Core monitoring runs locally. You choose whether to connect GitHub, TeamClaude and Quickping.',
+        'VibeMonitoring читает журналы, которые агенты уже сохраняют на компьютере. Базовый мониторинг работает локально. Подключения к GitHub, TeamClaude и Quickping настраиваешь ты. В чате перед отправкой можно проверить, что получит агент.',
+        'VibeMonitoring reads the journals your agents already keep on this computer. Core monitoring runs locally. You choose whether to connect GitHub, TeamClaude and Quickping. In Chat, review what goes to your agent before sending.',
       )}
     </p>
     <a class="more" href={base + 'privacy/'}>
