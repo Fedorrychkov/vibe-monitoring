@@ -104,6 +104,7 @@ final class MonitorStore: ObservableObject {
                 control.start()
                 observeSleep()
                 NotificationRouter.selectSession = { [weak self] identity in
+                    if identity != nil { self?.tab = .work }
                     self?.focusedSession = identity.map { SessionFocus(identity: $0) }
                 }
                 if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }
@@ -240,7 +241,7 @@ final class MonitorStore: ObservableObject {
     }
 
     var sections: SessionSections {
-        SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished, seen: seen,
+        SessionSections(sessions: snapshot.sessions, layout: layout.layout, agent: agentFilter, showFinished: showFinished, seen: seen, expanded: layout.openSessions,
                         // With the hook, requests are known exactly and there is nothing to guess.
                         mayNeedPermission: { !control.claudeConnected && $0.mayNeedPermission(load: load.report?.sessions[$0.identity]) },
                         reason: { control.reason(for: $0) ?? $0.attention },

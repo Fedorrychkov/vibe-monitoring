@@ -32,6 +32,9 @@ struct DashboardView: View {
     @State private var dashboardID = UUID()
     @State private var customizing = false
     @State private var selection: String?
+    @State private var stepIDs: [String] = []
+    @ObservedObject private var worktrees: WorktreeStore
+    @ObservedObject private var vpn: VPNStore
     @State private var project: String?
     var popover = false
 
@@ -41,6 +44,8 @@ struct DashboardView: View {
         _project = State(initialValue: project)
         layout = store.layout
         control = store.control
+        worktrees = store.worktrees
+        vpn = store.vpn
     }
 
     var body: some View {
@@ -57,14 +62,13 @@ struct DashboardView: View {
                     .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
                     .padding(.horizontal, 20).padding(.bottom, 10)
             }
-            if store.activeTab != .network { NetworkBanner(store: store.vpn) { store.tab = .network } }
+            if store.activeTab != .network { NetworkBanner(store: vpn, activeTurns: store.activeCount) { customizing = false; store.tab = .network } }
             if customizing {
                 LayoutEditor(store: layout)
-                    .onChange(of: layout.guide?.id) { if $0 != nil { customizing = false } }
             } else {
                 GeometryReader { space in
                     if !popover, space.size.width >= 760 {
-                        WideDashboard(store: store, layout: layout, sections: list, project: $project, selection: selection,
+                        WideDashboard(store: store, layout: layout, github: store.github, sections: list, project: $project, selection: selection,
                                       cards: { cards(sections) }, block: { tab in blocks(tab, sections: list) })
                     } else {
                         VStack(spacing: 0) {
@@ -78,8 +82,21 @@ struct DashboardView: View {
         .frame(minWidth: 420, idealWidth: 440, maxWidth: .infinity)
         .frame(height: popover ? 650 : nil)
         .background(PanelKeys { key in handle(key, sections: list) })
+        .onPreferenceChange(PanelRows.self) { ids in
+            stepIDs = ids
+            if let selection, !ids.contains(selection) { self.selection = nil }
+        }
+        .onChange(of: project) { _ in selection = nil }
+        .onChange(of: store.activeTab) { _ in selection = nil }
+        .onChange(of: layout.guide?.id) { id in
+            guard id != nil else { return }
+            customizing = false
+            selection = nil
+            store.tab = .work
+        }
         .onChange(of: store.focusedSession?.id) { id in
             guard id != nil else { return }
+            selection = nil
             customizing = false
             project = nil
             store.tab = .work
@@ -100,10 +117,10 @@ struct DashboardView: View {
                 }.padding(.horizontal, 20).padding(.bottom, 16)
             }
             .onChange(of: layout.guide?.id) { id in
-                if let id { store.tab = .work; DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
+                if let id { DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
             }
             .onChange(of: store.focusedSession?.id) { id in
-                if let id { reader.scrollTo(id, anchor: .top) }
+                if let id { DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
             }
             .onChange(of: selection) { id in if let id { reader.scrollTo(id) } }
         }
@@ -207,12 +224,6 @@ struct DashboardView: View {
 
     private func openDashboard() { NSApp.activate(ignoringOtherApps: true); openWindow(id: "dashboard") }
 
-    /// Rows worth stepping through, in the order the projects show them.
-    private func steps(_ sections: SessionSections) -> [SessionSections.Row] {
-        store.projects(sections).flatMap { $0.checkouts.flatMap(\.rows) }
-            .filter { $0.phase == .attention || $0.phase == .running || $0.isCheck || $0.isNew }
-    }
-
     private func handle(_ key: PanelKey, sections: SessionSections) -> Bool {
         switch key {
         case .dashboard:
@@ -221,6 +232,7 @@ struct DashboardView: View {
         case .tab(let number):
             let tabs = store.visibleTabs
             guard tabs.indices.contains(number - 1) else { return false }
+            customizing = false
             store.tab = tabs[number - 1]
             return true
         case .back:
@@ -231,8 +243,8 @@ struct DashboardView: View {
             else { return false }
             return true
         case .up, .down:
-            guard store.activeTab == .work, !customizing else { return false }
-            let ids = steps(sections).map(\.id)
+            guard store.activeTab == .work, !customizing, layout.layout.isVisible(.agents) else { return false }
+            let ids = stepIDs
             guard !ids.isEmpty else { return false }
             var step = 1
             if case .up = key { step = -1 }
@@ -240,7 +252,9 @@ struct DashboardView: View {
             selection = ids[current.map { min(max(0, $0 + step), ids.count - 1) } ?? (step > 0 ? 0 : ids.count - 1)]
             return true
         case .open:
-            guard store.activeTab == .work, let selection, let row = sections.visibleRow(for: selection) else { return false }
+            guard store.activeTab == .work, !customizing, layout.layout.isVisible(.agents),
+                  let selection, stepIDs.contains(selection), let row = sections.visibleRow(for: selection),
+                  row.isActionable else { return false }
             store.open(row.session)
             return true
         }
@@ -330,6 +344,7 @@ private struct PanelMenu: View {
 /// One strip on every tab except Network: what happened to the connection and one thing to do about it.
 private struct NetworkBanner: View {
     @ObservedObject var store: VPNStore
+    let activeTurns: Int
     let details: () -> Void
 
     var body: some View {
@@ -342,7 +357,7 @@ private struct NetworkBanner: View {
                 }
                 Spacer(minLength: 4)
                 if case .suggest(let node, _) = store.failover {
-                    Button("Switch server") { store.acceptFailoverSuggestion() }.help("Switch to \(store.nodeName(node))")
+                    Button("Switch server") { store.confirmFailover(to: node, activeTurns: activeTurns) }.help("Switch to \(store.nodeName(node))")
                 }
                 Button("Details", action: details)
             }
@@ -450,6 +465,7 @@ struct SessionRow: View {
 
     var inspector = false
     var place = Place.lane
+    var projectTitle: String?
     /// Result of the checks for the commit this checkout is on; nil when unknown or not asked for.
     var ci: GitHubReport.Checks?
     var selected = false
@@ -501,6 +517,7 @@ struct SessionRow: View {
         .background(selected ? Color.indigo.opacity(0.13) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .padding(.horizontal, -6)
         .contextMenu { actions }
+        .preference(key: PanelRows.self, value: !inspector && row.isActionable ? [row.id] : [])
         .id(row.id)
     }
 
@@ -515,6 +532,7 @@ struct SessionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).help(title)
+                    if passed && row.isNew { Circle().fill(Color.indigo).frame(width: 6, height: 6).accessibilityHidden(true) }
                     if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
                     Spacer(minLength: 4)
                     if let date = shownDate {
@@ -539,13 +557,13 @@ struct SessionRow: View {
 
     private var title: String {
         if let name = store.taskName(of: session) { return name }
-        return place == .project ? "\(agentTitle) \(session.shortID)" : session.projectName
+        return place == .project ? "\(agentTitle) \(session.shortID)" : (projectTitle ?? session.projectName)
     }
 
     private var context: String {
         let named = store.taskName(of: session) != nil
         if place == .project { return named ? agentTitle : "No task name" }
-        return named ? "\(session.projectName) · \(agentTitle)" : agentTitle
+        return named ? "\(projectTitle ?? session.projectName) · \(agentTitle)" : agentTitle
     }
 
     private var status: String {

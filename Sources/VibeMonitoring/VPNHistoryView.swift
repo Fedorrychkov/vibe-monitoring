@@ -25,6 +25,7 @@ extension VPNStability.Level {
 
 /// Banner for the popover: unstable network, a suggested server, or both.
 struct VPNStabilityBanner: View {
+    let activeTurns: Int
     @ObservedObject var store: VPNStore
 
     var body: some View {
@@ -35,7 +36,7 @@ struct VPNStabilityBanner: View {
             }
         case .suggest(let node, let reason):
             banner(color: .red, symbol: "bolt.horizontal.circle.fill", title: "Server is not responding", text: reason) {
-                Button("Switch to \(store.nodeName(node))") { store.acceptFailoverSuggestion() }
+                Button("Switch to \(store.nodeName(node))") { store.confirmFailover(to: node, activeTurns: activeTurns) }
                 Button("Dismiss") { store.dismissFailover() }.buttonStyle(.borderless)
             }
         default:
@@ -86,6 +87,7 @@ struct VPNHealthStrip: View {
 }
 
 struct VPNHistoryView: View {
+    var activeTurns: Int = 0
     @ObservedObject var store: VPNStore
     @State private var span: TimeInterval = 3_600
     @State private var server: String?
@@ -103,7 +105,7 @@ struct VPNHistoryView: View {
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            VPNStabilityBanner(store: store)
+            VPNStabilityBanner(activeTurns: activeTurns, store: store)
             HStack {
                 Picker("Period", selection: $span) {
                     Text("1 hour").tag(3_600.0)

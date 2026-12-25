@@ -13,7 +13,7 @@ public struct SessionProject: Identifiable, Sendable {
         public func previewRows(recentLimit: Int, workingLimit: Int = .max) -> [SessionSections.Row] {
             var remaining = recentLimit, working = workingLimit
             return rows.filter { row in
-                if row.isPinned || row.isNew || row.isCheck || row.phase == .attention { return true }
+                if row.isExpanded || row.isPinned || row.isNew || row.isCheck || row.phase == .attention { return true }
                 if row.phase == .running { working -= 1; return working >= 0 }
                 guard remaining > 0 else { return false }
                 remaining -= 1
@@ -21,6 +21,9 @@ public struct SessionProject: Identifiable, Sendable {
             }
         }
     }
+
+    public var rows: [SessionSections.Row] { checkouts.flatMap(\.rows) }
+    public var isQuiet: Bool { !checkouts.contains { $0.rows.contains { $0.isPinned || $0.isExpanded || $0.isActionable } } }
 
     public let id: String
     public let path: String?

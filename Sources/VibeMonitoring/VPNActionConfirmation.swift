@@ -1,5 +1,15 @@
 import AppKit
 
+extension VPNStore {
+    func confirmFailover(to node: String, activeTurns: Int) {
+        VPNActionConfirmation.perform("Switch to \(nodeName(node))", activeTurns: activeTurns) {
+            // The suggested node can change while the confirmation is on screen.
+            guard case .suggest(let current, _) = failover, current == node else { return }
+            acceptFailoverSuggestion()
+        }
+    }
+}
+
 @MainActor
 enum VPNActionConfirmation {
     static func perform(_ title: String, direct: Bool = false, warning: String? = nil, activeTurns: Int, action: () -> Void) {

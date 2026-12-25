@@ -196,7 +196,10 @@ public struct SessionSections: Sendable {
         /// A finished turn the user has not looked at.
         public var isNew = false
         public var id: String { session.identity }
-        public var isCheck: Bool { mayNeedPermission || phase == .stale }
+        /// Only recent silent turns need checking. Older ones belong to history.
+        public fileprivate(set) var isCheck = false
+        public fileprivate(set) var isExpanded = false
+        public var isActionable: Bool { phase == .attention || phase == .running || isCheck || isNew }
     }
 
     public var waiting: [Row] = []
@@ -216,7 +219,7 @@ public struct SessionSections: Sendable {
     static let silentWindow: TimeInterval = 3_600
 
     public init(sessions: [CodexSession], layout: DashboardLayout = DashboardLayout(), agent: AgentKind? = nil,
-                showFinished: Bool = true, seen: SeenTurns? = nil, now: Date = Date(),
+                showFinished: Bool = true, seen: SeenTurns? = nil, expanded: Set<String> = [], now: Date = Date(),
                 mayNeedPermission: (CodexSession) -> Bool = { _ in false },
                 reason: (CodexSession) -> AttentionReason? = { $0.attention },
                 phase: (CodexSession) -> SessionPhase) {
@@ -233,18 +236,20 @@ public struct SessionSections: Sendable {
                 continue
             }
             var row = Row(session: session, phase: shown, isPinned: keys.contains(where: layout.pinned.contains))
+            row.isExpanded = expanded.contains(row.id)
             switch shown {
             case .attention:
                 row.reason = reason(session)
                 waiting.append(row)
             case .running, .stale:
                 row.mayNeedPermission = mayNeedPermission(session)
-                if row.mayNeedPermission || shown == .stale && now.timeIntervalSince(date(session)) < Self.silentWindow { check.append(row) }
+                row.isCheck = row.mayNeedPermission || shown == .stale && now.timeIntervalSince(date(session)) < Self.silentWindow
+                if row.isCheck { check.append(row) }
                 else if shown == .running { working.append(row) }
                 else { recent.append(row) }
             case .completed:
                 row.isNew = seen?.isNew(session) ?? false
-                if showFinished || row.isNew { recent.append(row) }
+                if showFinished || row.isNew || row.isExpanded { recent.append(row) }
             case .interrupted, .unknown: recent.append(row)
             }
         }
@@ -264,7 +269,9 @@ public struct SessionSections: Sendable {
         check.sort(by: steady)
         recent.sort { lhs, rhs in
             if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
-            if lhs.isNew != rhs.isNew { return lhs.isNew }
+            // Reading a result clears its badge without moving the open details into history.
+            let leftOpen = lhs.isNew || lhs.isExpanded, rightOpen = rhs.isNew || rhs.isExpanded
+            if leftOpen != rightOpen { return leftOpen }
             let left = date(lhs.session), right = date(rhs.session)
             return left != right ? left > right : lhs.id < rhs.id
         }

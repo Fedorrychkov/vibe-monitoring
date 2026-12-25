@@ -43,6 +43,7 @@ struct PreferencesView: View {
                     DashboardShortcutPicker(demo: store.isDemo)
                     LabeledContent("Open the dashboard from any app.") {
                         Button("Show guide") {
+                            store.tab = .work
                             store.layout.showGuide()
                             openWindow(id: "dashboard")
                         }

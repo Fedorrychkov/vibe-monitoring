@@ -123,7 +123,7 @@ struct VibeMonitoringApp: App {
         }.defaultSize(width: 620, height: 760)
 
         Window("VPN connection history", id: "vpn-history") {
-            VPNHistoryView(store: store.vpn)
+            VPNHistoryView(activeTurns: store.activeCount, store: store.vpn)
         }.defaultSize(width: 680, height: 720)
 
         Window("VibeMonitoring Settings", id: "preferences") {

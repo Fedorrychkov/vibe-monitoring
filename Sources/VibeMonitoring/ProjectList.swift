@@ -5,8 +5,6 @@ extension SessionProject {
     func count(_ phase: SessionPhase) -> Int { checkouts.reduce(0) { $0 + $1.rows.filter { $0.phase == phase && !$0.isCheck }.count } }
     var checkCount: Int { checkouts.reduce(0) { $0 + $1.rows.filter(\.isCheck).count } }
     var newCount: Int { checkouts.reduce(0) { $0 + $1.rows.filter(\.isNew).count } }
-    /// Nothing to do, nothing running, nothing new: only history.
-    var isQuiet: Bool { !checkouts.contains { $0.rows.contains { $0.isPinned || $0.isNew || $0.isCheck || $0.phase == .attention || $0.phase == .running } } }
 }
 
 extension MonitorStore {

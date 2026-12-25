@@ -16,7 +16,7 @@ struct WorkBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            WorkBar(store: store, layout: layout, sections: sections, customize: customize)
+            WorkBar(store: store, sections: sections, results: sections.newResults, customize: customize)
             if store.snapshot.sessions.isEmpty {
                 NoAgents(store: store)
             } else {
@@ -41,8 +41,8 @@ struct WorkBlock: View {
 /// Filter, unseen results and hidden sessions, shared by the panel and the wide dashboard.
 struct WorkBar: View {
     @ObservedObject var store: MonitorStore
-    @ObservedObject var layout: DashboardLayoutStore
     let sections: SessionSections
+    let results: [SessionSections.Row]
     let customize: () -> Void
 
     var body: some View {
@@ -51,7 +51,7 @@ struct WorkBar: View {
                 Button { store.agentFilter = nil } label: { Label("Only \(agent.title)", systemImage: "xmark.circle.fill") }
                     .help("Show all agents")
             }
-            let new = sections.newResults
+            let new = results
             if !new.isEmpty {
                 Button(new.count == 1 ? "Mark 1 result as seen" : "Mark \(new.count) results as seen") { store.markSeen(new.map(\.session)) }
                     .help("They stay in the list. A session is new again when its agent finishes another turn.")
@@ -113,6 +113,7 @@ private struct NoAgents: View {
 struct WideDashboard<Cards: View, Blocks: View>: View {
     @ObservedObject var store: MonitorStore
     @ObservedObject var layout: DashboardLayoutStore
+    @ObservedObject var github: GitHubStore
     let sections: SessionSections
     @Binding var project: String?
     let selection: String?
@@ -120,7 +121,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     @ViewBuilder let block: (DashboardTab) -> Blocks
 
     var body: some View {
-        let projects = store.projects(sections)
+        let projects = layout.layout.isVisible(.agents) ? store.projects(sections) : []
         let current = projects.first { $0.id == project }
         HStack(spacing: 0) {
             sidebar(projects)
@@ -132,8 +133,11 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                             cards()
                             if store.snapshot.sessions.isEmpty || !layout.layout.isVisible(.agents) {
                                 block(.work)
+                            } else if project != nil && current == nil {
+                                Text("No sessions for this project match the current filters.").foregroundStyle(.secondary)
+                                Button("All projects") { project = nil }
                             } else {
-                                work(current)
+                                work(current, projects: projects)
                                 if current == nil, layout.layout.isVisible(.worktrees) { WorktreeSummaryCard(store: store.worktrees) }
                             }
                         } else {
@@ -142,6 +146,12 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                     }
                     .padding(16).frame(maxWidth: store.activeTab == .work ? .infinity : 640, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .onChange(of: layout.guide?.id) { id in
+                    if let id { DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
+                }
+                .onChange(of: store.focusedSession?.id) { id in
+                    if let id { DispatchQueue.main.async { reader.scrollTo(id, anchor: .top) } }
                 }
                 .onChange(of: selection) { if let id = $0 { reader.scrollTo(id) } }
             }
@@ -183,25 +193,43 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    @ViewBuilder private func work(_ current: SessionProject?) -> some View {
-        WorkBar(store: store, layout: layout, sections: sections) { SettingsTab.panel.open(openWindow) }
+    private struct RowContext {
+        let title: String
+        let checks: GitHubReport.Checks?
+    }
+
+    /// Keep the resolved repository name and exact checkout even in All projects.
+    private func rowContexts(_ projects: [SessionProject]) -> [String: RowContext] {
+        var result: [String: RowContext] = [:]
+        for project in projects {
+            for checkout in project.checkouts {
+                let info = RowContext(title: project.title, checks: store.checks(project, checkout))
+                for row in checkout.rows { result[row.id] = info }
+            }
+        }
+        return result
+    }
+
+    @ViewBuilder private func work(_ current: SessionProject?, projects: [SessionProject]) -> some View {
+        let context = rowContexts(current.map { [$0] } ?? projects)
+        let rows = current?.rows ?? sections.all
+        WorkBar(store: store, sections: sections, results: rows.filter(\.isNew)) { SettingsTab.panel.open(openWindow) }
         if let current {
             Text(current.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
-            ProjectBranches(project: current, store: store, github: store.github)
+            ProjectBranches(project: current, store: store, github: github)
         }
-        let rows = current.map { $0.checkouts.flatMap(\.rows) } ?? sections.all
         let review = rows.filter { !($0.phase == .attention || $0.isCheck || $0.phase == .running) }
         HStack(alignment: .top, spacing: 12) {
-            lane("Your turn", rows.filter { $0.phase == .attention || $0.isCheck }, color: .attention, empty: "Nothing needs you", current: current)
-            lane("Agent's turn", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", current: current)
-            lane("To review", review, color: .good, empty: "No results yet", current: current)
+            lane("Your turn", rows.filter { $0.phase == .attention || $0.isCheck }, color: .attention, empty: "Nothing needs you", context: context)
+            lane("Agent's turn", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", context: context)
+            lane("To review", review, color: .good, empty: "No results yet", context: context)
         }
     }
 
     @Environment(\.openWindow) private var openWindow
     @State private var longLanes: Set<String> = []
 
-    private func lane(_ title: String, _ rows: [SessionSections.Row], color: Color, empty: String, current: SessionProject?) -> some View {
+    private func lane(_ title: String, _ rows: [SessionSections.Row], color: Color, empty: String, context: [String: RowContext]) -> some View {
         let limit = 12
         let all = longLanes.contains(title)
         return VStack(alignment: .leading, spacing: 4) {
@@ -213,7 +241,8 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
             if rows.isEmpty { Text(empty).font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
             ForEach(all ? rows : Array(rows.prefix(limit))) { row in
                 SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control,
-                           place: .lane, ci: ci(row, in: current), selected: selection == row.id)
+                           place: .lane, projectTitle: context[row.id]?.title, ci: context[row.id]?.checks,
+                           selected: selection == row.id)
             }
             if rows.count > limit {
                 Button(all ? "Show fewer" : "Show \(rows.count - limit) more") { longLanes.formSymmetricDifference([title]) }
@@ -221,10 +250,5 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
             }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .topLeading).cardBackground()
-    }
-
-    private func ci(_ row: SessionSections.Row, in project: SessionProject?) -> GitHubReport.Checks? {
-        guard let project, let checkout = project.checkouts.first(where: { $0.rows.contains { $0.id == row.id } }) else { return nil }
-        return store.checks(project, checkout)
     }
 }

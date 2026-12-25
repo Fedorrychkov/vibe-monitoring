@@ -103,7 +103,7 @@ struct VPNView: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("Protection details")
-            VPNStabilityBanner(store: store)
+            VPNStabilityBanner(activeTurns: activeTurns, store: store)
             // Expanded controls already show it.
             if !expanded, let issue = store.issue ?? store.networkLock.issue {
                 Text(issue).font(.caption).foregroundStyle(Color.attention).lineLimit(2)

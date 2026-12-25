@@ -23,10 +23,15 @@ public actor CodexThreadNames {
         let next = Version(path: url.path, size: (attributes[.size] as? NSNumber)?.uint64Value ?? 0,
                            modified: attributes[.modificationDate] as? Date ?? .distantPast,
                            inode: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0)
-        guard next != version, let handle = try? FileHandle(forReadingFrom: url) else { return names }
+        guard next != version else { return names }
+        // Never reuse another home's titles after a failed read or a truncated index.
+        names = [:]
+        version = nil
+        guard next.size > 0 else { version = next; return [:] }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [:] }
         defer { try? handle.close() }
         let start = next.size > Self.tailBytes ? next.size - Self.tailBytes : 0
-        guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(Self.tailBytes)) else { return names }
+        guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: Int(Self.tailBytes)) else { return [:] }
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
         if start > 0, !lines.isEmpty { lines.removeFirst() }
         var result: [String: String] = [:]

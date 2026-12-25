@@ -137,11 +137,61 @@ final class WaitingAndTitlesTests: XCTestCase {
         try handle.close()
         let second = await names.read(home: home)
         XCTAssertEqual(second["b"], "Renamed")
+        try Data().write(to: file)
+        let empty = await names.read(home: home)
+        XCTAssertTrue(empty.isEmpty, "a truncated index invalidates all previous titles")
+        try Data(#"{"id":"a","thread_name":"Restored"}"#.utf8).write(to: file)
+        let restored = await names.read(home: home)
+        XCTAssertEqual(restored, ["a": "Restored"])
         let real = home.appendingPathComponent("real")
         try FileManager.default.moveItem(at: file, to: real)
         try FileManager.default.createSymbolicLink(at: file, withDestinationURL: real)
         let linked = await names.read(home: home)
         XCTAssertTrue(linked.isEmpty)
+    }
+
+    func testOldSilentTurnStaysOutOfYourTurn() {
+        var value = CodexSession(id: "old")
+        value.lastActivity = start
+        let now = start.addingTimeInterval(SessionSections.silentWindow)
+        let history = SessionSections(sessions: [value], now: now) { _ in .stale }
+        XCTAssertEqual(history.recent.count, 1)
+        XCTAssertFalse(history.recent[0].isCheck)
+        XCTAssertEqual(history.projects(in: nil).first?.isQuiet, true)
+        let fresh = SessionSections(sessions: [value], now: now.addingTimeInterval(-1)) { _ in .stale }
+        XCTAssertEqual(fresh.check.first?.isCheck, true)
+        XCTAssertEqual(fresh.projects(in: nil).first?.isQuiet, false)
+    }
+
+    func testOpenResultSurvivesMarkingSeenUntilCollapsed() throws {
+        var result = CodexSession(id: "result")
+        result.phase = .completed
+        result.stateChangedAt = start
+        var seen = SeenTurns(since: start.addingTimeInterval(-1))
+        seen.mark([result])
+        let reading = SessionSections(sessions: [result], showFinished: false, seen: seen, expanded: [result.identity]) { $0.phase }
+        XCTAssertTrue(reading.newResults.isEmpty)
+        let project = try XCTUnwrap(reading.projects(in: nil).first)
+        XCTAssertFalse(project.isQuiet)
+        XCTAssertEqual(project.checkouts.first?.previewRows(recentLimit: 0).first?.id, result.identity)
+        XCTAssertFalse(project.rows.contains(where: \.isActionable))
+        let collapsed = SessionSections(sessions: [result], showFinished: false, seen: seen) { $0.phase }
+        XCTAssertTrue(collapsed.all.isEmpty)
+    }
+
+    func testProjectResultsDoNotMarkOtherProjectsSeen() throws {
+        let sessions = ["a", "b"].map { name in
+            var value = CodexSession(id: name)
+            value.projectPath = "/projects/\(name)"
+            value.phase = .completed
+            value.stateChangedAt = start
+            return value
+        }
+        var seen = SeenTurns(since: start.addingTimeInterval(-60))
+        let sections = SessionSections(sessions: sessions, seen: seen) { $0.phase }
+        let project = try XCTUnwrap(sections.projects(in: nil).first { $0.title == "b" })
+        seen.mark(project.rows.filter(\.isNew).map(\.session))
+        XCTAssertEqual(sessions.filter(seen.isNew).map(\.id), ["a"])
     }
 
     // MARK: Seen

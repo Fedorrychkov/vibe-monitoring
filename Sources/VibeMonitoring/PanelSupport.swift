@@ -23,6 +23,15 @@ extension Color {
 
 enum PanelKey { case up, down, open, back, tab(Int), dashboard }
 
+/// Collect only rows present in this window, in display order. Folded projects,
+/// shortened lanes and other projects in the sidebar contribute no shortcuts.
+struct PanelRows: PreferenceKey {
+    static let defaultValue: [String] = []
+    static func reduce(value: inout [String], nextValue: () -> [String]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 /// Arrow keys, Return, Escape, ⌘1–⌘4 and ⌘D while this window is key. Text fields keep their own keys.
 struct PanelKeys: NSViewRepresentable {
     let handle: (PanelKey) -> Bool
@@ -45,14 +54,15 @@ struct PanelKeys: NSViewRepresentable {
             }
         }
 
-        private static func key(_ event: NSEvent) -> PanelKey? {
+        static func key(_ event: NSEvent) -> PanelKey? {
+            let responder = event.window?.firstResponder
+            guard !(responder is NSText), !(responder is NSTextField) else { return nil }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if flags == .command {
                 if event.charactersIgnoringModifiers == "d" { return .dashboard }
                 return event.charactersIgnoringModifiers.flatMap(Int.init).map { .tab($0) }
             }
-            // Writing a message or a filter: arrows, Return and Escape belong to the text.
-            guard flags.isEmpty, !(event.window?.firstResponder is NSText) else { return nil }
+            guard flags.isEmpty else { return nil }
             switch event.keyCode {
             case 126: return .up
             case 125: return .down
