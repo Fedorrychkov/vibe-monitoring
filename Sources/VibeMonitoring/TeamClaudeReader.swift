@@ -25,7 +25,18 @@ extension TeamClaudeClient {
         const path = new URL(url).pathname
         if (path === '/teamclaude/usage' && !full) return Response.json({})
         if (!['/teamclaude/status', '/teamclaude/usage'].includes(path)) throw Error()
-        return fetch(url, {...options, redirect:'error', signal:AbortSignal.timeout(8000)})
+        // Retry only the failed GET, within the 12 s process deadline. A received
+        // HTTP response (including 401, 403 or 429) is always final.
+        const get = () => fetch(url, {...options, redirect:'error', signal:AbortSignal.timeout(5000)})
+        try {
+          return await get()
+        } catch (error) {
+          const transient = error.name === 'TimeoutError' ||
+            ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET']
+              .includes(error.cause?.code)
+          if (!transient || (options?.method ?? 'GET').toUpperCase() !== 'GET') throw error
+          return get()
+        }
       }
       const {status, usage} = await fetchPool({...cfg, host, fetchImpl})
       const accounts = status.accounts
@@ -68,7 +79,7 @@ extension TeamClaudeClient {
                 return PoolReading(report: report, activity: response.activity)
             }
         }
-        // Older client without the status module. Never repeat a failed network request.
+        // Older client without the status module. Do not fall back after a failed network check.
         guard check == .full, let report = await readStatus() else { return nil }
         return PoolReading(report: report, activity: nil)
     }
