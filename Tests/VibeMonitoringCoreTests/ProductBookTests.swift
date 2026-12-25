@@ -21,3 +21,29 @@ final class ProductBookTests: XCTestCase {
         XCTAssertEqual(copy.context, "Product: Orbit\n[Hypothesis] Green theme (source: Prototype)")
     }
 }
+
+extension ProductBookTests {
+    func testFolderCreatesProductAndReopeningSelectsExistingWithoutOverwriting() throws {
+        let result = try XCTUnwrap(ProductFolderImport(["/dev/app", "/dev/app", "/other/app"], in: []))
+        XCTAssertEqual(result.added, 2)
+        XCTAssertEqual(result.products.map(\.name), ["app", "app (2)"])
+        XCTAssertEqual(result.selected, result.products.first?.id)
+        var saved = result.products
+        saved[1].notes = [.init(kind: .decision, text: "Keep it", source: "User")]
+        let reopened = try XCTUnwrap(ProductFolderImport(["/other/app"], in: saved))
+        XCTAssertEqual(reopened.selected, saved[1].id)
+        XCTAssertEqual(reopened.products, saved)
+        XCTAssertEqual(reopened.added, 0)
+    }
+
+    func testLinkBatchTargetsOnlyNamedProductAndRejectsStaleTarget() throws {
+        let books = [ProductBook(name: "Other"), ProductBook(name: "App")]
+        let result = try XCTUnwrap(ProductFolderImport(["/api", "/web", "/api"], in: books, target: books[1].id))
+        XCTAssertEqual(result.products.map(\.folders), [[], ["/api", "/web"]])
+        XCTAssertEqual(result.selected, books[1].id)
+        XCTAssertEqual(result.added, 2)
+        XCTAssertNil(ProductFolderImport(["/web"], in: books, target: UUID()))
+        XCTAssertNil(ProductFolderImport(["/web", "relative"], in: books))
+        XCTAssertNil(ProductFolderImport([], in: books))
+    }
+}

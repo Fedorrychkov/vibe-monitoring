@@ -45,3 +45,49 @@ public struct ProductBook: Identifiable, Codable, Equatable, Sendable {
         (["Product: \(name)"] + notes.reversed().map { "[\($0.kind.rawValue)] \($0.text) (source: \($0.source))" }).joined(separator: "\n")
     }
 }
+
+/// Resolve a picker selection before saving. Only an explicit target groups
+/// multiple folders into one product. Reopening an existing path is idempotent.
+public struct ProductFolderImport {
+    public let products: [ProductBook]
+    public let selected: UUID
+    public let added: Int
+
+    public init?(_ paths: [String], in products: [ProductBook], target: UUID? = nil) {
+        var next = products
+        var first: UUID?
+        var count = 0
+        guard !paths.isEmpty else { return nil }
+        for path in paths {
+            guard path.hasPrefix("/"), path != "/", !path.utf8.contains(0) else { return nil }
+            if let target {
+                guard let index = next.firstIndex(where: { $0.id == target }) else { return nil }
+                first = target
+                if !next[index].folders.contains(path) {
+                    next[index].folders.append(path)
+                    count += 1
+                }
+            } else if let match = next.first(where: { $0.folders.contains(path) }) {
+                first = first ?? match.id
+            } else {
+                let base = String((path as NSString).lastPathComponent.prefix(80))
+                var name = base
+                var suffix = 2
+                while next.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+                    let end = " (\(suffix))"
+                    name = String(base.prefix(80 - end.count)) + end
+                    suffix += 1
+                }
+                var product = ProductBook(name: name)
+                product.folders = [path]
+                next.append(product)
+                first = first ?? product.id
+                count += 1
+            }
+        }
+        guard let first else { return nil }
+        self.products = next
+        selected = first
+        added = count
+    }
+}

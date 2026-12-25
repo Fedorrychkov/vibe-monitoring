@@ -38,9 +38,6 @@ struct DevelopmentCenter: View {
                     Text("DEMO").font(.caption.monospaced().bold()).foregroundStyle(.secondary)
                         .padding(.horizontal, 9).padding(.vertical, 4).background(.secondary.opacity(0.09), in: Capsule())
                         .help("Sample data. Changes last only until you quit.")
-                } else {
-                    Button(action: store.workspace.choose) { Label("Add folder", systemImage: "folder.badge.plus") }
-                        .controlSize(.small)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
             Divider()

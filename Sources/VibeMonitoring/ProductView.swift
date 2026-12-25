@@ -5,7 +5,10 @@ import VibeMonitoringCore
 final class ProductLibrary: ObservableObject {
     @Published private(set) var products: [ProductBook] = []
     @Published private(set) var error: String?
-    @Published var selected: UUID?
+    @Published var selected: UUID? {
+        didSet { if oldValue != selected { folderNotice = nil } }
+    }
+    @Published var folderNotice: String?
     private let file: URL
     private var locked = false
     private let demo: Bool
@@ -27,6 +30,33 @@ final class ProductLibrary: ObservableObject {
             locked = true
             self.error = "Could not read products.json. Saving disabled to preserve your data."
         }
+    }
+
+    func chooseFolders(in workspace: WorkspaceStore, for product: ProductBook? = nil) {
+        let target = product?.id
+        let message = product.map { "Link the selected folders to “\($0.name)” and keep them on Work." }
+            ?? "Create one product per folder and keep it on Work. Existing links open their product."
+        workspace.pickFolders(prompt: target == nil ? "Create or open" : "Add folders", message: message) { [weak self] paths in
+            guard self?.add(paths, to: target) == true else { return }
+            workspace.pin(paths)
+        }
+    }
+
+    @discardableResult
+    func add(_ paths: [String], to target: UUID? = nil) -> Bool {
+        guard !locked else { return false }
+        folderNotice = nil
+        guard let change = ProductFolderImport(paths, in: products, target: target) else {
+            error = "Choose a project folder and an available product."
+            return false
+        }
+        guard change.added == 0 || save(change.products) else { return false }
+        error = nil
+        selected = change.selected
+        if change.added == 0 { folderNotice = "Already linked. No duplicate was created." }
+        else if target == nil { folderNotice = change.added == 1 ? "Created product from folder." : "Created \(change.added) products." }
+        else { folderNotice = change.added == 1 ? "Added one folder." : "Added \(change.added) folders." }
+        return true
     }
 
     @discardableResult
@@ -61,6 +91,17 @@ struct ProductsView: View {
     @ObservedObject var library: ProductLibrary
     let openChat: () -> Void
     @State private var name = ""
+    private var workFolders: [String] {
+        var seen = Set<String>()
+        return (store.workspace.home.folders.reversed() + store.projects(store.sections).compactMap(\.path))
+            .filter { $0.hasPrefix("/") && seen.insert($0).inserted }
+    }
+
+    private var newFromFolder: some View {
+        Button { library.chooseFolders(in: store.workspace) } label: {
+            Label("New from folder…", systemImage: "folder.badge.plus")
+        }
+    }
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading) {
@@ -69,6 +110,17 @@ struct ProductsView: View {
                     TextField("New product", text: $name).textFieldStyle(.roundedBorder).onSubmit(create)
                     Button(action: create) { Image(systemName: "plus") }.disabled(name.isEmpty)
                 }
+                if !store.isDemo {
+                    newFromFolder
+                    if !library.products.isEmpty {
+                        Menu("Open from Work") {
+                            ForEach(workFolders, id: \.self) { path in
+                                Button(path) { library.add([path]) }
+                            }
+                        }.disabled(workFolders.isEmpty)
+                    }
+                }
+                Divider().padding(.vertical, 4)
                 ScrollView {
                     ForEach(library.products) { product in
                         Button { library.selected = product.id } label: {
@@ -91,12 +143,32 @@ struct ProductsView: View {
             if let product = library.products.first(where: { $0.id == library.selected }) {
                 ProductDetail(store: store, library: library, openChat: openChat, product: product).id(product.id)
             } else {
-                VStack(spacing: 14) {
-                    Image(systemName: "square.stack.3d.up").font(.largeTitle).foregroundStyle(.indigo)
-                    Text("One product, several repositories").font(.title2.bold())
-                    Text("Give it a name on the left. Link folders, keep decisions and check usage together.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }.padding().frame(maxWidth: .infinity)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Label("Start with a project folder", systemImage: "folder.badge.plus").font(.title2.bold())
+                        Text("Choose a folder to create a product. Add more repositories to it later, or start with a name on the left.")
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if !store.isDemo { newFromFolder.buttonStyle(.borderedProminent).tint(.indigo) }
+                        let paths = workFolders
+                        if !paths.isEmpty {
+                            Divider()
+                            Text("From Work").font(.headline)
+                            ForEach(paths, id: \.self) { path in
+                                Button { library.add([path]) } label: {
+                                    HStack {
+                                        Image(systemName: "folder").foregroundStyle(.indigo)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text((path as NSString).lastPathComponent).fontWeight(.medium)
+                                            Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                        }
+                                        Spacer()
+                                        Text("Create product").foregroundStyle(.indigo)
+                                    }.padding(12).cardBackground().contentShape(Rectangle())
+                                }.buttonStyle(.plain).help(path)
+                            }
+                        }
+                    }.frame(maxWidth: 620, alignment: .leading).padding(28)
+                }.frame(maxWidth: .infinity)
             }
         }
     }
@@ -145,6 +217,11 @@ private struct ProductDetail: View {
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 Spacer()
+                if !store.isDemo {
+                    Button { library.chooseFolders(in: store.workspace, for: product) } label: {
+                        Label("Add folder…", systemImage: "folder.badge.plus")
+                    }.help("Link folders to " + product.name)
+                }
                 Menu {
                     Button("Delete product…", role: .destructive) { deleting = true }
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
@@ -169,12 +246,20 @@ private struct ProductDetail: View {
                 Spacer()
             }.padding(.horizontal, 24).padding(.top, 8)
             Divider()
+            if let notice = library.folderNotice {
+                HStack {
+                    Label(notice, systemImage: "checkmark.circle").foregroundStyle(Color.good)
+                    Spacer()
+                    if page != "Overview" { Button("View folders") { page = "Overview" } }
+                    Button { library.folderNotice = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Dismiss")
+                }.font(.caption).buttonStyle(.borderless).padding(.horizontal, 24).padding(.top, 10)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if page == "Overview" {
                         ProductOverview(product: product) { page = "Pipeline" }
-                        if !product.folders.isEmpty { usage }
                         folders
+                        if !product.folders.isEmpty { usage }
                         tools
                     } else if page == "Pipeline" {
                         PipelineView(store: store, library: library, github: store.github, trees: store.worktrees,
@@ -247,20 +332,20 @@ private struct ProductDetail: View {
             HStack {
                 Label("Folders", systemImage: "folder").font(.headline)
                 Spacer()
-                Menu("Link folder") {
+                Menu("Link from Work") {
                     ForEach(available.sorted(), id: \.self) { path in
-                        Button(path) { library.update(product.id) { $0.folders.append(path) } }
+                        Button(path) { library.add([path], to: product.id) }
                     }
                 }.fixedSize().disabled(available.isEmpty)
             }
-            if product.folders.isEmpty { Text("Use Add folder above, then link it here.").foregroundStyle(.secondary) }
+            if product.folders.isEmpty { Text("Choose Add folder above or link a project from Work.").foregroundStyle(.secondary) }
             ForEach(product.folders, id: \.self) { path in
                 HStack {
                     Image(systemName: "arrow.triangle.branch").foregroundStyle(.secondary)
                     Text((path as NSString).lastPathComponent).fontWeight(.medium).lineLimit(1)
                     Text((path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head).help(path)
                     Spacer()
-                    Button("Unlink") { library.update(product.id) { $0.folders.removeAll { $0 == path } } }.buttonStyle(.borderless)
+                    Button("Unlink") { library.folderNotice = nil; library.update(product.id) { $0.folders.removeAll { $0 == path } } }.buttonStyle(.borderless)
                 }
             }
         }.padding(16).cardBackground()

@@ -30,22 +30,34 @@ final class WorkspaceStore: ObservableObject {
     }
 
     func choose() {
+        pickFolders(prompt: "Add folders", asSheet: false, message: "Keep these folders on Work even without agent sessions.") { [weak self] in
+            self?.pin($0)
+        }
+    }
+
+    func pin(_ folders: [String]) {
+        var next = home.folders
+        for path in folders where !next.contains(path) { next.append(path) }
+        if next != home.folders { home.folders = next }
+    }
+
+    func pickFolders(prompt: String, asSheet: Bool = true, message: String, onPick: @escaping ([String]) -> Void) {
         guard !demo else { return }
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = true
-        picker.prompt = "Add folders"
-        picker.message = "Keep these folders on Work even without agent sessions. Worktree discovery will include them when enabled."
+        picker.prompt = prompt
+        picker.message = message
         NSApp.activate(ignoringOtherApps: true)
-        picker.begin { [weak self] response in
-            guard let self, response == .OK else { return }
-            var paths = self.home.folders
-            for url in picker.urls {
-                let folder = url.standardizedFileURL.path
-                if !paths.contains(folder) { paths.append(folder) }
-            }
-            self.home.folders = paths
+        let complete: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK else { return }
+            onPick(picker.urls.map { $0.standardizedFileURL.path })
+        }
+        if asSheet, let window = NSApp.keyWindow {
+            picker.beginSheetModal(for: window, completionHandler: complete)
+        } else {
+            picker.begin(completionHandler: complete)
         }
     }
 
