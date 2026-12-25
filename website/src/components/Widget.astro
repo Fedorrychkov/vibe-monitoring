@@ -1,0 +1,200 @@
+---
+import {
+  Activity,
+  Wifi,
+  BatteryFull,
+  SlidersHorizontal,
+  Layers,
+  ChartColumn,
+  Monitor,
+  Globe,
+  CircleCheck,
+  ChevronRight,
+  RotateCw,
+  GitBranch,
+  Hand,
+  AudioLines,
+  Check,
+} from '@lucide/astro';
+const { ru } = Astro.props;
+const t = (a: string, b: string) => (ru ? a : b);
+const tabs = [
+  ['Work', Layers],
+  ['Usage', ChartColumn],
+  ['Mac', Monitor],
+  ['Network', Globe],
+] as const;
+const sessions = [
+  [
+    'claude-color',
+    'orbit-api',
+    'Claude Code',
+    t('Ждёт ответа', 'Needs you'),
+    t('Применить миграцию к тестовой базе?', 'Apply migration to the test database?'),
+    'feat/invoices',
+    Hand,
+  ],
+  [
+    'codex-color',
+    'studio-web',
+    'Codex',
+    t('Работает', 'Working'),
+    t('Обновляет тесты для формы оплаты', 'Updating checkout tests'),
+    'fix/checkout',
+    AudioLines,
+  ],
+  [
+    'cursor',
+    'design-system',
+    'Cursor',
+    t('Готово', 'Finished'),
+    t('Обновил палитру. Проверь изменения.', 'Updated the palette. Review the changes.'),
+    'ui/colors',
+    Check,
+  ],
+] as const;
+const wave = [
+  4, 7, 10, 5, 4, 8, 11, 7, 18, 24, 16, 9, 13, 22, 32, 19, 12, 8, 6, 12, 6, 8, 10, 6, 14, 24, 12, 10, 13,
+  17, 28, 39, 26, 15, 12, 20, 16, 9, 5, 7, 11, 8, 4, 8, 6, 11, 16, 9, 5, 3, 7, 10, 15, 20, 27, 19, 14, 20,
+  31, 37, 22, 10, 7, 11, 8, 13, 10, 5, 8, 7, 4, 9, 7, 10, 18, 25, 15, 9, 5, 8, 11, 5,
+];
+---
+
+<section
+  class="device"
+  aria-label={t('Интерактивный пример с вымышленными данными', 'Interactive example with fictional data')}
+>
+  <div class="menubar">
+    <button
+      class="toggle"
+      aria-expanded="true"
+      aria-controls="monitor"
+      aria-label={t('Свернуть или открыть панель', 'Toggle panel')}
+    >
+      <Activity size={20} stroke-width={2.5} />1
+    </button>
+    <Wifi size={18} />
+    <BatteryFull size={23} />
+    <SlidersHorizontal size={16} />
+    <span>10:42</span>
+  </div>
+  <div id="monitor">
+    <div class="screen">
+      <div class="widget-head">
+        <b data-label>{t('Проекты', 'Projects')}</b>
+        <span class="demo-label">
+          <i></i>
+          {t('Демо', 'Demo')}
+        </span>
+        <button
+          class="reset"
+          title={t('Обновить демо', 'Refresh demo')}
+          aria-label={t('Обновить демо', 'Refresh demo')}
+        >
+          <RotateCw size={16} />
+        </button>
+      </div>
+      <div id="work" class="view active" data-title={t('Проекты', 'Projects')}>
+        <div class="rows">
+          {sessions.map(([icon, name, agent, state, detail, branch, Status], i) => (
+            <details class={'session s' + i} name="sessions">
+              <summary>
+                <img src={'/' + icon + '.svg'} width="34" height="34" alt="" />
+                <span class="project">
+                  {name}
+                  <small>{agent}</small>
+                </span>
+                <span class="state">
+                  <Status size={14} stroke-width={2.3} />
+                  {state}
+                </span>
+                <ChevronRight class="caret" size={15} />
+              </summary>
+              <div class="rowbody">
+                <p>{detail}</p>
+                <small>
+                  <GitBranch size={13} />
+                  {branch}
+                </small>
+              </div>
+            </details>
+          ))}
+        </div>
+        <div class="graph">
+          <p>
+            {t('Активность', 'Activity')}
+            <span>{t('за 15 мин', 'last 15 min')}</span>
+          </p>
+          <div class="wave" aria-hidden="true">
+            {wave.map((h, i) => (
+              <i style={'height:' + h + 'px;--delay:-' + i * 39 + 'ms'}></i>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div class="view" id="usage" data-title={t('Расход токенов', 'Token usage')}>
+        <div class="period">
+          {[t('Сегодня', 'Today'), t('7 дней', '7 days'), t('30 дней', '30 days')].map((p, i) => (
+            <button aria-pressed={i === 0 ? 'true' : 'false'}>{p}</button>
+          ))}
+        </div>
+        <div class="metric" aria-live="polite">
+          <small>{t('Оценка по тарифам API', 'Estimated API cost')}</small>
+          <strong data-price>$4.80</strong>
+        </div>
+        {['Claude Code', 'Codex'].map((a, i) => (
+          <div class="reading">
+            {a}
+            <b data-tokens>{i ? '180k' : '320k'}</b>
+            <progress max="100" value={i ? 36 : 64} />
+          </div>
+        ))}
+        <small>{t('В журналах Cursor нет данных о токенах.', 'Cursor logs omit token counts.')}</small>
+      </div>
+      <div class="view" id="mac" data-title={t('Нагрузка на Mac', 'Mac load')}>
+        {['CPU', 'RAM', 'Google Chrome', 'Codex', 'Claude Code'].map((a, i) => (
+          <div class="reading">
+            {a}
+            <b>{['28%', '16 / 24 GB', '12%', '8%', '4%'][i]}</b>
+            <progress max="100" value={[28, 67, 12, 8, 4][i]} />
+          </div>
+        ))}
+        <small>{t('CPU учитывает все ядра процессора.', 'CPU reflects all processor cores.')}</small>
+      </div>
+      <div class="view" id="network" data-title={t('Диагностика сети', 'Network checks')}>
+        <div class="metric">
+          <small>{t('Пример проверки для Codex', 'Example check for Codex')}</small>
+          <strong>chatgpt.com</strong>
+        </div>
+        {['DNS', 'HTTPS', 'VPN'].map((a, i) => (
+          <div class="reading net">
+            <CircleCheck size={18} />
+            {a}
+            <b>{['24 ms', '200 OK', t('Выключен', 'Off')][i]}</b>
+          </div>
+        ))}
+        <small>{t('Демо не отправляет сетевые запросы.', 'This demo sends no requests.')}</small>
+      </div>
+    </div>
+    <div class="switcher">
+      {tabs.map(([tab, Icon], i) => (
+        <button aria-pressed={i === 0 ? 'true' : 'false'} aria-controls={tab.toLowerCase()}>
+          <Icon size={18} />
+          {tab}
+        </button>
+      ))}
+    </div>
+  </div>
+  <noscript>
+    <style>
+      .switcher,
+      .reset,
+      .menubar {
+        display: none !important;
+      }
+    </style>
+  </noscript>
+</section>
+<script>
+  import '../widget';
+</script>

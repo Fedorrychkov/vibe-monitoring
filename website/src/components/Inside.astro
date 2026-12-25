@@ -1,0 +1,183 @@
+---
+import Posts from './Posts.astro';
+import Download from './Download.astro';
+import { ArrowLeft, ArrowUpRight } from '@lucide/astro';
+import { root } from '../content';
+import { repo, source, release, channel, file, build, sha256, dmg, tag, docs, date } from '../release.mjs';
+const { lang, slug, post } = Astro.props;
+const ru = lang === 'ru',
+  base = root(lang),
+  Content = post?.Content;
+const t = (ruText: string, enText: string) => (ru ? ruText : enText);
+const label = (s: string) =>
+  new Intl.DateTimeFormat(ru ? 'ru' : 'en', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(s));
+---
+
+<div class="inside wrap">
+  <a class="back" href={base + (post ? 'articles/' : '')}>
+    <ArrowLeft size={17} />
+    {post ? t('Все статьи', 'All articles') : t('На главную', 'Home')}
+  </a>
+  {post ? (
+    <article>
+      <div class="kicker">
+        {post.category} · <time datetime={post.date}>{label(post.date)}</time>
+      </div>
+      <h1>{post.title}</h1>
+      <p class="lead">{post.description}</p>
+      <div class="prose">
+        <Content />
+      </div>
+      <div class="byline">
+        VibeMonitoring · {t('Проверено для версии', 'Applies to')} {post.version}
+      </div>
+      <a class="more" href={base + 'releases/'}>
+        {t('Скачать VibeMonitoring', 'Get VibeMonitoring')} <ArrowUpRight size={17} />
+      </a>
+      <h2 class="related">{t('Читать дальше', 'Read next')}</h2>
+      <Posts {lang} skip={slug} limit={2} />
+    </article>
+  ) : slug === 'articles/' ? (
+    <>
+      <h1>{t('Статьи', 'Articles')}</h1>
+      <p class="lead">
+        {t(
+          'Разбираем работу AI-агентов на Mac на примерах из VibeMonitoring.',
+          'Practical guides to working with AI agents on Mac, using VibeMonitoring.',
+        )}
+      </p>
+      <Posts {lang} />
+    </>
+  ) : slug === 'releases/' ? (
+    <article>
+      <div class="kicker">
+        {channel} · {t('Сборка', 'Build')} {build} · {label(date)}
+      </div>
+      <h1>VibeMonitoring {tag}</h1>
+      <p class="lead">
+        {t(
+          'Проекты теперь открываются сразу. Выбери репозиторий в Dashboard, чтобы увидеть задачи, которым нужен твой ответ, запущенные сессии и готовые результаты.',
+          'Projects open first. Choose a repository in Dashboard to see pending questions, active sessions and results that are ready to review.',
+        )}
+      </p>
+      <div class="calls">
+        <Download {ru} />
+        <a class="how" href={release}>
+          GitHub <ArrowUpRight size={17} />
+        </a>
+      </div>
+      <div class="fine">Apple silicon · macOS 13+ · {t('Бесплатно', 'Free')} · MIT</div>
+      <div class="prose">
+        <h2>{t('Что изменилось', 'What changed')}</h2>
+        <ul>
+          <li>
+            {t(
+              'В Work видны названия задач Claude Code и Codex. Скрой их через Filter → Show task names, если показываешь экран другим.',
+              'Work now shows Claude Code and Codex task names. Turn off Filter → Show task names before sharing your screen.',
+            )}
+          </li>
+          <li>
+            {t(
+              'Вместо сводки за время отсутствия появились метки новых результатов. Их можно снять для одного проекта.',
+              'New result markers replace the away summary. Mark results as seen for a single project.',
+            )}
+          </li>
+          <li>
+            {t(
+              'Стрелки выбирают видимую задачу, Return открывает её, Esc возвращает назад. ⌘1–⌘4 переключают вкладки, ⌘D открывает Dashboard.',
+              'Use the arrow keys to select a visible task, Return to open it and Esc to go back. ⌘1–⌘4 switch tabs and ⌘D opens Dashboard.',
+            )}
+          </li>
+        </ul>
+        <a href="/current.png">
+          <img
+            alt={t('Демонстрационные задачи в Dashboard', 'Dashboard with sample tasks')}
+            src="/current.png"
+            width="1960"
+            height="1280"
+          />
+        </a>
+        <h2>{t('Установка и обновление', 'Install or update')}</h2>
+        <p>
+          {t(
+            'Приложение и образ подписаны Developer ID и прошли нотарификацию Apple. Для проверки файла скачай',
+            'The app and disk image are Developer ID signed and notarized by Apple. To verify the file, download the',
+          )}{' '}
+          <a href={dmg + '.sha256'}>{t('контрольную сумму', 'checksum')}</a>
+          {t(
+            ' в ту же папку, что и DMG. Открой Терминал в этой папке и выполни команду.',
+            ' into the same folder as the DMG. Run this command in Terminal from that folder.',
+          )}
+        </p>
+        <pre><code>shasum -a 256 -c {file}.sha256</code></pre>
+        <details>
+          <summary>SHA-256</summary>
+          <code>{sha256}</code>
+        </details>
+        <p>
+          {t(
+            'Если предыдущая версия управляет подключением, перед заменой прочитай',
+            'If your previous version manages your connection, read the',
+          )}{' '}
+          <a href={docs + 'releases.md#install-a-downloaded-build'}>
+            {t('инструкцию по обновлению', 'upgrade precautions')}
+          </a>
+          {t(
+            '. Дождись завершения Allow direct Internet и проверь доступность сети. Этот режим разрешает прямой трафик.',
+            ' first. Wait for Allow direct Internet to finish and check your connection. This mode permits direct traffic.',
+          )}
+        </p>
+        <p>
+          {t(
+            'После успешной проверки открой DMG и перетащи VibeMonitoring в «Программы». Запусти приложение и нажми на значок пульса в строке меню. VPN и Network Lock экспериментальные. Для мониторинга агентов устанавливать их не нужно.',
+            'After verification, open the DMG, drag VibeMonitoring into Applications, launch it and click the pulse icon in the menu bar. VPN and Network Lock are experimental. Agent monitoring works without installing either extension.',
+          )}
+        </p>
+        <p>
+          <a href={source}>
+            {t('Исходный код', 'Source code')} {tag}
+          </a>{' '}
+          · <a href={repo + '/releases'}>{t('Все релизы GitHub', 'All GitHub releases')}</a>
+        </p>
+      </div>
+    </article>
+  ) : (
+    <article>
+      <h1>{t('Данные и приватность', 'Data and privacy')}</h1>
+      <div class="prose">
+        <h2>{t('Какие данные читает приложение', 'Local data')}</h2>
+        <p>
+          {t(
+            'VibeMonitoring использует локальные журналы агентов, метаданные рабочих папок Git и сведения о процессах macOS. Базовый мониторинг не требует аккаунта. Названия задач могут раскрыть тему беседы. Их можно скрыть в меню Filter. В уведомления названия задач не включаются.',
+            'VibeMonitoring uses local agent journals, Git worktree metadata and macOS process information. Basic monitoring needs no account. Task names can reveal the subject of a conversation. Hide them from Filter. They stay out of notifications.',
+          )}
+        </p>
+        <h2>{t('Когда используется сеть', 'Network access')}</h2>
+        <p>
+          {t(
+            'Проверки GitHub включаются для каждого репозитория отдельно и используют локальный GitHub CLI. TeamClaude и Quickping обращаются к подключённым сервисам. Кнопка Run check запускает DNS и HTTPS-проверки. VPN и Network Lock требуют отдельной установки.',
+            'GitHub checks are enabled per repository and use the local GitHub CLI. TeamClaude and Quickping contact their respective services. Run check starts DNS and HTTPS probes. VPN and Network Lock require separate installation.',
+          )}
+        </p>
+        <h2>{t('Этот сайт', 'This site')}</h2>
+        <p>
+          {t(
+            'Демо работает на вымышленных примерах. Сайт не читает журналы и не подключает аналитику. Шрифты и иллюстрации загружаются с этого же сайта. Скачивание приложения и просмотр исходного кода открывают GitHub.',
+            'The demo uses fictional examples. The site does not read local journals or use analytics. Fonts and illustrations are served locally. Downloads and source code links lead to GitHub.',
+          )}
+        </p>
+        <p>
+          <a href={docs + 'agents.md'}>
+            {t('Подробности об источниках данных', 'Data sources and integration details')}
+          </a>{' '}
+          · <a href="/licenses.txt">{t('Лицензии', 'Licenses')}</a>
+        </p>
+      </div>
+    </article>
+  )}
+</div>

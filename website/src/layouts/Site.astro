@@ -1,0 +1,166 @@
+---
+import '@fontsource-variable/onest';
+import '../styles/global.css';
+import { ArrowUpRight, Globe, Menu, X } from '@lucide/astro';
+import Mark from '../components/Mark.astro';
+import { root, langs, translated } from '../content';
+import { repo, version, dmg, tag } from '../release.mjs';
+const { lang, slug, title, description, post, error = false } = Astro.props;
+const ru = lang === 'ru',
+  home = root(lang),
+  other = ru ? 'en' : 'ru',
+  landing = slug === '';
+const url = (path: string) => new URL(path, Astro.site).href;
+const canonical = url(home + slug);
+const alternate = translated(other, slug);
+const social = url('/share-' + lang + '.png');
+const base = { name: 'VibeMonitoring', url: url(home) };
+const schema = landing
+  ? {
+      '@type': 'SoftwareApplication',
+      ...base,
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'macOS 13+',
+      processorRequirements: 'Apple silicon',
+      softwareVersion: version,
+      downloadUrl: dmg,
+      sameAs: repo,
+      license: repo + '/blob/' + tag + '/LICENSE',
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      screenshot: url('/current.png'),
+    }
+  : post
+    ? {
+        '@type': 'TechArticle',
+        headline: post.title,
+        datePublished: post.date,
+        author: { '@type': 'Organization', name: 'VibeMonitoring', url: repo },
+        mainEntityOfPage: canonical,
+      }
+    : { '@type': slug === 'articles/' ? 'CollectionPage' : 'WebPage', name: title, url: canonical };
+const links = [
+  [home + '#features', ru ? 'Возможности' : 'Features'],
+  [home + 'articles/', ru ? 'Статьи' : 'Articles'],
+  [home + 'releases/', ru ? 'Релизы' : 'Releases'],
+  [home + '#faq', 'FAQ'],
+];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/pulse.svg" type="image/svg+xml" />
+    {error ? (
+      <meta name="robots" content="noindex" />
+    ) : (
+      <>
+        <link rel="canonical" href={canonical} />
+        {langs
+          .filter((l) => translated(l, slug))
+          .map((l) => (
+            <link rel="alternate" hreflang={l} href={url(root(l) + slug)} />
+          ))}
+        <link
+          rel="alternate"
+          hreflang="x-default"
+          href={translated('ru', slug) ? url('/' + slug) : canonical}
+        />
+        <meta property="og:url" content={canonical} />
+        <meta property="og:locale" content={ru ? 'ru_RU' : 'en_US'} />
+        <meta property="og:type" content={post ? 'article' : 'website'} />
+        <meta property="og:title" content={title} />
+        <meta property="og:description" content={description} />
+        <meta property="og:image" content={social} />
+        <meta name="twitter:card" content="summary_large_image" />
+        <script
+          type="application/ld+json"
+          set:html={JSON.stringify({
+            '@context': 'https://schema.org',
+            ...schema,
+            inLanguage: lang,
+            description,
+            image: social,
+          }).replaceAll('<', '\\u003c')}
+        />
+      </>
+    )}
+  </head>
+  <body class:list={{ landing }}>
+    <a class="skip" href="#main">
+      {ru ? 'К содержанию' : 'Skip to content'}
+    </a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href={home}>
+          <img src="/pulse.svg" width="38" height="38" alt="" />
+          VibeMonitoring
+        </a>
+        <nav>
+          {links.map(([href, label]) => (
+            <a href={href} aria-current={home + slug === href ? 'page' : undefined}>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div class="tools">
+          <a
+            class="lang"
+            href={root(other) + (alternate ? slug : '')}
+            lang={other}
+            hreflang={other}
+            title={ru ? 'English' : 'Русский'}
+          >
+            <Globe size={17} />
+            {other.toUpperCase()}
+          </a>
+          <a class="git" href={repo} aria-label="GitHub">
+            <Mark />
+            <span>GitHub</span>
+            <ArrowUpRight size={16} />
+          </a>
+          <details class="mobile">
+            <summary aria-label={ru ? 'Меню' : 'Menu'}>
+              <Menu />
+              <X />
+            </summary>
+            <div>
+              {links.map(([href, label]) => (
+                <a href={href}>{label}</a>
+              ))}
+            </div>
+          </details>
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href={home}>
+          <img src="/pulse.svg" width="30" height="30" alt="" />
+          VibeMonitoring
+        </a>
+        <a href={home + 'releases/'}>{tag}</a>
+        <a href={home + 'articles/'}>{ru ? 'Статьи' : 'Articles'}</a>
+        <a href={home + 'privacy/'}>{ru ? 'Конфиденциальность' : 'Privacy'}</a>
+        <a href={repo}>GitHub</a>
+        <a href={repo + '/blob/' + tag + '/LICENSE'}>MIT</a>
+      </div>
+    </footer>
+    <script>
+      const mobile = document.querySelector<HTMLDetailsElement>('.mobile')!;
+      document.addEventListener('click', (e) => {
+        if (!(e.target as Element).closest('.mobile summary')) mobile.open = false;
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') mobile.open = false;
+      });
+    </script>
+  </body>
+</html>

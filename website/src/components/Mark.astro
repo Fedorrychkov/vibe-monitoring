@@ -1,0 +1,8 @@
+---
+import { siGithub, siApple } from 'simple-icons';
+const { name = 'github', size = 19 } = Astro.props;
+---
+
+<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+  <path d={(name === 'apple' ? siApple : siGithub).path} />
+</svg>
