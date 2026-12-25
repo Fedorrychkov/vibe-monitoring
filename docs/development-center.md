@@ -1,4 +1,4 @@
-# Development Center · local changes through 0.5.11 (45)
+# Development Center · local changes through 0.5.12 (46)
 
 These changes are in the source tree. The published 0.5.0 installer predates them.
 
@@ -11,10 +11,18 @@ On Work, click **Your turn**, **Working** or **New** to filter sessions across p
 ## Getting started
 
 1. Open **Work → Workspace → Add folder**. The folder remains visible without agent history. Worktree discovery groups recognized checkouts when enabled. Removing a shortcut leaves files and sessions alone.
-2. Open **Dev Center → Products**. Choose **New from folder…** to create one product per folder. Existing links open their product. A folder added in earlier versions appears under **From Work** in an empty library or **Open from Work** in the sidebar. You can also enter a product name and click **+**. Inside a product, **Add folder…** links one or more folders directly and keeps them on Work. **Link from Work** links known paths. Unlinking leaves Work shortcuts intact. Use the sliders beside **Workspace** to show product progress, activity counts, reminders and folder shortcuts in the panel. **Review later** in session details survives marking a result as seen.
+2. Open **Dev Center → Products**. Choose **+ → New from folder…** to create one product per folder. Existing links open their product. A folder added in earlier versions appears under **From Work** in an empty library or **Open from Work** in the sidebar. You can also choose **+ → New empty product…** and name it. Inside a product, **Add folder…** links one or more folders directly and keeps them on Work. **Link from Work** links known paths. Unlinking leaves Work shortcuts intact. Use the sliders beside **Workspace** to show product progress, activity counts, reminders and folder shortcuts in the panel. **Review later** in session details survives marking a result as seen.
 3. Save requirements, decisions, open questions and hypotheses with their sources. Add steps to a pipeline. Use the arrows to reorder, pause with a reason, or resume. An accepted step keeps its evidence. Deleting a product removes its saved notes and pipeline history.
 4. **Plan** and **AI review** prepare a draft. Add relevant excerpts and choose a CLI before sending. **Manual check** records a human decision. **GitHub CI** uses the existing per-repository GitHub opt-in and requires a successful report for the matching SHA and a clean Git snapshot no older than 90 seconds. Refresh Git after changing files. A snapshot can become outdated before the next read. Acceptance records the observed SHA and checkout.
 5. Refresh usage explicitly. Each matched repository contributes once per product. The same repository can be linked to different products, so totals can overlap. An accepted step may reference one reported session snapshot, once per product. A session can cover many tasks. Missing dollar amounts mean the journal supplied no usable estimate. Product estimates use the existing journal rate table. Neither figure establishes a charge.
+
+## Example workflow
+
+1. Open a product and choose **Pipeline → Fix a bug**. Enter “Search loses the selected folder” as the goal. The preview shows who handles each step. **Build a feature** adds a review. **Check a release** includes GitHub CI and needs a linked checkout.
+2. Select **Customize steps**. Choose a step, edit its instructions, insert a step after it, duplicate it or move it with the arrows. **Create pipeline** saves your queue locally. Nothing runs on creation.
+3. Reproduce the issue and enter the observed behavior under **Your result**. Click **Accept & continue**. On the planning step, inspect **Previous result**. Optionally select **Include previous result** before **Draft in Chat**. Review the input before sending. Return with **Review result in Pipeline** and choose **Use reply as draft**. Edit the answer before accepting it. You can also write your own plan without sending anything.
+4. Implement the change in your editor. Repeat the test, record the result and choose **Accept & finish**. Accepted results appear in **Results & history**. Unsaved results stay in memory until quit.
+5. Use **Edit steps** for pending work, **Add step** to extend the queue, or **Add as step** on a saved note. **Save template** keeps the instructions and checkout paths for this product. Append a template to a queue or start a fresh run. **Repeat pipeline** lets you review the steps before starting over. Prior results, session usage and CI evidence stay in the earlier run.
 
 ## Local tools
 
@@ -37,5 +45,7 @@ Each **Send once** starts one process in a fresh temporary directory. The reques
 Product data is local, unencrypted JSON in ~/Library/Application Support/VibeMonitoring/Workspace/products.json. Keep sensitive content out of notes and evidence. Folder paths, review identities and UI preferences use app defaults. An unreadable product library disables saving to preserve existing data.
 
 See [Startup and recovery](network-lock.md#052--startup-and-recovery) for the distinction between restoring windows and enforcing a packet filter. Launch at login is opt-in in Settings → Panel.
+
+Before installing a VPN build, sign the app and both embedded extensions, notarize the final archive, staple the app and run `scripts/verify-vpn-install.sh /path/to/VibeMonitoring.app`. This checks the three bundles without activating extensions.
 
 For the eventual signed candidate, verify upgrade from 0.5.1, dashboard and panel sizing, reopening, denied login registration, saved pause, delayed filter, unavailable Keychain, wake, and recovery with a disconnected tunnel. Check for direct traffic during boot separately. Exercise all three CLIs with a disposable prompt, cancel a request, verify no provider fallback and validate stale CI handling. Measure idle CPU with the windows closed. These runtime checks are outstanding.

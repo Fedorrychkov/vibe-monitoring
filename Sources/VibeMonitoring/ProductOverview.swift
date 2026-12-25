@@ -5,7 +5,7 @@ struct ProductMark: View {
     let name: String
     let size: CGFloat
     private var color: Color {
-        let palette: [Color] = [.indigo, .teal, .blue, .purple, .orange]
+        let palette: [Color] = [.indigo, .teal, .blue, .indigo, .orange]
         return palette[Int(name.utf8.first ?? 0) % palette.count]
     }
     var body: some View {
@@ -26,14 +26,31 @@ struct ProductOverview: View {
         let total = done + pipeline.steps.count
         let color = pipeline.pauseReason == nil ? Color.indigo : .attention
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Label("Pipeline", systemImage: "list.number").font(.headline)
-                if total > 0 { Text("\(done) of \(total) accepted").font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                Button(total == 0 ? "Create pipeline" : "View pipeline", action: openQueue)
-                    .controlSize(.small).buttonStyle(.borderedProminent).tint(.indigo)
-            }
-            if total > 0 {
+            if total == 0 {
+                HStack {
+                    Label("YOUR FIRST PIPELINE", systemImage: "point.3.connected.trianglepath.dotted")
+                        .font(.caption.bold()).foregroundStyle(Color.indigo)
+                    Spacer()
+                    Button("Choose workflow", action: openQueue).buttonStyle(CenterButton(primary: true))
+                }
+                Text("Turn a task into a sequence of checks").font(.title3.bold())
+                Text("Try fixing a bug, building a feature or checking a release. You review each result before moving on.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    ForEach(["Reproduce", "Plan a fix", "Retest"], id: \.self) { title in
+                        if title != "Reproduce" { Image(systemName: "arrow.right").foregroundStyle(.secondary) }
+                        Label(title, systemImage: title == "Plan a fix" ? "bubble.left.and.bubble.right" : "checklist")
+                            .font(.callout.weight(.medium)).foregroundStyle(Color.indigo)
+                    }
+                }.padding(11).frame(maxWidth: .infinity).background(Color.indigo.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                HStack(spacing: 8) {
+                    Label(pipeline.title, systemImage: "list.number").font(.headline).lineLimit(1)
+                    Text("\(done) of \(total) accepted").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("View pipeline", action: openQueue)
+                        .buttonStyle(CenterButton(primary: true))
+                }
                 if total <= 16 {
                     HStack(spacing: 5) {
                         ForEach(0..<total, id: \.self) { i in
@@ -43,23 +60,23 @@ struct ProductOverview: View {
                 } else {
                     ProgressView(value: Double(done), total: Double(total)).tint(.teal)
                 }
-            }
-            if let step = pipeline.steps.first {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: pipeline.pauseReason == nil ? "arrow.right" : "pause.fill")
-                        .foregroundStyle(color).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30)
-                        .background(color.opacity(0.11), in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text((pipeline.pauseReason == nil ? "Next" : "Paused") + " · " + step.kind.rawValue)
-                            .foregroundStyle(color).font(.callout.weight(.semibold))
-                        Text(step.instruction).lineLimit(3).help(step.instruction)
-                        if let reason = pipeline.pauseReason { Text(reason).foregroundStyle(.secondary).lineLimit(2) }
+                if let step = pipeline.steps.first {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: pipeline.pauseReason == nil ? "arrow.right" : "pause.fill")
+                            .foregroundStyle(color).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30)
+                            .background(color.opacity(0.11), in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text((pipeline.pauseReason == nil ? "Next" : "Paused") + " · " + step.kind.rawValue)
+                                .foregroundStyle(color).font(.callout.weight(.semibold))
+                            Text(step.instruction).lineLimit(3).help(step.instruction)
+                            if let reason = pipeline.pauseReason { Text(reason).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                        Spacer()
                     }
-                    Spacer()
+                } else {
+                    Text("No pending steps. Review results or repeat the pipeline.")
+                        .foregroundStyle(.secondary)
                 }
-            } else {
-                Text(total == 0 ? "Add a step to define what needs to happen next." : "All steps accepted.")
-                    .foregroundStyle(.secondary)
             }
         }.padding(16).cardBackground()
     }
@@ -100,6 +117,27 @@ extension DemoPreview {
 
     static func writePipeline(to path: String) throws {
         let store = MonitorStore(demo: true, startPolling: false)
-        try render(DevelopmentCenter(store: store), size: NSSize(width: 790, height: 660), to: path)
+        let args = CommandLine.arguments
+        let library = store.workspace.library
+        if args.contains("--finished"), let product = library.products.first {
+            var flow = ProductPipeline()
+            let template = ProductPipeline.Starter.bug.template(goal: "")
+            flow.configure(template, starting: true)
+            for result in ["Filtering hid all projects.", "Keep navigation separate from the session filters.", "Clearing filters preserved all projects. Regression test passed."] {
+                if let step = flow.steps.first { flow.accept(step.id, evidence: result) }
+            }
+            flow.saveTemplate(named: "Check filters")
+            library.update(product.id) { $0.pipeline = flow }
+        }
+        if args.contains("--starter") { library.selected = library.products.last?.id }
+        library.page = args.contains("--notes") ? "Notes" : "Pipeline"
+        if args.contains("--chat") { store.workspace.developmentPage = .chat }
+        if args.contains("--editor") {
+            let draft = PipelineEditor.Draft(template: ProductPipeline.Starter.bug.template(goal: ""), index: 0)
+            try render(PipelineEditor(draft: draft, paths: [], starting: true) { _ in true }, size: NSSize(width: 660, height: 516), to: path)
+            return
+        }
+        let size = args.contains("--wide") ? NSSize(width: 1020, height: 740) : NSSize(width: 790, height: 660)
+        try render(DevelopmentCenter(store: store), size: size, to: path)
     }
 }

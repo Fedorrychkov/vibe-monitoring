@@ -6,6 +6,8 @@ import VibeMonitoringCore
 final class ChatSession: ObservableObject {
     @Published var agent = LocalAssistant.codex
     @Published var productID: UUID?
+    @Published var stepID: UUID?
+    @Published private(set) var replyStepID: UUID?
     @Published var draft = ""
     @Published var includeNotes = false
     @Published var includeHistory = true
@@ -20,6 +22,8 @@ final class ChatSession: ObservableObject {
     func clear() {
         guard !pending else { return }
         issue = nil
+        stepID = nil
+        replyStepID = nil
         conversation = LocalConversation()
         draft = ""
         includeNotes = false
@@ -38,6 +42,7 @@ final class ChatSession: ObservableObject {
             issue = "Agent or network state changed. Check settings and review again."
             return
         }
+        let origin = stepID
         let request = CommandRunner.Request(preview.input)
         let environment = agent == .codex ? ["CODEX_HOME": NSString(string: store.codexHome).expandingTildeInPath] : [:]
         running = request
@@ -55,6 +60,7 @@ final class ChatSession: ObservableObject {
                     "No complete answer. Check the CLI version and login in Terminal. Nothing was retried."
                 return
             }
+            replyStepID = origin
             conversation.record(question: preview.question, answer: answer)
             draft = ""
             includeNotes = false
@@ -124,32 +130,52 @@ struct LocalChat: View {
                 Text("No product").tag(UUID?.none)
                 if selected == nil, let id = chat.productID { Text("Deleted product").tag(Optional(id)) }
                 ForEach(library.products) { Text($0.name).tag(Optional($0.id)) }
-            }.frame(maxWidth: 300).disabled(chat.hasContent)
+            }.frame(maxWidth: 300).disabled(chat.hasContent || origin != nil)
                 .onChange(of: chat.productID) { _ in chat.includeNotes = false }
             Spacer()
             Button("New chat…") { confirmingClear = true }
-                .disabled(!chat.hasContent)
+                .disabled(!chat.hasContent && chat.stepID == nil)
                 .confirmationDialog("Clear this conversation and draft?", isPresented: $confirmingClear, titleVisibility: .visible) {
                     Button("Clear and start over", role: .destructive) { chat.clear(); chat.productID = nil; typing = true }
                 }
         }.disabled(chat.pending)
     }
 
+    private var origin: ProductPipeline.Step? {
+        guard let id = chat.stepID, let step = selected?.pipeline?.steps.first, step.id == id else { return nil }
+        return step
+    }
+
+    private func suggestion(_ title: String, kind: ProductPipeline.Kind, text: String) -> some View {
+        Button {
+            chat.draft = text + "\n"
+            typing = true
+        } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                FlowIcon(kind: kind)
+                Text(title).font(.headline)
+                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Label("Use prompt", systemImage: "arrow.down.right").font(.caption.weight(.medium)).foregroundStyle(.indigo)
+            }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).cardBackground().contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
     private var introduction: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.title2).foregroundStyle(.indigo)
-            Text(selected.map { "Chat about " + $0.name } ?? "Ask a local agent").font(.title2.bold()).lineLimit(1)
-            Text("Start a separate text conversation here. Find existing agent sessions in Work.")
-            Text(selected == nil
-                 ? "Paste a snippet, or select a product before typing to attach notes. No project files are attached."
-                 : "Paste a snippet or attach notes. The agent starts in an empty folder without your repository.")
-                .foregroundStyle(.secondary)
-            HStack {
-                ForEach(["Plan the next step", "Review a change", "Identify open questions"], id: \.self) { prompt in
-                    Button(prompt) { chat.draft = prompt + "\n"; typing = true }.disabled(!chat.draft.isEmpty || chat.pending)
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            Text(selected.map { "Ask about " + $0.name } ?? "Ask a local agent").font(.system(size: 22, weight: .bold)).lineLimit(1)
+            Text("This chat starts in an empty folder. Paste code or attach notes for context. Your existing sessions stay in Work.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if chat.draft.isEmpty && !chat.pending {
+                HStack(alignment: .top, spacing: 12) {
+                    suggestion("Plan a feature", kind: .plan, text: "Break this goal into small changes with testable acceptance criteria.")
+                    suggestion("Review a diff", kind: .review, text: "Review this diff for regressions. Rank findings by impact and cite the affected lines.")
+                    suggestion("Design a test", kind: .manual, text: "Turn this bug report into reproduction steps and a regression test.")
+                }.fixedSize(horizontal: false, vertical: true)
+            } else if let origin {
+                Label(origin.kind.help, systemImage: "lightbulb").foregroundStyle(.indigo)
             }
-        }.multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 16)
+        }.frame(maxWidth: 820, alignment: .leading).padding(.vertical, 16)
     }
 
     @ViewBuilder private var connection: some View {
@@ -172,7 +198,7 @@ struct LocalChat: View {
         } else {
             HStack {
                 Toggle("Enable chat until quit", isOn: $control.localChat).toggleStyle(.switch).controlSize(.small)
-                Text("Review each message before sending. Your provider may use your plan.")
+                Text(control.localChat ? "Review each message before sending. Your provider may use your plan." : "Enable to review and send a message using your CLI. You can draft while it’s off.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -181,7 +207,21 @@ struct LocalChat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             choices
-            connection
+            if let origin, let selected {
+                HStack {
+                    FlowIcon(kind: origin.kind)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Pipeline · " + origin.kind.rawValue).fontWeight(.semibold)
+                        Text(origin.instruction).lineLimit(2).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(chat.replyStepID == origin.id ? "Review result in Pipeline" : "Back to Pipeline") {
+                        library.selected = selected.id
+                        library.page = "Pipeline"
+                        store.workspace.developmentPage = .products
+                    }.buttonStyle(CenterButton(primary: chat.replyStepID == origin.id))
+                }.padding(12).cardBackground()
+            }
             Divider()
             ScrollViewReader { reader in
                 ScrollView {
@@ -199,6 +239,7 @@ struct LocalChat: View {
                     if let id { reader.scrollTo(id, anchor: .bottom) }
                 }
             }
+            connection
             if let issue = chat.issue { Text(issue).foregroundStyle(Color.attention) }
             HStack {
                 if let selected {
@@ -221,7 +262,7 @@ struct LocalChat: View {
                 if let binary {
                     Label("CLI found · Login unverified", systemImage: "terminal").font(.caption).foregroundStyle(.secondary).help(binary)
                 }
-                if chat.hasContent && !chat.pending {
+                if chat.hasContent && !chat.pending && origin == nil {
                     Text("Use New chat to switch products.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -234,7 +275,7 @@ struct LocalChat: View {
                             let input = chat.conversation.request(chat.draft, context: chat.includeNotes ? selected?.context : nil, history: chat.includeHistory)
                             preview = .init(agent: chat.agent, binary: binary, question: chat.draft, input: input)
                         }
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(CenterButton(primary: true))
                         .disabled(store.isDemo || !control.localChat || !vpn.mayPollServices || binary == nil || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

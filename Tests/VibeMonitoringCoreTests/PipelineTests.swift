@@ -2,6 +2,23 @@ import XCTest
 @testable import VibeMonitoringCore
 
 final class PipelineTests: XCTestCase {
+    func testAppendingAfterAcceptanceKeepsTheRunUntilExplicitRestart() throws {
+        var flow = ProductPipeline()
+        let first = ProductPipeline.Step(kind: .manual, instruction: "Reproduce")
+        let second = ProductPipeline.Step(kind: .plan, instruction: "Plan the fix")
+        flow.add(first)
+        XCTAssertTrue(flow.accept(first.id, evidence: "Reproduced"))
+        flow.add(first)
+        flow.add(second)
+        XCTAssertEqual(flow.steps, [second])
+        XCTAssertEqual(flow.sequence, [first, second])
+        XCTAssertTrue(flow.accept(second.id, evidence: "Test first"))
+        XCTAssertEqual(flow.results.count, 2)
+        XCTAssertTrue(flow.configure(.init("Retry", flow.sequence), starting: true))
+        XCTAssertEqual(flow.history?.first?.results.map(\.evidence), ["Test first", "Reproduced"])
+        XCTAssertTrue(flow.results.isEmpty)
+    }
+
     func testSessionSnapshotsCannotBeCountedTwice() throws {
         var flow = ProductPipeline()
         var session = CodexSession(id: "one", agent: .claude)
@@ -56,5 +73,51 @@ final class PipelineTests: XCTestCase {
         XCTAssertFalse(flow.accept(exact.id, evidence: "No check"))
         XCTAssertTrue(flow.accept(exact.id, evidence: "Checked", check: proof))
         XCTAssertEqual(flow.results.first?.head, main.entry.head)
+    }
+}
+
+extension PipelineTests {
+    func testLegacyQueueRepeatsWithFreshStepsAndRetainsEvidence() throws {
+        var flow = try JSONDecoder().decode(ProductPipeline.self, from: Data(#"{"steps":[],"results":[]}"#.utf8))
+        let template = ProductPipeline.Starter.bug.template(goal: "Filter hides projects")
+        XCTAssertTrue(flow.configure(template, starting: true))
+        XCTAssertFalse(flow.configure(template, starting: true))
+        let sequence = flow.steps
+        var agent = CodexSession(id: "work", agent: .codex)
+        agent.usage = TokenUsage(input: 10, total: 10)
+        let usage = try XCTUnwrap(ProductPipeline.Usage(agent))
+        for step in sequence {
+            XCTAssertTrue(flow.accept(step.id, evidence: "Test passed", usage: step == sequence.first ? usage : nil))
+        }
+        XCTAssertEqual(flow.sequence, sequence)
+        XCTAssertTrue(flow.saveTemplate(named: "Regression"))
+        XCTAssertFalse(flow.saveTemplate(named: " regression "))
+        let saved = try XCTUnwrap(flow.templates?.first)
+        XCTAssertTrue(flow.configure(saved, starting: true))
+        XCTAssertFalse(flow.accept(flow.steps[0].id, evidence: "x", usage: usage))
+        XCTAssertEqual(flow.steps.map(\.instruction), sequence.map(\.instruction))
+        XCTAssertTrue(Set(flow.steps.map(\.id)).isDisjoint(with: sequence.map(\.id)))
+        XCTAssertTrue(flow.results.isEmpty)
+        XCTAssertEqual(flow.history?.first?.results.count, 3)
+        XCTAssertEqual(flow, try JSONDecoder().decode(ProductPipeline.self, from: JSONEncoder().encode(flow)))
+        flow.deleteTemplate(saved.id)
+        XCTAssertEqual(flow.templates, [])
+        XCTAssertEqual(flow.steps.count, 3)
+    }
+
+    func testEditingKeepsAcceptedStepsAndPauseAndRejectsBadCheckouts() throws {
+        var flow = ProductPipeline()
+        XCTAssertFalse(flow.configure(ProductPipeline.Starter.release.template(goal: ""), starting: true))
+        XCTAssertTrue(flow.configure(ProductPipeline.Starter.feature.template(goal: ""), starting: true))
+        let first = flow.steps[0]
+        XCTAssertTrue(flow.accept(first.id, evidence: "Reviewed"))
+        flow.pause("Waiting for design")
+        let order = Array(flow.steps.reversed())
+        XCTAssertTrue(flow.configure(.init("New goal", order), starting: false))
+        XCTAssertEqual(flow.steps, order)
+        XCTAssertEqual(flow.results.first?.step, first)
+        XCTAssertEqual(flow.pauseReason, "Waiting for design")
+        XCTAssertFalse(flow.configure(.init("Bad", [order[0],order[0]]), starting: false))
+        XCTAssertFalse(flow.configure(.init("Bad", [.init(kind: .plan, instruction: " ")]), starting: false))
     }
 }

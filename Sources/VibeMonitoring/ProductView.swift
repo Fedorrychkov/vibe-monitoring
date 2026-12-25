@@ -6,9 +6,11 @@ final class ProductLibrary: ObservableObject {
     @Published private(set) var products: [ProductBook] = []
     @Published private(set) var error: String?
     @Published var selected: UUID? {
-        didSet { if oldValue != selected { folderNotice = nil } }
+        didSet { if oldValue != selected { folderNotice = nil; page = "Overview" } }
     }
     @Published var folderNotice: String?
+    @Published var page = CommandLine.arguments.contains("--render-pipeline-demo") ? "Pipeline" : "Overview"
+    var drafts: [UUID: String] = [:]
     private let file: URL
     private var locked = false
     private let demo: Bool
@@ -91,6 +93,7 @@ struct ProductsView: View {
     @ObservedObject var library: ProductLibrary
     let openChat: () -> Void
     @State private var name = ""
+    @State private var creating = false
     private var workFolders: [String] {
         var seen = Set<String>()
         return (store.workspace.home.folders.reversed() + store.projects(store.sections).compactMap(\.path))
@@ -105,19 +108,26 @@ struct ProductsView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading) {
-                Text("Products").font(.system(size: 15, weight: .semibold)).padding(.bottom, 6)
                 HStack {
-                    TextField("New product", text: $name).textFieldStyle(.roundedBorder).onSubmit(create)
-                    Button(action: create) { Image(systemName: "plus") }.disabled(name.isEmpty)
+                    Text("Products").font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    Menu {
+                        if !store.isDemo { newFromFolder }
+                        Button("New empty product…") { name = ""; creating = true }
+                    } label: { Image(systemName: "plus.circle.fill").font(.title3).foregroundStyle(Color.indigo) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("New product")
                 }
+                .alert("New product", isPresented: $creating) {
+                    TextField("Product name", text: $name)
+                    Button("Cancel", role: .cancel) {}
+                    Button("Create", action: create).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } message: { Text("You can link one or more project folders after creating it.") }
                 if !store.isDemo, !library.products.isEmpty {
-                    newFromFolder
                     let paths = workFolders
-                    Menu("Open from Work") {
-                        ForEach(paths, id: \.self) { path in
-                            Button(path) { library.add([path]) }
-                        }
-                    }.disabled(paths.isEmpty)
+                    Menu {
+                        ForEach(paths, id: \.self) { path in Button(path) { library.add([path]) } }
+                    } label: { Label("Open from Work", systemImage: "square.grid.2x2") }
+                    .menuStyle(.borderlessButton).disabled(paths.isEmpty).padding(.vertical, 6)
                 }
                 Divider().padding(.vertical, 4)
                 ScrollView {
@@ -127,7 +137,7 @@ struct ProductsView: View {
                                 ProductMark(name: product.name, size: 31)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(product.name).fontWeight(.medium).lineLimit(1)
-                                    Text(product.folders.count == 1 ? "1 folder" : "\(product.folders.count) folders")
+                                    Text(product.pipeline?.steps.first.map { "Next · " + $0.kind.rawValue } ?? (product.folders.count == 1 ? "1 folder" : "\(product.folders.count) folders"))
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
@@ -145,7 +155,7 @@ struct ProductsView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         Label("Start with a project folder", systemImage: "folder.badge.plus").font(.title2.bold())
-                        Text("Choose a folder to create a product. Add more repositories to it later, or start with a name on the left.")
+                        Text("Choose a folder to create a product. Add more repositories to it later, or use + to start with a name.")
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if !store.isDemo { newFromFolder.buttonStyle(.borderedProminent).tint(.indigo) }
                         let paths = workFolders
@@ -192,6 +202,8 @@ private struct ProductDetail: View {
     let openChat: () -> Void
     let product: ProductBook
     @State private var kind = ProductBook.Kind.requirement
+    @State private var deletingNote: UUID?
+    @State private var editingNote: UUID?
     @State private var text = ""
     @State private var source = ""
     private var summary: String {
@@ -204,7 +216,10 @@ private struct ProductDetail: View {
         return [folders, notes, tools].joined(separator: "  ·  ")
     }
     @State private var deleting = false
-    @State private var page = CommandLine.arguments.contains("--render-pipeline-demo") ? "Pipeline" : "Overview"
+    private var page: String {
+        get { library.page }
+        nonmutating set { library.folderNotice = nil; library.page = newValue }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -216,11 +231,11 @@ private struct ProductDetail: View {
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 Spacer()
-                ProductChatButton(chat: store.control.chat, product: product, openChat: openChat)
+                ProductChatButton(chat: store.control.chat, product: product, openChat: openChat).buttonStyle(CenterButton())
                 if !store.isDemo {
                     Button { library.chooseFolders(in: store.workspace, for: product) } label: {
                         Label("Add folder…", systemImage: "folder.badge.plus")
-                    }.help("Link folders to " + product.name)
+                    }.buttonStyle(CenterButton()).help("Link folders to " + product.name)
                 }
                 Menu {
                     Button("Delete product…", role: .destructive) { deleting = true }
@@ -253,6 +268,10 @@ private struct ProductDetail: View {
                     if page != "Overview" { Button("View folders") { page = "Overview" } }
                     Button { library.folderNotice = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Dismiss")
                 }.font(.caption).buttonStyle(.borderless).padding(.horizontal, 24).padding(.top, 10)
+                    .task(id: notice) {
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                        if !Task.isCancelled, library.folderNotice == notice { library.folderNotice = nil }
+                    }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -286,44 +305,79 @@ private struct ProductDetail: View {
         }
     }
 
+    private var noteExample: String {
+        switch kind {
+        case .requirement: return "All projects stay visible when the New filter has no matches."
+        case .decision: return "We will filter tasks separately from project navigation."
+        case .question: return "Should a project with no active sessions stay pinned?"
+        case .idea: return "Showing a reset action may reduce confusion when filters hide results."
+        }
+    }
+
     private var notes: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Product notes").font(.headline)
-                Spacer()
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                Label(editingNote == nil ? "Keep project context" : "Edit note", systemImage: "note.text").font(.headline)
+                Text("Turn a note into a pipeline step, or attach your notes in Chat. Notes stay on this Mac until you choose to share them.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Picker("Kind", selection: $kind) {
                     ForEach(ProductBook.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().fixedSize()
-            }
-            TextField("What should we remember?", text: $text, axis: .vertical).lineLimit(2...8)
-            HStack {
-                TextField("Source · person, issue or document", text: $source)
-                Button("Save note") { save() }.disabled(!valid)
-            }
-            Text(store.isDemo ? "Sample notes last until you quit." : "Saved locally in Application Support. Keep secrets out of notes.")
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(product.notes) { note in
-                Divider()
+                }.pickerStyle(.segmented).labelsHidden()
+                Text("Example · " + noteExample).font(.callout).foregroundStyle(.indigo).fixedSize(horizontal: false, vertical: true)
+                TextField("Write a " + kind.rawValue.lowercased(), text: $text, axis: .vertical)
+                    .lineLimit(2...8).textFieldStyle(.plain).padding(10).background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                 HStack {
-                    Text(note.kind.rawValue).fontWeight(.medium).foregroundStyle(.indigo)
-                    Text(note.created, style: .date).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { library.update(product.id) { $0.notes.removeAll { $0.id == note.id } } }
-                        label: { Image(systemName: "trash") }.buttonStyle(.borderless)
+                    TextField("Source · name, issue or document", text: $source).textFieldStyle(.roundedBorder)
+                    if editingNote != nil { Button("Cancel") { resetNote() }.buttonStyle(CenterButton()) }
+                    Button(editingNote == nil ? "Save note" : "Update", action: save).buttonStyle(CenterButton(primary: true)).disabled(!valid)
                 }
-                Text(note.text).textSelection(.enabled)
-                Text(note.source).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                Text("Both fields are required. Keep secrets out of notes.").font(.caption).foregroundStyle(.secondary)
+            }.padding(18).cardBackground()
+            ForEach(product.notes) { note in
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text(note.kind.rawValue).fontWeight(.semibold).foregroundStyle(.indigo)
+                        Text(note.created.formatted(.dateTime.day().month().year().locale(Locale(identifier: "en_GB")))).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Add as step") {
+                            var flow = product.pipeline ?? ProductPipeline()
+                            let step = ProductPipeline.Step(kind: note.kind == .requirement ? .manual : .plan, instruction: note.text)
+                            if flow.steps.isEmpty {
+                                guard flow.configure(.init(String(note.text.prefix(70)), [step]), starting: true) else { return }
+                            } else {
+                                flow.add(step)
+                            }
+                            if library.update(product.id, change: { $0.pipeline = flow }) { page = "Pipeline" }
+                        }.buttonStyle(CenterButton())
+                        Button { editingNote = note.id; kind = note.kind; text = note.text; source = note.source }
+                            label: { Image(systemName: "pencil") }.buttonStyle(.borderless)
+                            .disabled(editingNote != nil || !text.isEmpty || !source.isEmpty).help("Edit note")
+                        Button { deletingNote = note.id } label: { Image(systemName: "trash") }.buttonStyle(.borderless).help("Delete note")
+                    }
+                    Text(note.text).textSelection(.enabled)
+                    Text(note.source).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }.padding(16).cardBackground()
             }
-        }.textFieldStyle(.roundedBorder).padding(16).cardBackground()
+        }
+        .confirmationDialog("Delete this note?", isPresented: Binding(get: { deletingNote != nil }, set: { if !$0 { deletingNote = nil } }),
+                            titleVisibility: .visible, presenting: deletingNote) { id in
+            Button("Delete note", role: .destructive) {
+                if library.update(product.id, change: { $0.notes.removeAll { $0.id == id } }), editingNote == id { resetNote() }
+            }
+        }
     }
+
+    private func resetNote() { editingNote = nil; text = ""; source = "" }
 
     private var valid: Bool {
         [text, source].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.utf8.count <= 8000 }
     }
     private func save() {
-        if library.update(product.id, change: { $0.notes.insert(.init(kind: kind, text: text, source: source), at: 0) }) {
-            text = ""; source = ""
-        }
+        let note = ProductBook.Note(kind: kind, text: text, source: source)
+        if library.update(product.id, change: { book in
+            if let editingNote, let index = book.notes.firstIndex(where: { $0.id == editingNote }) { book.notes[index] = note }
+            else { book.notes.insert(note, at: 0) }
+        }) { resetNote() }
     }
 
     private var folders: some View {
