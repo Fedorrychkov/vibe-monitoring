@@ -18,7 +18,15 @@ final class MenuBarLabelModel: ObservableObject {
     private var didRestore = false
 
     func restoreOnce(_ open: () -> Void) {
-        guard !demo, !didRestore else { return }
+        guard !didRestore else { return }
+        if demo {
+            didRestore = true
+            if Bundle.main.bundleIdentifier == "dev.vibemonitoring.preview" {
+                DispatchQueue.main.async { NSApp.activate(ignoringOtherApps: true) }
+                open()
+            }
+            return
+        }
         didRestore = true
         let prefs = UserDefaults.standard
         if prefs.object(forKey: "restoreDashboard") as? Bool != false, prefs.bool(forKey: "dashboardWasOpen") { open() }

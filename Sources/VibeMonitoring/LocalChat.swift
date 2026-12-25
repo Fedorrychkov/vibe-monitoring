@@ -100,8 +100,17 @@ struct LocalChat: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if chat.conversation.exchanges.isEmpty {
-                            Text("Ask about a decision or paste a change for review. No repository is attached.")
-                                .foregroundStyle(.secondary).padding(10)
+                            VStack(spacing: 12) {
+                                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 30)).foregroundStyle(.indigo)
+                                Text("Start a conversation").font(.title2.bold())
+                                Text("Ask about a decision or paste a change for review. No repository is attached.")
+                                    .foregroundStyle(.secondary)
+                                HStack {
+                                    ForEach(["Plan the next step", "Review a change", "Identify open questions"], id: \.self) { prompt in
+                                        Button(prompt) { chat.draft = prompt + "\n"; typing = true }.disabled(!chat.draft.isEmpty)
+                                    }
+                                }
+                            }.frame(maxWidth: .infinity).padding(.vertical, 58)
                         }
                         ForEach(chat.conversation.exchanges) { turn in
                             VStack(alignment: .leading, spacing: 10) {
@@ -116,7 +125,8 @@ struct LocalChat: View {
                 }
             }
             if let issue = chat.issue { Text(issue).foregroundStyle(Color.attention) }
-            if binary == nil { Text("CLI not found in recognized paths. TeamClaude needs its T3 wrapper and Claude Code.").foregroundStyle(Color.attention) }
+            if store.isDemo { Text("Preview only · Sending is disabled.").foregroundStyle(.secondary) }
+            else if binary == nil { Text("CLI not found in recognized paths. TeamClaude needs its T3 wrapper and Claude Code.").foregroundStyle(Color.attention) }
             else if !vpn.mayPollServices { Text("Sending paused until network access is confirmed.").foregroundStyle(Color.attention) }
             HStack {
                 if selected != nil { Toggle("Attach product notes", isOn: $chat.includeNotes) }
@@ -144,7 +154,7 @@ struct LocalChat: View {
                 }
             }
         }.padding(20)
-        .onAppear { binary = chat.agent.executable() }
+        .onAppear { if !store.isDemo { binary = chat.agent.executable() } }
         .onChange(of: chat.agent) { _ in binary = chat.agent.executable() }
         .sheet(item: $preview) { request in
             VStack(alignment: .leading, spacing: 14) {

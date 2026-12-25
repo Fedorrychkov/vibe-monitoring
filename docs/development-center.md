@@ -1,6 +1,12 @@
-# Development Center · local changes through 0.5.9 (43)
+# Development Center · local changes through 0.5.10 (44)
 
 These changes are in the source tree. The published 0.5.0 installer predates them.
+
+## Local UI preview
+
+After building a local VPN candidate, run `scripts/package-ui-preview.sh` with the same `VIBE_DIST_DIR`. Open **VibeMonitoring Preview.app** alongside the installed app. It has a separate bundle identifier, no embedded network extensions and fictional data. Product edits stay in memory. Agent requests and live diagnostics are disabled in the preview.
+
+On Work, click **Your turn**, **Working** or **New** to filter sessions across projects. Click the selected filter again to clear it. Your turn includes sessions that need a status check. Open **Dev Center → Products → Orbit** to explore the overview, select **Pipeline** to review steps or **Notes** to add an example decision. **Studio** illustrates a paused pipeline and **Design Kit** starts empty.
 
 ## Getting started
 

@@ -52,7 +52,11 @@ struct PipelineView: View {
                 let current = pipeline.steps.first?.id == step.id
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text(current ? "Next · " + step.kind.rawValue : step.kind.rawValue).fontWeight(.medium)
+                        let number = (pipeline.steps.firstIndex(where: { $0.id == step.id }) ?? 0) + 1
+                        Text(String(number)).font(.caption.bold()).monospacedDigit()
+                            .frame(width: 21, height: 21).foregroundStyle(current ? Color.white : .secondary)
+                            .background(current ? Color.indigo : .secondary.opacity(0.12), in: Circle())
+                        Text(current ? "Next · " + step.kind.rawValue : step.kind.rawValue).fontWeight(.semibold)
                         Spacer()
                         if !current {
                             Button { edit { $0.moveUp(step.id) } } label: { Image(systemName: "arrow.up") }.help("Move up")
@@ -97,7 +101,7 @@ struct PipelineView: View {
                     }
                 }
             }
-        }.padding(16).cardBackground()
+        }.textFieldStyle(.roundedBorder).padding(16).cardBackground()
         .onChange(of: pipeline.steps.first?.id) { _ in evidence = ""; linkedSession = nil; issue = nil }
     }
 

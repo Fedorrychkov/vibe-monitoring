@@ -115,6 +115,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     @ObservedObject var layout: DashboardLayoutStore
     @ObservedObject var github: GitHubStore
     let sections: SessionSections
+    let scope: WorkScope?
     @Binding var project: String?
     let selection: String?
     @ViewBuilder let cards: () -> Cards
@@ -161,7 +162,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
     private func sidebar(_ projects: [SessionProject]) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
-                item("All projects", on: store.activeTab == .work && project == nil, waiting: sections.waiting.count) { store.tab = .work; project = nil }
+                item("All projects", icon: "square.grid.2x2", on: store.activeTab == .work && project == nil, waiting: sections.waiting.count) { store.tab = .work; project = nil }
                 Text("Projects").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
                 ForEach(projects) { value in
                     item(value.title, on: store.activeTab == .work && project == value.id, waiting: value.count(.attention), working: value.count(.running)) {
@@ -171,23 +172,24 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                 }
                 Text("This Mac").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
                 ForEach(store.visibleTabs.filter { $0 != .work }) { tab in
-                    item(tab.title, on: store.activeTab == tab, dot: tab) { store.tab = tab }
+                    item(tab.title, icon: tab.icon, on: store.activeTab == tab, dot: tab) { store.tab = tab }
                 }
             }.padding(8)
         }
-        .frame(width: 176).background(.secondary.opacity(0.05))
+        .frame(width: 192).background(.secondary.opacity(0.05))
     }
 
-    private func item(_ title: String, on: Bool, waiting: Int = 0, working: Int = 0, dot: DashboardTab? = nil, action: @escaping () -> Void) -> some View {
+    private func item(_ title: String, icon: String = "folder", on: Bool, waiting: Int = 0, working: Int = 0, dot: DashboardTab? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Text(title).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 8) {
+                Image(systemName: icon).frame(width: 14).foregroundStyle(on ? Color.indigo : .secondary)
+                Text(title).fontWeight(on ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 2)
                 if let dot { TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: dot) }
                 if waiting > 0 { Text("\(waiting)").fontWeight(.semibold).foregroundStyle(Color.attention).accessibilityLabel("\(waiting) need you") }
                 else if working > 0 { Text("\(working)").foregroundStyle(.secondary).accessibilityLabel("\(working) working") }
             }
-            .font(.system(size: 12)).padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+            .font(.system(size: 12)).padding(.horizontal, 8).padding(.vertical, 8).contentShape(Rectangle())
             .background(on ? Color.indigo.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
@@ -220,9 +222,15 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         }
         let review = rows.filter { !($0.phase == .attention || $0.isCheck || $0.phase == .running) }
         HStack(alignment: .top, spacing: 12) {
-            lane("Your turn", rows.filter { $0.phase == .attention || $0.isCheck }, color: .attention, empty: "Nothing needs you", context: context)
-            lane("Agent's turn", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", context: context)
-            lane("To review", review, color: .good, empty: "No results yet", context: context)
+            if scope == nil || scope == .waiting {
+                lane("Your turn", rows.filter { $0.phase == .attention || $0.isCheck }, color: .attention, empty: "Nothing needs you", context: context)
+            }
+            if scope == nil || scope == .working {
+                lane("In progress", rows.filter { $0.phase == .running && !$0.isCheck }, color: .indigo, empty: "No agents working", context: context)
+            }
+            if scope == nil || scope == .results {
+                lane("To review", review, color: .good, empty: "No results yet", context: context)
+            }
         }
     }
 
@@ -234,12 +242,15 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         let all = longLanes.contains(title)
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(title).font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text("\(rows.count)").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                Text("\(rows.count)").font(.caption.weight(.semibold)).foregroundStyle(color).monospacedDigit()
+                    .padding(.horizontal, 7).padding(.vertical, 3).background(color.opacity(0.1), in: Capsule())
             }
             if rows.isEmpty { Text(empty).font(.caption).foregroundStyle(.secondary).padding(.vertical, 8) }
             ForEach(all ? rows : Array(rows.prefix(limit))) { row in
+                Divider().padding(.vertical, 3)
                 SessionRow(row: row, load: store.load.report?.sessions[row.id], store: store, layout: layout, control: store.control,
                            place: .lane, projectTitle: context[row.id]?.title, ci: context[row.id]?.checks,
                            selected: selection == row.id)

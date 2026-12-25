@@ -8,7 +8,7 @@ struct VibeMonitoringApp: App {
     @StateObject private var menuBarLabel: MenuBarLabelModel
 
     init() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.setActivationPolicy(Bundle.main.bundleIdentifier == "dev.vibemonitoring.preview" ? .regular : .accessory)
         if CommandLine.arguments.contains("--check-teamclaude") {
             Task {
                 guard let client = TeamClaudeClient.detect(),
@@ -73,7 +73,9 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-welcome-demo", DemoPreview.writeWelcome),
+        for (flag, render) in [("--render-center-demo", DemoPreview.writeCenter),
+                               ("--render-pipeline-demo", DemoPreview.writePipeline),
+                               ("--render-welcome-demo", DemoPreview.writeWelcome),
                                ("--render-upgrade-demo", DemoPreview.writeUpgrade),
                                ("--render-panel-projects-demo", DemoPreview.writePanelProjects),
                                ("--render-diagnostics-demo", DemoPreview.writeDiagnostics),
@@ -92,7 +94,9 @@ struct VibeMonitoringApp: App {
                 catch { fputs("Demo preview could not be rendered.\n", stderr); exit(1) }
             }
         }
-        let monitor = MonitorStore(demo: CommandLine.arguments.contains("--demo"))
+        let preview = Bundle.main.bundleIdentifier == "dev.vibemonitoring.preview"
+        let monitor = MonitorStore(demo: preview || CommandLine.arguments.contains("--demo"), startPolling: !preview)
+        if preview { monitor.vpn.failover = .none; monitor.refreshClaudeLimits() }
         _store = StateObject(wrappedValue: monitor)
         _menuBarLabel = StateObject(wrappedValue: MenuBarLabelModel(store: monitor, vpn: monitor.vpn))
     }
@@ -105,14 +109,14 @@ struct VibeMonitoringApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("VibeMonitoring", id: "dashboard") {
+        Window(store.isDemo ? "VibeMonitoring · Demo" : "VibeMonitoring", id: "dashboard") {
             WhileWindowOpen { DashboardView(store: store) }
                 .background { if !store.isDemo { DashboardPresence() } }.frame(minWidth: 420, minHeight: 360)
         }.defaultSize(width: 980, height: 680)
 
         Window("Development Center", id: "development") {
-            WhileWindowOpen { DevelopmentCenter(store: store) }.frame(minWidth: 680, minHeight: 450)
-        }.defaultSize(width: 920, height: 660)
+            WhileWindowOpen { DevelopmentCenter(store: store) }.frame(minWidth: 790, minHeight: 500)
+        }.defaultSize(width: 1020, height: 740)
 
         Window("Agent diagnostics", id: "agent-diagnostics") {
             WhileWindowOpen { AgentDiagnosticsView(store: store) }

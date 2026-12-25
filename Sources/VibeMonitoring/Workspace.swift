@@ -55,9 +55,34 @@ final class WorkspaceStore: ObservableObject {
     }
 }
 
+extension DashboardTab {
+    var icon: String {
+        switch self {
+        case .work: return "square.grid.2x2"
+        case .usage: return "chart.bar"
+        case .mac: return "desktopcomputer"
+        case .network: return "network"
+        }
+    }
+}
+
+enum WorkScope: String, CaseIterable {
+    case waiting = "Your turn", working = "Working", results = "New"
+    var tint: Color { self == .waiting ? .attention : self == .working ? .indigo : .good }
+    var icon: String { self == .waiting ? "hand.raised.fill" : self == .working ? "bolt.fill" : "tray.fill" }
+    func apply(to source: SessionSections) -> SessionSections {
+        var copy = source
+        if self != .waiting { copy.waiting = []; copy.check = [] }
+        if self != .working { copy.working = [] }
+        copy.recent = self == .results ? source.newResults : []
+        return copy
+    }
+}
+
 struct WorkspaceSummary: View {
     @ObservedObject var store: MonitorStore
     let sections: SessionSections
+    @Binding var scope: WorkScope?
     @Environment(\.openWindow) private var openWindow
     @AppStorage("showProductShortcuts") private var showProducts = false
     @State private var more = false
@@ -67,16 +92,19 @@ struct WorkspaceSummary: View {
         let home = workspace.home
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Text("Workspace").font(.headline)
+                Text("Workspace").font(.system(size: 14, weight: .semibold))
                 Spacer()
+                if !store.isDemo {
+                    Button(action: workspace.choose) { Image(systemName: "folder.badge.plus") }
+                        .help("Add project folder").accessibilityLabel("Add folder")
+                }
                 Button {
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: "development")
-                } label: { Label("Dev Center", systemImage: "hammer") }
-                Button(action: workspace.choose) { Label("Add folder", systemImage: "folder.badge.plus") }
-                    .disabled(store.isDemo)
+                } label: { Label("Dev Center", systemImage: "square.stack.3d.up.fill") }
+                .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.small)
                 Menu {
-                    Toggle("Product pipelines", isOn: $showProducts).disabled(store.isDemo)
+                    Toggle("Product pipelines", isOn: $showProducts)
                     Toggle("Activity totals", isOn: Binding(get: { workspace.home.counts }, set: { workspace.home.counts = $0 }))
                     Toggle("Saved for review", isOn: Binding(get: { workspace.home.reminders }, set: { workspace.home.reminders = $0 }))
                     Toggle("Folder shortcuts", isOn: Binding(get: { workspace.home.shortcuts }, set: { workspace.home.shortcuts = $0 }))
@@ -92,12 +120,12 @@ struct WorkspaceSummary: View {
             }.buttonStyle(.borderless)
             if home.counts {
                 HStack(spacing: 6) {
-                    count("Waiting", sections.waiting.count, .attention)
-                    count("Working", sections.working.count, .indigo)
-                    count("New", sections.newResults.count, .good)
+                    ForEach(WorkScope.allCases, id: \.self) { item in
+                        count(item, item.apply(to: sections).all.count)
+                    }
                 }
             }
-            if showProducts, !store.isDemo {
+            if showProducts {
                 ProductShortcuts(workspace: workspace, library: workspace.library)
             }
             if home.shortcuts {
@@ -131,13 +159,27 @@ struct WorkspaceSummary: View {
         .font(.caption).buttonStyle(.borderless).padding(14).cardBackground()
     }
 
-    private func count(_ title: String, _ amount: Int, _ tint: Color) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.secondary)
-            Spacer(minLength: 2)
-            Text("\(amount)").font(.headline.monospacedDigit()).foregroundStyle(amount > 0 ? tint : .secondary)
-        }.padding(9).background(tint.opacity(amount > 0 ? 0.1 : 0.04), in: RoundedRectangle(cornerRadius: 8))
+    private func count(_ item: WorkScope, _ amount: Int) -> some View {
+        let active = scope == item
+        let color = item.tint
+        return Button {
+            scope = active ? nil : item
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: active ? "xmark.circle.fill" : item.icon)
+                Text(item.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Text("\(amount)").font(.system(size: 15, weight: .semibold, design: .rounded)).monospacedDigit()
+            }
+            .foregroundStyle(amount > 0 || active ? color : .secondary)
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 36)
+            .background(color.opacity(active ? 0.18 : 0.08), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(color.opacity(active ? 0.75 : 0)))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(active ? "Show all sessions" : "Filter all projects by \(item.rawValue.lowercased())")
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
+
 }
 
 private struct ProductShortcuts: View {

@@ -32,6 +32,7 @@ struct DashboardView: View {
     @State private var dashboardID = UUID()
     @State private var customizing = false
     @State private var selection: String?
+    @State private var scope: WorkScope?
     @State private var stepIDs: [String] = []
     @ObservedObject private var worktrees: WorktreeStore
     @ObservedObject private var vpn: VPNStore
@@ -53,7 +54,8 @@ struct DashboardView: View {
         let sections = store.sections
         // A request card names its session; the same row below it would count twice.
         let promoted = Set(control.pending.map(\.identity) + [store.focusedSession?.identity].compactMap { $0 })
-        let list = sections.excluding(promoted)
+        let visible = sections.excluding(promoted)
+        let list = scope?.apply(to: visible) ?? visible
         VStack(spacing: 0) {
             header(sections)
             if let issue = store.snapshot.issue {
@@ -68,8 +70,8 @@ struct DashboardView: View {
                 LayoutEditor(store: layout)
             } else {
                 GeometryReader { space in
-                    if !popover, space.size.width >= 760 {
-                        WideDashboard(store: store, layout: layout, github: store.github, sections: list, project: $project, selection: selection,
+                    if !popover, space.size.width >= 860 {
+                        WideDashboard(store: store, layout: layout, github: store.github, sections: list, scope: scope, project: $project, selection: selection,
                                       cards: { cards(sections) }, block: { tab in blocks(tab, sections: list) })
                     } else {
                         VStack(spacing: 0) {
@@ -87,6 +89,11 @@ struct DashboardView: View {
             stepIDs = ids
             if let selection, !ids.contains(selection) { self.selection = nil }
         }
+        .onChange(of: scope) { _ in
+            selection = nil
+            project = nil
+        }
+        .onChange(of: store.workspace.home.counts) { enabled in if !enabled { scope = nil } }
         .onChange(of: project) { value in
             selection = nil
             if !popover, store.remembersProject { UserDefaults.standard.set(value, forKey: "lastDashboardProject") }
@@ -140,7 +147,7 @@ struct DashboardView: View {
         ForEach(control.pending.filter { $0.id != selectedPrompt?.id }) {
             PermissionCard(request: $0, control: control, title: title(of: $0, in: sections))
         }
-        WorkspaceSummary(store: store, sections: sections)
+        WorkspaceSummary(store: store, sections: sections, scope: $scope)
         if let guide = layout.guide {
             PanelGuide(layout: layout, demo: store.isDemo, kind: guide.kind).id(guide.id)
         }
@@ -166,7 +173,14 @@ struct DashboardView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "waveform.path.ecg").font(.system(size: 17, weight: .semibold)).foregroundStyle(.indigo)
                 .accessibilityHidden(true)
-            DashboardHeadline(sections: sections, empty: store.snapshot.sessions.isEmpty)
+            if store.activeTab == .work && store.workspace.home.counts && !customizing {
+                HStack(spacing: 8) {
+                    Text("Work").font(.system(size: 17, weight: .semibold))
+                    Text("\(sections.all.count) sessions").font(.callout).foregroundStyle(.secondary)
+                }
+            } else {
+                DashboardHeadline(sections: sections, empty: store.snapshot.sessions.isEmpty)
+            }
             Spacer(minLength: 4)
             if store.isDemo {
                 Text("DEMO").font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -313,6 +327,7 @@ private struct PanelMenu: View {
 
     var body: some View {
         Menu {
+            Button("Dev Center…") { show("development") }
             Button("Refresh") { Task { await store.refresh(relist: true); await store.quickping.refresh() } }
             Button(store.load.findings.isEmpty ? "Diagnose agents…" : "Diagnose agents… · \(store.load.findings.count) to review") {
                 store.diagnostics.select(store.focusedSession.flatMap { focus in store.snapshot.sessions.first { $0.identity == focus.identity } } ?? selected)
@@ -400,16 +415,20 @@ private struct PanelTabs: View {
             ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                 Button { store.tab = tab } label: {
                     HStack(spacing: 5) {
+                        Image(systemName: tab.icon)
                         Text(tab.title).fontWeight(store.activeTab == tab ? .semibold : .regular)
                         TabDot(store: store, vpn: store.vpn, quickping: store.quickping, tab: tab)
                     }
                     .font(.system(size: 12)).foregroundStyle(store.activeTab == tab ? Color.indigo : .secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 11).contentShape(Rectangle())
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(store.activeTab == tab ? Color.indigo.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("⌘\(index + 1)")
                 .accessibilityAddTraits(store.activeTab == tab ? .isSelected : [])
             }
         }
+        .padding(6)
         .background(.secondary.opacity(0.05))
         .overlay(alignment: .top) { Divider() }
     }
@@ -512,7 +531,7 @@ struct SessionRow: View {
                     Button("Show exact requests…") { SettingsTab.agents.open(openWindow) }.buttonStyle(.borderless).fixedSize()
                 }.font(.system(size: 10)).padding(.leading, 26)
             }
-            if expanded { details.padding(.leading, 26) }
+            if expanded { details.padding(.leading, place == .lane ? 0 : 26) }
             if let note = control.notes[row.id] {
                 Text(note).font(.system(size: 10)).foregroundStyle(.secondary).padding(.leading, 26)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -536,7 +555,7 @@ struct SessionRow: View {
                 .frame(width: 18).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).help(title)
+                    Text(title).font(.system(size: 13, weight: .medium)).lineLimit(place == .lane ? 2 : 1).fixedSize(horizontal: false, vertical: true).help(title)
                     if passed && row.isNew { Circle().fill(Color.indigo).frame(width: 6, height: 6).accessibilityHidden(true) }
                     if row.isPinned { Image(systemName: "pin.fill").font(.system(size: 8)).foregroundStyle(.secondary) }
                     Spacer(minLength: 4)
@@ -549,8 +568,8 @@ struct SessionRow: View {
                 let state = Text(status).foregroundColor(row.phase == .attention || row.mayNeedPermission ? .attention : .secondary)
                 Group {
                     // Lanes are narrow: what it needs gets its own line instead of an ellipsis.
-                    if place == .lane { Text(context); state } else { Text(context + " · ") + state }
-                }.font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                    if place == .lane { Text(context).lineLimit(1).help(context); state.lineLimit(2).fixedSize(horizontal: false, vertical: true).help(status) } else { Text(context + " · ") + state }
+                }.font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
             }
         }
     }
@@ -641,7 +660,7 @@ struct SessionRow: View {
             } else if session.agent == .cursor {
                 Text("No model or token counts in the local transcript.").foregroundStyle(.secondary)
             }
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 7) {
                 Button(store.workspace.home.reviews.contains(row.id) ? "Remove reminder" : "Review later") {
                     store.workspace.toggleReview(row.id)
                 }

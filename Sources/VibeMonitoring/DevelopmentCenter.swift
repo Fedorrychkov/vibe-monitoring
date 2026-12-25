@@ -8,21 +8,46 @@ struct DevelopmentCenter: View {
         case products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
     }
     private var page: Page { store.workspace.developmentPage }
+    private func icon(_ item: Page) -> String {
+        switch item {
+        case .products: return "square.stack.3d.up"
+        case .chat: return "bubble.left.and.bubble.right"
+        case .ports: return "point.3.connected.trianglepath.dotted"
+        case .doctor: return "stethoscope"
+        case .tools: return "puzzlepiece.extension"
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Picker("View", selection: Binding(get: { page }, set: { store.workspace.developmentPage = $0 })) {
-                    ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Spacer()
-                Button("Add folder…", action: store.workspace.choose).disabled(store.isDemo)
-            }.padding()
+            HStack(spacing: 4) {
+                ForEach(Page.allCases, id: \.self) { item in
+                    Button { store.workspace.developmentPage = item } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: icon(item))
+                            Text(item.rawValue)
+                        }.font(.system(size: 12, weight: page == item ? .semibold : .medium))
+                            .fixedSize().padding(.horizontal, 11).frame(height: 32)
+                            .foregroundStyle(page == item ? Color.indigo : .secondary)
+                            .background(page == item ? Color.indigo.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(page == item ? .isSelected : [])
+                }
+                Spacer(minLength: 4)
+                if store.isDemo {
+                    Text("DEMO").font(.caption.monospaced().bold()).foregroundStyle(.secondary)
+                        .padding(.horizontal, 9).padding(.vertical, 4).background(.secondary.opacity(0.09), in: Capsule())
+                        .help("Sample data. Changes last only until you quit.")
+                } else {
+                    Button(action: store.workspace.choose) { Label("Add folder", systemImage: "folder.badge.plus") }
+                        .controlSize(.small)
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
             Divider()
             if page == .products { ProductsView(store: store, library: store.workspace.library) { store.workspace.developmentPage = .chat } }
             else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
             else { ToolBrowser(store: store, page: page, library: store.workspace.library) }
-        }
+        }.background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
@@ -40,6 +65,30 @@ private struct ToolReport: Sendable {
 
     mutating func add(_ title: String, _ detail: String, warning: Bool = false) {
         entries.append(Entry(title: title, detail: detail, warning: warning))
+    }
+
+    static func sample(_ page: DevelopmentCenter.Page) -> Self {
+        var result = Self()
+        result.date = Date()
+        switch page {
+        case .ports:
+            let records = "p312\0cnode\0tIPv4\0n127.0.0.1:3000\0\np415\0cbun\0tIPv4\0n*:5173\0\np911\0cpython\0tIPv4\0n127.0.0.1:8080\0"
+            result.ports = LocalListener.parse(Data(records.utf8)) { pid in
+                "/demo/projects/" + (pid == 312 ? "orbit-api" : pid == 415 ? "billing-core" : "studio-web")
+            }
+        case .doctor:
+            result.add("Node · nvm", "/demo/.nvm/versions/node/v22.13.0/bin/node")
+            result.add("TeamClaude · T3", "T3 uses a separate path.", warning: true)
+            result.add("Codex", "/demo/.local/bin/codex")
+            result.add("Claude Code", "/demo/.local/bin/claude")
+        case .tools:
+            result.add("Example docs", "Codex · MCP")
+            result.add("ElevenLabs", "Codex · MCP")
+            result.add("Design review", "Shared · Skill")
+            result.add("Release checklist", "Claude · Skill")
+        default: break
+        }
+        return result
     }
 
     static func scan(_ page: DevelopmentCenter.Page, folders: [String], codex: String) async -> Self {
@@ -105,29 +154,32 @@ private struct ToolBrowser: View {
 
     var body: some View {
         let report = reports[page] ?? ToolReport()
+        let ports = report.ports.filter { matches("\($0.process) \($0.pid) \($0.port) \($0.directory ?? "")") }
+        let entries = report.entries.filter { matches($0.title + " " + $0.detail) }
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text(page.rawValue).font(.title2.bold())
                 if let date = report.date { Text(date, style: .time).foregroundStyle(.secondary) }
                 Spacer()
-                TextField("Filter", text: $query).frame(width: 170)
+                TextField("Filter", text: $query).textFieldStyle(.roundedBorder).frame(width: 170)
                 Button(busy ? "Reading…" : "Refresh") { refresh() }.disabled(busy || store.isDemo)
             }
             Text(hint).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if let issue = report.issue { Text(issue).foregroundStyle(Color.attention) }
-                    else if report.entries.isEmpty && report.ports.isEmpty {
+                    else if entries.isEmpty && ports.isEmpty {
                         Text(report.date == nil ? "Choose Refresh to read a local snapshot." : "No matching items in this snapshot.")
                             .foregroundStyle(.secondary).padding(.vertical, 30)
                     }
-                    ForEach(report.ports.filter { matches("\($0.process) \($0.pid) \($0.port) \($0.directory ?? "")") }) { port in
+                    ForEach(ports) { port in
                         listener(port)
                     }
-                    ForEach(report.entries.filter { matches($0.title + " " + $0.detail) }) { item in
+                    ForEach(entries) { item in
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: item.warning ? "exclamationmark.triangle" : "terminal")
-                                .foregroundStyle(item.warning ? Color.attention : .secondary)
+                            Image(systemName: item.warning ? "exclamationmark.triangle" : page == .tools ? "puzzlepiece.extension" : "terminal")
+                                .foregroundStyle(item.warning ? Color.attention : .indigo).frame(width: 32, height: 32)
+                                .background(.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(item.title).fontWeight(.medium)
                                 Text(item.detail).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -151,6 +203,11 @@ private struct ToolBrowser: View {
                 }
             }
         }.padding(20).onChange(of: page) { _ in query = "" }
+        .onAppear {
+            if store.isDemo {
+                for item in DevelopmentCenter.Page.allCases { reports[item] = .sample(item) }
+            }
+        }
     }
 
     private func matches(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
@@ -198,7 +255,7 @@ private struct ToolBrowser: View {
                 if let path = item.directory {
                     Button("Reveal in Finder") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path) }
                 }
-            }.fixedSize()
+            }.fixedSize().disabled(store.isDemo)
         }.padding(12).cardBackground()
     }
 }
