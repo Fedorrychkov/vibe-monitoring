@@ -14,6 +14,7 @@ struct PipelineView: View {
     @State private var path: String?
     @State private var evidence = ""
     @State private var issue: String?
+    @State private var linkedSession: String?
     @State private var historyVisible = false
 
     private var pipeline: ProductPipeline { product.pipeline ?? ProductPipeline() }
@@ -90,13 +91,14 @@ struct PipelineView: View {
                             Text(result.step.kind.rawValue + " · " + result.date.formatted()).foregroundStyle(.secondary)
                             Text(result.step.instruction).fontWeight(.medium)
                             Text(result.evidence)
+                            if let usage = result.usage { usageLine(usage) }
                             if let head = result.head { Text((result.step.checkout ?? "") + " · " + head).font(.caption.monospaced()) }
                         }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                     }
                 }
             }
         }.padding(16).cardBackground()
-        .onChange(of: pipeline.steps.first?.id) { _ in evidence = ""; issue = nil }
+        .onChange(of: pipeline.steps.first?.id) { _ in evidence = ""; linkedSession = nil; issue = nil }
     }
 
     private var paths: [String] { projects.flatMap(\.checkouts).compactMap { $0.worktree?.path } }
@@ -104,8 +106,20 @@ struct PipelineView: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf8.count <= 8000
     }
 
+    private var sessions: [ProductPipeline.Usage] {
+        let linked = Set(pipeline.results.compactMap { $0.usage?.identity })
+        return projects.flatMap(\.rows).compactMap { ProductPipeline.Usage($0.session) }.filter { !linked.contains($0.identity) }
+    }
+    private func usageLine(_ usage: ProductPipeline.Usage) -> some View {
+        let cost = usage.estimatedUSD.map { " · ≈ " + $0.formatted(.currency(code: "USD")) } ?? ""
+        return Text(usage.source + " · " + usage.tokens.formatted() + " session tokens" + cost + (usage.partial ? " · partial" : ""))
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
     @ViewBuilder private func actions(_ step: ProductPipeline.Step) -> some View {
-        let shown = check(step)
+        let shown = step.kind == .checks ? check(step) : nil
+        let candidates = sessions
+        let linked = candidates.first { $0.identity == linkedSession }
         if let prompt = step.prompt {
             Button("Prepare in Chat…") {
                 guard !chat.pending, chat.draft.isEmpty,
@@ -131,6 +145,19 @@ struct PipelineView: View {
                     .disabled(trees.isScanning || !trees.enabled)
             }
         }
+        if !candidates.isEmpty || linkedSession != nil {
+            Picker("Usage snapshot", selection: $linkedSession) {
+                Text("No session").tag(String?.none)
+                ForEach(candidates, id: \.identity) { item in
+                    Text(item.source + " · " + item.tokens.formatted() + " tokens").tag(Optional(item.identity))
+                }
+            }
+            if let linked {
+                usageLine(linked)
+                Text("Includes the session’s full reported usage, possibly across tasks. No separate charge is inferred for this step.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if linkedSession != nil { Text("Session unavailable. Choose another or clear the selection.").foregroundStyle(Color.attention) }
+        }
         TextField("Evidence, conclusion or reason to pause", text: $evidence, axis: .vertical).lineLimit(1...5)
         HStack {
             Button("Pause") {
@@ -138,13 +165,13 @@ struct PipelineView: View {
             }.disabled(!valid(evidence))
             Spacer()
             Button("Accept step") {
-                let latest = check(step)
+                let latest = step.kind == .checks ? check(step) : nil
                 guard step.kind != .checks || (latest != nil && shown == latest) else {
                     issue = "Checkout or checks changed. Refresh and review again."
                     return
                 }
-                edit { _ = $0.accept(step.id, evidence: evidence, check: latest) }
-            }.disabled(!valid(evidence) || (step.kind == .checks && (shown == nil || trees.isScanning)))
+                edit { _ = $0.accept(step.id, evidence: evidence, check: latest, usage: linked) }
+            }.disabled(!valid(evidence) || (linkedSession != nil && linked == nil) || (step.kind == .checks && (shown == nil || trees.isScanning)))
         }
     }
 

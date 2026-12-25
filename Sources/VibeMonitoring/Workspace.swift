@@ -13,6 +13,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private let demo: Bool
+    @Published var developmentPage = DevelopmentCenter.Page.products
     lazy var library = ProductLibrary(demo: demo)
     @Published var home: Home {
         didSet {
@@ -58,6 +59,7 @@ struct WorkspaceSummary: View {
     @ObservedObject var store: MonitorStore
     let sections: SessionSections
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("showProductShortcuts") private var showProducts = false
     @State private var more = false
     private var workspace: WorkspaceStore { store.workspace }
 
@@ -74,6 +76,7 @@ struct WorkspaceSummary: View {
                 Button(action: workspace.choose) { Label("Add folder", systemImage: "folder.badge.plus") }
                     .disabled(store.isDemo)
                 Menu {
+                    Toggle("Product pipelines", isOn: $showProducts).disabled(store.isDemo)
                     Toggle("Activity totals", isOn: Binding(get: { workspace.home.counts }, set: { workspace.home.counts = $0 }))
                     Toggle("Saved for review", isOn: Binding(get: { workspace.home.reminders }, set: { workspace.home.reminders = $0 }))
                     Toggle("Folder shortcuts", isOn: Binding(get: { workspace.home.shortcuts }, set: { workspace.home.shortcuts = $0 }))
@@ -93,6 +96,9 @@ struct WorkspaceSummary: View {
                     count("Working", sections.working.count, .indigo)
                     count("New", sections.newResults.count, .good)
                 }
+            }
+            if showProducts, !store.isDemo {
+                ProductShortcuts(workspace: workspace, library: workspace.library)
             }
             if home.shortcuts {
                 if home.folders.isEmpty { Text("Add folders to keep them here.").foregroundStyle(.secondary) }
@@ -131,6 +137,40 @@ struct WorkspaceSummary: View {
             Spacer(minLength: 2)
             Text("\(amount)").font(.headline.monospacedDigit()).foregroundStyle(amount > 0 ? tint : .secondary)
         }.padding(9).background(tint.opacity(amount > 0 ? 0.1 : 0.04), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+private struct ProductShortcuts: View {
+    @ObservedObject var workspace: WorkspaceStore
+    @ObservedObject var library: ProductLibrary
+    @Environment(\.openWindow) private var openWindow
+    @State private var all = false
+
+    var body: some View {
+        if library.products.isEmpty {
+            Text("Create a product in Dev Center to see its next step here.").foregroundStyle(.secondary)
+        }
+        ForEach(Array(library.products.prefix(all ? library.products.count : 4))) { product in
+            let pipeline = product.pipeline ?? ProductPipeline()
+            Button {
+                library.selected = product.id
+                workspace.developmentPage = .products
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "development")
+            } label: {
+                HStack {
+                    Image(systemName: "square.stack.3d.up")
+                    Text(product.name).fontWeight(.medium).lineLimit(1)
+                    Spacer()
+                    if pipeline.pauseReason != nil { Text("Paused").foregroundStyle(Color.attention) }
+                    else if let next = pipeline.steps.first { Text(next.kind.rawValue).foregroundStyle(.secondary) }
+                    Text("\(pipeline.results.count)/\(pipeline.results.count + pipeline.steps.count)").monospacedDigit()
+                        .help("Accepted steps / total")
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        if library.products.count > 4 { Button(all ? "Fewer products" : "All products") { all.toggle() } }
     }
 }
 

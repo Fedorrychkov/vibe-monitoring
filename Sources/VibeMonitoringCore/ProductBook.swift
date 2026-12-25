@@ -7,6 +7,14 @@ public struct ProductBook: Identifiable, Codable, Equatable, Sendable {
     public var folders: [String] = []
     public var notes: [Note] = []
     public var pipeline: ProductPipeline?
+    public var tools: [String]?
+
+    public mutating func toggleTool(_ name: String) {
+        var next = tools ?? []
+        if next.contains(name) { next.removeAll { $0 == name } }
+        else { next.append(name) }
+        tools = next.sorted()
+    }
     public init(name: String) { id = UUID(); self.name = name }
 
     public enum Kind: String, Codable, Sendable, CaseIterable {

@@ -129,6 +129,19 @@ private struct ProductDetail: View {
                         }
                 }
                 folders
+                if let tools = product.tools, !tools.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Saved tools").font(.headline)
+                        Text("Local references only. Chat cannot use these tools.").font(.caption).foregroundStyle(.secondary)
+                        ForEach(tools, id: \.self) { tool in
+                            HStack {
+                                Text(tool)
+                                Spacer()
+                                Button("Unlink") { library.update(product.id) { $0.toggleTool(tool) } }
+                            }
+                        }
+                    }.padding(16).cardBackground()
+                }
                 if !product.folders.isEmpty { usage }
                 PipelineView(store: store, library: library, github: store.github, trees: store.worktrees,
                              chat: store.control.chat, product: product, openChat: openChat)
@@ -218,6 +231,7 @@ private struct ProductDetail: View {
                 else {
                     Text("\(totals.reduce(0.0) { $0 + Double($1.tokens.total) }.formatted()) tokens").font(.title3.bold())
                     if !prices.isEmpty { Text("API estimate · " + prices.reduce(0, +).formatted(.currency(code: "USD"))) }
+                    if history.skipped > 0 { Text("Some journals were skipped. Totals may be incomplete.").foregroundStyle(Color.attention) }
                     if totals.contains(where: { $0.unpriced > 0 }) { Text("Some tokens have no price.").foregroundStyle(Color.attention) }
                 }
                 Text("Matched local journals · " + history.checked.formatted() + ". Shared repos count once per product.")

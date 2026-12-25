@@ -27,10 +27,28 @@ public struct ProductPipeline: Codable, Equatable, Sendable {
         }
     }
 
+    /// An explicitly linked journal snapshot. One session may span several pieces of work.
+    public struct Usage: Codable, Equatable, Sendable {
+        public let identity: String
+        public let source: String
+        public let tokens: Int64
+        public let partial: Bool
+        public let estimatedUSD: Double?
+        public init?(_ session: CodexSession) {
+            guard let usage = session.usage, usage.total > 0 else { return nil }
+            identity = session.identity
+            source = session.usageSource + " · " + session.shortID
+            tokens = usage.total
+            partial = session.isPartialHistory
+            estimatedUSD = session.estimatedUSD
+        }
+    }
+
     public struct Result: Codable, Equatable, Identifiable, Sendable {
         public let id: UUID
         public let date: Date
         public let step: Step
+        public let usage: Usage?
         public let evidence: String
         public let head: String?
     }
@@ -73,13 +91,14 @@ public struct ProductPipeline: Codable, Equatable, Sendable {
     }
 
     @discardableResult
-    public mutating func accept(_ id: UUID, evidence: String, check: Check? = nil, date: Date = Date()) -> Bool {
+    public mutating func accept(_ id: UUID, evidence: String, check: Check? = nil, usage: Usage? = nil, date: Date = Date()) -> Bool {
         guard pauseReason == nil, let step = steps.first, step.id == id,
               !evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         if step.kind == .checks {
             guard let check, check.path == step.checkout else { return false }
         }
-        results.insert(Result(id: UUID(), date: date, step: step, evidence: evidence,
+        if let usage, results.contains(where: { $0.usage?.identity == usage.identity }) { return false }
+        results.insert(Result(id: UUID(), date: date, step: step, usage: usage, evidence: evidence,
                               head: step.kind == .checks ? check?.head : nil), at: 0)
         steps.removeFirst()
         return true

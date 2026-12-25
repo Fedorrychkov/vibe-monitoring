@@ -2,6 +2,22 @@ import XCTest
 @testable import VibeMonitoringCore
 
 final class PipelineTests: XCTestCase {
+    func testSessionSnapshotsCannotBeCountedTwice() throws {
+        var flow = ProductPipeline()
+        var session = CodexSession(id: "one", agent: .claude)
+        XCTAssertNil(ProductPipeline.Usage(session))
+        session.usage = TokenUsage(input: 20, total: 20)
+        let usage = try XCTUnwrap(ProductPipeline.Usage(session))
+        let first = ProductPipeline.Step(kind: .plan, instruction: "Confirm context")
+        let next = ProductPipeline.Step(kind: .review, instruction: "Check evidence")
+        flow.add(first)
+        flow.add(next)
+        XCTAssertTrue(flow.accept(first.id, evidence: "Approved", usage: usage))
+        XCTAssertFalse(flow.accept(next.id, evidence: "Different step", usage: usage))
+        XCTAssertTrue(flow.accept(next.id, evidence: "Different step"))
+        XCTAssertEqual(flow.results.compactMap { $0.usage?.tokens }, [20])
+    }
+
     func testPauseAndOrderSurviveReload() throws {
         var flow = ProductPipeline()
         let plan = ProductPipeline.Step(kind: .plan, instruction: "Confirm context")

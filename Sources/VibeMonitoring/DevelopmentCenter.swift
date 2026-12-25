@@ -7,21 +7,21 @@ struct DevelopmentCenter: View {
     enum Page: String, CaseIterable {
         case products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
     }
-    @State private var page = Page.products
+    private var page: Page { store.workspace.developmentPage }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Picker("View", selection: $page) {
+                Picker("View", selection: Binding(get: { page }, set: { store.workspace.developmentPage = $0 })) {
                     ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
                 Button("Add folder…", action: store.workspace.choose).disabled(store.isDemo)
             }.padding()
             Divider()
-            if page == .products { ProductsView(store: store, library: store.workspace.library) { page = .chat } }
+            if page == .products { ProductsView(store: store, library: store.workspace.library) { store.workspace.developmentPage = .chat } }
             else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
-            else { ToolBrowser(store: store, page: page) }
+            else { ToolBrowser(store: store, page: page, library: store.workspace.library) }
         }
     }
 }
@@ -98,6 +98,7 @@ private struct ToolReport: Sendable {
 private struct ToolBrowser: View {
     @ObservedObject var store: MonitorStore
     let page: DevelopmentCenter.Page
+    @ObservedObject var library: ProductLibrary
     @State private var reports: [DevelopmentCenter.Page: ToolReport] = [:]
     @State private var busy = false
     @State private var query = ""
@@ -132,6 +133,19 @@ private struct ToolBrowser: View {
                                 Text(item.detail).font(.caption.monospaced()).foregroundStyle(.secondary)
                             }.textSelection(.enabled)
                             Spacer()
+                            if page == .tools, !library.products.isEmpty {
+                                let key = item.detail + " · " + item.title
+                                Menu("Save to…") {
+                                    ForEach(library.products) { product in
+                                        Button {
+                                            library.update(product.id) { $0.toggleTool(key) }
+                                        } label: {
+                                            if product.tools?.contains(key) == true { Label(product.name, systemImage: "checkmark") }
+                                            else { Text(product.name) }
+                                        }
+                                    }
+                                }.fixedSize().help("Keep a reference in this product. No configuration changes.")
+                            }
                         }.padding(12).cardBackground()
                     }
                 }
@@ -152,7 +166,7 @@ private struct ToolBrowser: View {
     private func refresh() {
         let target = page
         let paths = Array(Set(store.workspace.home.folders + store.projects(store.sections).compactMap(\.path))).sorted()
-        let codex = store.codexHome
+        let codex = NSString(string: store.codexHome).expandingTildeInPath
         busy = true
         Task {
             reports[target] = await ToolReport.scan(target, folders: paths, codex: codex)

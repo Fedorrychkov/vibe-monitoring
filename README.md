@@ -14,6 +14,8 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
+For changes in the source tree after the published prerelease, see the [Development Center guide](docs/development-center.md).
+
 ## What’s new in 0.5.0
 
 - **Work** is the first tab: projects, their branches, and the sessions in them. A row shows the task name and what it needs: *Asks a question*, *Has a plan to approve*, *Asks for permission*, *Stopped at the length limit*, *Stopped with an error*. **Usage**, **Mac** and **Network** hold everything else.
