@@ -261,6 +261,11 @@ struct PipelineView: View {
         let shown = step.kind == .checks ? check(step) : nil
         let candidates = sessions
         let linked = candidates.first { $0.identity == linkedSession }
+        if step.kind == .review {
+            Button { library.page = "Harness" } label: {
+                Label("Review Git changes in Harness", systemImage: "text.magnifyingglass")
+            }.buttonStyle(CenterButton(primary: true))
+        }
         if let prompt = step.prompt {
             HStack {
                 Button {

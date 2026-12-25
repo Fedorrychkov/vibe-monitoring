@@ -29,7 +29,7 @@ extension ProductPipeline.Kind {
         switch self {
         case .plan: return "Open a draft in Chat or write your own plan. Record the approach you chose."
         case .manual: return "Do this in your editor or app, then record what you observed."
-        case .review: return "Paste a diff into the Chat draft. Review the reply and summarize what needs to change."
+        case .review: return "Review staged changes or the last commit in Harness, or paste an excerpt in Chat."
         case .checks: return "Use a clean checkout with passing checks for its exact commit. This reads CI status without starting a workflow."
         }
     }

@@ -1,4 +1,6 @@
-# Development Center · 0.5.12 (46)
+# Development Center · local 0.5.13 (47)
+
+The [Harness review guide](harness.md) covers the local changes since 0.5.12. The public 0.5.12 download supports manual chat drafts and pipelines.
 
 Open **Dashboard → Dev Center**. For a first run, try the [bug fix example](#example-workflow).
 

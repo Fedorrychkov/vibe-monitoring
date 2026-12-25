@@ -248,7 +248,7 @@ private struct ProductDetail: View {
                 }
             }.padding(.horizontal, 24).padding(.top, 20)
             HStack(spacing: 24) {
-                ForEach(["Overview", "Pipeline", "Notes"], id: \.self) { item in
+                ForEach(["Overview", "Pipeline", "Harness", "Notes"], id: \.self) { item in
                     Button { page = item } label: {
                         Text(item).fontWeight(item == page ? .semibold : .regular)
                             .foregroundStyle(item == page ? Color.indigo : .secondary)
@@ -283,6 +283,9 @@ private struct ProductDetail: View {
                     } else if page == "Pipeline" {
                         PipelineView(store: store, library: library, github: store.github, trees: store.worktrees,
                                      chat: store.control.chat, product: product, openChat: openChat)
+                    } else if page == "Harness" {
+                        HarnessView(store: store, library: library, session: store.control.harness,
+                                    control: store.control, vpn: store.vpn, product: product)
                     } else { notes }
                 }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: 930)
             }.id(page).frame(maxWidth: .infinity)

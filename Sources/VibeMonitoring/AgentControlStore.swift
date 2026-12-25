@@ -33,9 +33,16 @@ final class AgentControlStore: ObservableObject {
     /// Unsent text, kept while a session moves between sections. Memory only.
     @Published var drafts: [String: String] = [:]
     @Published var localChat = false {
-        didSet { if !localChat { chat.stop() } }
+        didSet {
+            if !localChat {
+                chat.stop()
+                harness.stop()
+                harness.preview = nil
+            }
+        }
     }
     let chat = ChatSession()
+    let harness = HarnessSession()
     @Published var codexMessages: Bool {
         didSet { if !demo { UserDefaults.standard.set(codexMessages, forKey: "codexMessages") } }
     }
