@@ -13,6 +13,7 @@ public struct TaskWorktree: Sendable {
         case path = "Choose regular text files inside the repository. Links, submodules and special paths are excluded."
         case patch = "The response is not a matching text patch for the selected files. Check the selection and retry."
         case conflict = "Git could not stage this patch cleanly. Inspect the destination before retrying."
+        case inspect = "Git reported a write, but the result could not be verified. Inspect git diff --cached in the destination. The private copy was kept."
         case gate = "Run a passing test and review the current patch before accepting."
         public var errorDescription: String? { rawValue }
     }
@@ -64,6 +65,7 @@ public struct TaskWorktree: Sendable {
     }
 
     public static func create(root: URL, product: UUID, source: String, goal: String) async throws -> Self {
+        guard !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goal.utf8.count <= 8000 else { throw Failure.limit }
         let (branch, base) = try await origin(source)
         let path = root.appendingPathComponent(product.uuidString)
         let fm = FileManager.default
@@ -161,12 +163,26 @@ public struct TaskWorktree: Sendable {
         return body
     }
 
+    private static func validateChanges(_ raw: String, allowedPaths: Set<String>? = nil) throws {
+        let fields = raw.split(separator: "\0")
+        guard !fields.isEmpty, fields.count.isMultiple(of: 2) else { throw Failure.patch }
+        for i in stride(from: 0, to: fields.count, by: 2) {
+            let modes = fields[i].split(separator: " ")
+            guard modes.count == 5, allowed(String(fields[i+1])),
+                  allowedPaths?.contains(String(fields[i+1])) != false,
+                  [":100644 100644", ":100755 100755", ":000000 100644", ":100644 000000", ":100755 000000"]
+                    .contains(modes.prefix(2).joined(separator: " ")) else { throw Failure.patch }
+        }
+    }
+
     public func snapshot() async throws -> ReviewSnapshot? {
         guard try await git(["rev-parse", "HEAD"]) == base + "\n",
               try await git(["diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z"]).isEmpty,
               try await git(["ls-files", "--others", "-z"]).isEmpty else { throw Failure.stale }
-        do { return try await ReviewSnapshot.read(folder: checkout.path, scope: .staged) }
-        catch ReviewSnapshot.Failure.empty { return nil }
+        let raw = try await git(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--raw", "-z", base, "--"])
+        if raw.isEmpty { return nil }
+        try Self.validateChanges(raw)
+        return try await ReviewSnapshot.read(folder: checkout.path, scope: .staged)
     }
 
     public func verify(_ expected: ReviewSnapshot?) async throws {
@@ -199,16 +215,9 @@ public struct TaskWorktree: Sendable {
             _ = try await git(["apply", "--cached", "--recount", "--whitespace=nowarn", file.path], index: trial.path)
             let diff = ["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--full-index"]
             let raw = try await git(diff + ["--raw", "-z", oldTree, "--"], index: trial.path)
-            let fields = raw.split(separator: "\0")
-            guard !fields.isEmpty, fields.count.isMultiple(of: 2) else { throw Failure.patch }
-            for i in stride(from: 0, to: fields.count, by: 2) {
-                let modes = fields[i].split(separator: " ")
-                guard modes.count == 5, paths.contains(String(fields[i+1])),
-                      [":100644 100644", ":100755 100755", ":000000 100644", ":100644 000000", ":100755 000000"]
-                        .contains(modes.prefix(2).joined(separator: " ")) else { throw Failure.patch }
-            }
+            try Self.validateChanges(raw, allowedPaths: paths)
             let total = try await git(diff + ["-p", base, "--"], index: trial.path, limit: 42_000)
-            guard !total.isEmpty, !total.contains("\nBinary files ") else { throw Failure.patch }
+            guard !total.isEmpty, !total.contains("\nBinary files "), !total.contains("\0") else { throw Failure.patch }
             let delta = try await git(diff + ["-p", oldTree, "--"], index: trial.path, limit: 90_000)
             try Data(delta.utf8).write(to: file)
             try await verify(previous)
@@ -226,6 +235,9 @@ public struct TaskWorktree: Sendable {
     private func checkDestination() async throws {
         let (ref, head) = try await Self.origin(source)
         guard ref == branch, head == base else { throw Failure.stale }
+        let admin = try await Self.git(source, ["rev-parse", "--absolute-git-dir"]).trimmingCharacters(in: .newlines)
+        let operations = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "index.lock"]
+        guard !operations.contains(where: { FileManager.default.fileExists(atPath: admin + "/" + $0) }) else { throw Failure.dirty }
         let status = try await Self.git(source, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none"])
         guard status.isEmpty else { throw Failure.dirty }
     }
@@ -235,12 +247,18 @@ public struct TaskWorktree: Sendable {
         let file = directory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         try Data(expected.patch.utf8).write(to: file)
+        let targetTree = try await git(["write-tree"])
         let args = ["apply", "--index", "--whitespace=nowarn"]
         try await checkDestination()
         do { _ = try await Self.git(source, args + ["--check", file.path]) }
         catch { throw Failure.conflict }
+        try await verify(expected)
         try await checkDestination()
-        do { _ = try await Self.git(source, args + [file.path]) }
-        catch { throw Failure.conflict }
+        do {
+            _ = try await Self.git(source, args + [file.path])
+            let (ref, hash) = try await Self.origin(source)
+            guard ref == branch, hash == base,
+                  try await Self.git(source, ["write-tree"]) == targetTree else { throw Failure.inspect }
+        } catch { throw Failure.inspect }
     }
 }

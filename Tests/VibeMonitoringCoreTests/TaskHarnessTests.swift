@@ -151,4 +151,71 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertFalse(task.test?.passed == true)
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
     }
+
+    func testWrongProductAndMovedHeadBlockStaging() async throws {
+        let task = try await reviewed()
+        var other = ProductBook(name: "Other")
+        other.folders = book.folders
+        do { _ = try await task.accept(product: other, decision: "Go"); XCTFail() }
+        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .gate) }
+        try git("commit", "--allow-empty", "-qm", "changed head")
+        do { _ = try await task.accept(product: book, decision: "Go"); XCTFail() }
+        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .stale) }
+        XCTAssertEqual(try String(contentsOf: file), "before\n")
+    }
+
+    func testIgnoredDestinationCollisionDoesNotReplaceUserFile() async throws {
+        try "extra.txt\n".write(to: source.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+        try git("add", ".gitignore")
+        try git("commit", "-qm", "ignore")
+        let ignored = source.appendingPathComponent("extra.txt")
+        try "private\n".write(to: ignored, atomically: true, encoding: .utf8)
+        var task = try await start()
+        let addition = """
+        diff --git a/extra.txt b/extra.txt
+        new file mode 100644
+        --- /dev/null
+        +++ b/extra.txt
+        @@ -0,0 +1 @@
+        +generated
+        """
+        try await task.implement(addition, paths: ["extra.txt"])
+        try await task.check(command: "grep generated extra.txt", product: book)
+        let request = try XCTUnwrap(task.review?.request)
+        try await task.recordReview("Checked", agent: .codex, request: request)
+        do { _ = try await task.accept(product: book, decision: "Go"); XCTFail() }
+        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .conflict) }
+        XCTAssertEqual(try String(contentsOf: ignored), "private\n")
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testCancellationLeavesNoReviewAndCanRetry() async throws {
+        var task = try await start()
+        try await task.implement(patch, paths: ["name.txt"])
+        let draft = task, product = book
+        let job = Task {
+            var run = draft
+            try await run.check(command: "sleep 20", product: product)
+        }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        job.cancel()
+        do { try await job.value; XCTFail() } catch is CancellationError {}
+        try await task.check(command: "sh test.sh", product: book)
+        XCTAssertTrue(task.test?.passed == true)
+        XCTAssertFalse(task.ready)
+    }
+
+    func testPrivateWorktreeFromLinkedCheckoutAndStaleDiscard() async throws {
+        let linked = tmp.appendingPathComponent("linked")
+        try git("worktree", "add", "-qb", "feature", linked.path)
+        let run = try await TaskWorktree.create(root: root, product: book.id, source: linked.path, goal: "Change label")
+        XCTAssertEqual(run.branch, "feature")
+        let before = try git("worktree", "list")
+        try run.discard()
+        let next = try await TaskWorktree.create(root: root, product: book.id, source: linked.path, goal: "New task")
+        XCTAssertThrowsError(try run.discard())
+        try await next.verify(nil)
+        XCTAssertEqual(try git("worktree", "list"), before)
+        try next.discard()
+    }
 }

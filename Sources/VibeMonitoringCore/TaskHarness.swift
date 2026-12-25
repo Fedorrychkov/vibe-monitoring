@@ -68,10 +68,14 @@ public struct TaskHarness: Sendable {
                      source: "\(URL(fileURLWithPath: work.source).lastPathComponent) · \(work.branch) · staged on \(work.base.prefix(12)) · patch \(changes.fingerprint.prefix(16)) · local exit 0 · \(review.replies.map { $0.agent.rawValue }.joined(separator: " + "))")
     }
 
+    // A nested sandbox-exec in SwiftPM fails inside our outer policy.
+    // SwiftPM's native builder can run under that outer policy by itself.
+    public static let swiftTest = "swift test -j 2 --disable-automatic-resolution --build-system native --disable-sandbox"
+
     public static func suggestions(_ files: [String]) -> [String] {
         let names = Set(files)
         var commands: [String] = []
-        if names.contains("Package.swift") { commands.append("swift test -j 2 --disable-automatic-resolution") }
+        if names.contains("Package.swift") { commands.append(swiftTest) }
         if names.contains("package.json") { commands.append("npm test --offline") }
         if names.contains("Cargo.toml") { commands.append("cargo test --offline -j 2") }
         if names.contains("go.mod") { commands.append("go test -p 2 ./...") }
@@ -92,13 +96,23 @@ public struct TaskHarness: Sendable {
         let child = Process()
         child.currentDirectoryURL = cwd
         child.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
-        child.arguments = ["-D", "RUN=" + scratch, "-p", """
+        var policy = """
             (version 1)
             (allow default)
             (deny network*)
             (deny file-write*)
             (allow file-write* (subpath (param "RUN")) (literal "/dev/null"))
-            """, "/usr/bin/env"] + words
+            """
+        var parameters = ["-D", "RUN=" + scratch]
+        if command == swiftTest {
+            // Foundation creates ephemeral replacement directories here even
+            // with a private TMPDIR. Never grant writes to the whole temp root.
+            guard let tmp = realpath(FileManager.default.temporaryDirectory.path, nil) else { throw TaskWorktree.Failure.storage }
+            defer { free(tmp) }
+            parameters += ["-D", "TMP=" + String(cString: tmp)]
+            policy += #"(allow file-write* (require-all (subpath (param "TMP")) (regex #"/T/TemporaryItems/NSIRD_swift-test_[A-Za-z0-9]+(/|$)")))"#
+        }
+        child.arguments = parameters + ["-p", policy, "/usr/bin/env"] + words
         child.qualityOfService = .utility
         child.environment = ["HOME": scratch, "TMPDIR": scratch + "/", "CFFIXED_USER_HOME": scratch,
             "PWD": cwd.path, "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -110,6 +124,8 @@ public struct TaskHarness: Sendable {
         let reader = pipe.fileHandleForReading
         let fd = reader.fileDescriptor
         guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw TaskWorktree.Failure.git }
+        let exited = DispatchSemaphore(value: 0)
+        child.terminationHandler = { _ in exited.signal() }
         try Task.checkCancellation()
         try child.run()
         let pid = child.processIdentifier
@@ -126,7 +142,9 @@ public struct TaskHarness: Sendable {
             }
         }
         var expired = false
-        while child.isRunning {
+        // Avoid waitUntilExit on the cooperative pool. After an await it can
+        // run a different thread's run loop and miss the exit notification.
+        while exited.wait(timeout: .now()) != .success {
             drain()
             if Task.isCancelled || ProcessInfo.processInfo.systemUptime >= deadline {
                 expired = true
@@ -135,7 +153,6 @@ public struct TaskHarness: Sendable {
             }
             try? await Task.sleep(nanoseconds: 40_000_000)
         }
-        child.waitUntilExit()
         drain()
         try Task.checkCancellation()
         let log = (truncated ? "… last 64 KB\n" : "") + String(decoding: data, as: UTF8.self)
