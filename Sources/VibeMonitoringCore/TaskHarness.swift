@@ -98,6 +98,33 @@ public struct TaskHarness: Sendable {
         return commands
     }
 
+    // macOS diff copies piped stdin to a hard-coded /tmp/diff.XXXXXXXX,
+    // ignoring TMPDIR. Feed it the same bytes via a regular file in this run.
+    // Keep the sandbox intact, including its ban on shared /tmp writes.
+    private static func testTools(in scratch: String) throws -> String {
+        let directory = URL(fileURLWithPath: scratch).appendingPathComponent("bin")
+        let fm = FileManager.default
+        try fm.createDirectory(at: directory, withIntermediateDirectories: false)
+        let script = #"""
+        #!/bin/sh
+        set -eu
+        prev= last=
+        for arg do prev=$last; last=$arg; done
+        if { [ "$prev" = - ] || [ "$last" = - ]; } && [ -p /dev/stdin ]; then
+            input=$(/usr/bin/mktemp "$TMPDIR/diff.XXXXXXXX")
+            trap '/bin/rm "$input"' EXIT
+            /bin/cat > "$input"
+            /usr/bin/diff "$@" < "$input"
+        else
+            exec /usr/bin/diff "$@"
+        fi
+        """#
+        let path = directory.appendingPathComponent("diff")
+        try Data(script.utf8).write(to: path)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
+        return directory.path
+    }
+
     /// Direct argv from the user only. Never run model output as a command.
     /// This constrains writes and sockets, not reads. Only test trusted projects.
     private static func run(_ command: String, at cwd: URL, timeout: TimeInterval) async throws -> Check {
@@ -128,8 +155,9 @@ public struct TaskHarness: Sendable {
         }
         child.arguments = parameters + ["-p", policy, "/usr/bin/env"] + words
         child.qualityOfService = .utility
+        let tools = try testTools(in: scratch)
         child.environment = ["HOME": scratch, "TMPDIR": scratch + "/", "CFFIXED_USER_HOME": scratch,
-            "PWD": cwd.path, "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PWD": cwd.path, "PATH": tools + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             "CI": "1", "LANG": "en_US.UTF-8", "GOMAXPROCS": "2", "SWIFTPM_MAXIMUM_CONCURRENT_OPERATIONS": "2"]
         let pipe = Pipe()
         child.standardInput = FileHandle.nullDevice

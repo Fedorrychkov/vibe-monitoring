@@ -139,6 +139,19 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertNil(task.review)
     }
 
+    func testPipedDiffUsesOnlyPrivateScratchAndPreservesExitStatus() async throws {
+        let script = source.appendingPathComponent("test.sh")
+        try "printf '%s\\n' \"$1\" | diff -u - name.txt\n".write(to: script, atomically: true, encoding: .utf8)
+        try git("commit", "-qam", "stdin regression")
+        var task = try await start()
+        try await task.implement(patch, paths: ["name.txt"])
+        try await task.check(command: "sh test.sh after", product: book)
+        XCTAssertEqual(task.test?.status, 0, task.test?.log ?? "")
+        try await task.check(command: "sh test.sh before", product: book)
+        XCTAssertEqual(task.test?.status, 1, task.test?.log ?? "")
+        XCTAssertTrue(task.test?.log.contains("+after") == true)
+    }
+
     func testChecksCannotWriteToDestinationOrPersistBuildOutput() async throws {
         var task = try await start()
         try await task.implement(patch, paths: ["name.txt"])
@@ -313,6 +326,21 @@ final class TaskHarnessTests: XCTestCase {
         } catch is CancellationError {}
         try await task.work.verify(task.changes)
         XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+
+    func testSandboxFailureStopsBeforeSpendingARepair() async throws {
+        let history = Progress()
+        let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 2)
+        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, _ in
+            let cwd = try XCTUnwrap(directory)
+            try "echo 'diff: -: Operation not permitted'\nexit 2\n".write(
+                to: cwd.appendingPathComponent("test.sh"), atomically: true, encoding: .utf8)
+            return "Updated"
+        }
+        let events = await history.events
+        XCTAssertEqual(events.last?.attempt, 1)
+        XCTAssertEqual(events.last?.task.ready, false)
+        XCTAssertTrue(events.last?.message.contains("permissions") == true)
     }
 
     func testRepeatedFailureStopsAndCLIUsesRestrictedModes() async throws {
