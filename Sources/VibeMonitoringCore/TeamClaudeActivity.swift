@@ -21,14 +21,21 @@ public struct TeamClaudePolling {
     private var lastFull: Date?
     private var lastAttempt: Date?
     private var retryAfter: Date?
+    private var lastManual: Date?
     private var delay: TimeInterval = 60
 
     public init() {}
 
-    public mutating func begin(live: Bool, force: Bool = false, now: Date = Date()) -> Check? {
+    public mutating func begin(live: Bool, force: Bool = false, manual: Bool = false, now: Date = Date()) -> Check? {
         let since = now.timeIntervalSince(lastAttempt ?? .distantPast)
-        guard since >= (force ? 2 : 10), now >= (retryAfter ?? .distantPast) else { return nil }
-        if force || retryAfter != nil || now.timeIntervalSince(lastFull ?? .distantPast) >= 60 {
+        // Directory relists can be automatic. Only the explicit pool button bypasses backoff.
+        if manual {
+            guard now.timeIntervalSince(lastManual ?? .distantPast) >= 2 else { return nil }
+            lastManual = now
+        } else {
+            guard since >= (force ? 2 : 10), now >= (retryAfter ?? .distantPast) else { return nil }
+        }
+        if manual || force || retryAfter != nil || now.timeIntervalSince(lastFull ?? .distantPast) >= 60 {
             lastFull = now
             lastAttempt = now
             return .full

@@ -371,12 +371,12 @@ final class MonitorStore: ObservableObject {
         lowPoolAlerted = false
     }
 
-    func refreshTeam(force: Bool) {
+    func refreshTeam(force: Bool = false, manual: Bool = false) {
         guard monitoringTeam, !isDemo, !teamRefreshing else { return }
         let live = teamActivity != nil && !openDashboards.isEmpty && snapshot.sessions.contains {
             $0.claudeRoute == .team && displayPhase(for: $0) == .running && !control.isWaiting($0)
         }
-        guard let check = teamPolling.begin(live: live, force: force) else { return }
+        guard let check = teamPolling.begin(live: live, force: force, manual: manual) else { return }
         teamRefreshing = true
         teamTask = Task { [weak self] in
             let client = TeamClaudeClient.detect()
@@ -387,7 +387,7 @@ final class MonitorStore: ObservableObject {
             self.teamActivity = reading?.activity
             guard let reading else {
                 self.teamIssue = client == nil ? "No supported tcclaude installation found in T3 Code."
-                    : "Pool update failed. Retrying in 1–5 minutes. Check tcclaude --status in Terminal."
+                    : "Couldn’t refresh the pool. Try ↻ now or wait 1–5 minutes for an automatic retry."
                 return
             }
             self.teamIssue = nil

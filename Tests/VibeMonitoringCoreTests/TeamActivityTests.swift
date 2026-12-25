@@ -19,7 +19,7 @@ final class TeamActivityTests: XCTestCase {
         XCTAssertNil(schedule.begin(live: false, now: now.addingTimeInterval(80)))
     }
 
-    func testErrorsPauseBothAutomaticAndManualChecksUntilRecovery() {
+    func testErrorsPauseAutomaticChecksAndRelistsUntilRecovery() {
         var schedule = TeamClaudePolling()
         var time = now
         XCTAssertEqual(schedule.begin(live: true, now: time), .full)
@@ -31,6 +31,19 @@ final class TeamActivityTests: XCTestCase {
         }
         schedule.finish(success: true, now: time)
         XCTAssertEqual(schedule.begin(live: true, now: time.addingTimeInterval(10)), .activity)
+    }
+
+    func testPoolButtonRetriesImmediatelyAndResetsBackoffOnRecovery() {
+        var schedule = TeamClaudePolling()
+        XCTAssertEqual(schedule.begin(live: false, now: now), .full)
+        schedule.finish(success: false, now: now)
+        XCTAssertEqual(schedule.begin(live: false, manual: true, now: now), .full)
+        schedule.finish(success: false, now: now)
+        XCTAssertNil(schedule.begin(live: true, manual: true, now: now.addingTimeInterval(1)))
+        XCTAssertNil(schedule.begin(live: true, force: true, now: now.addingTimeInterval(2)))
+        XCTAssertEqual(schedule.begin(live: true, manual: true, now: now.addingTimeInterval(2)), .full)
+        schedule.finish(success: true, now: now.addingTimeInterval(2))
+        XCTAssertEqual(schedule.begin(live: true, now: now.addingTimeInterval(12)), .activity)
     }
 
     func testRecentEventsAreNewestFirstWithoutFutureOrOldOnes() throws {

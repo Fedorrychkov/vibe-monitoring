@@ -76,7 +76,9 @@ struct LimitsCard: View {
                     if let report = store.teamReport, store.teamIssue == nil, !report.stale() {
                         Text("TeamClaude \(report.unflagged) of \(report.accounts.count) not limited")
                             .foregroundStyle(low ? Color.orange : .secondary)
-                    } else { Text(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude offline") }
+                    } else if store.teamReport != nil {
+                        Text("TeamClaude · last known")
+                    } else { Text(store.teamIssue == nil ? "TeamClaude …" : "TeamClaude unavailable") }
                 }
                 ForEach(peaks, id: \.0) { agent, window in
                     Text("\(agent == .claude ? "Claude" : agent.title) \(window.usedPercent, specifier: "%.0f")%")
@@ -204,6 +206,7 @@ struct QuotaView: View {
 private struct TeamClaudeSection: View {
     @ObservedObject var store: MonitorStore
     @State var expanded = false
+    @State private var coolingDown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -218,9 +221,21 @@ private struct TeamClaudeSection: View {
                     if stale { Text("Last seen").foregroundStyle(Color.attention) }
                     Text(min(report.observedAt, Date()), format: .relative(presentation: .numeric)).foregroundStyle(.secondary)
                 } else { Spacer() }
-                Button { store.refreshTeam(force: true) } label: {
-                    Image(systemName: "arrow.clockwise")
-                }.buttonStyle(.borderless).disabled(store.teamRefreshing || store.isDemo).help("Refresh TeamClaude")
+                Button {
+                    store.refreshTeam(manual: true)
+                    coolingDown = true
+                    Task {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        coolingDown = false
+                    }
+                } label: {
+                    if store.teamRefreshing {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }.buttonStyle(.borderless).disabled(store.teamRefreshing || coolingDown || store.isDemo)
+                    .accessibilityLabel("Refresh TeamClaude").help("Refresh TeamClaude")
             }
             if store.teamMappingUnavailable && store.teamIssue == nil {
                 Text("T3 session mapping unavailable. Terminal resume for Claude is paused.").foregroundStyle(Color.attention)
