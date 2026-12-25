@@ -10,6 +10,7 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
     @Published private(set) var policy: NetworkLockPolicy?
     @Published private(set) var health: NetworkLockHealth?
     @Published private(set) var installed = false
+    @Published private(set) var registeredBuild: String?
     @Published private(set) var busy = false
     @Published private(set) var issue: String?
     @Published private(set) var filterDisabledConfirmed = false
@@ -177,7 +178,9 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
     nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         Task { @MainActor in
             guard request === activation else { return }
-            installed = result == .completed; busy = false; activation = nil
+            installed = result == .completed
+            if installed { registeredBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
+            busy = false; activation = nil
             issue = installed ? nil : "Restart macOS to complete installation."
         }
     }
@@ -186,13 +189,18 @@ final class NetworkLockStore: NSObject, ObservableObject, OSSystemExtensionReque
         Task { @MainActor in
             guard request === activation else { return }
             busy = false; activation = nil
-            issue = "Network lock installation failed (code \(code))."
+            issue = ComponentInstall.message("Network Lock", code: code)
         }
     }
     nonisolated func request(_ request: OSSystemExtensionRequest, foundProperties properties: [OSSystemExtensionProperties]) {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         let valid = properties.contains { $0.bundleIdentifier == Self.identifier && $0.isEnabled && $0.bundleVersion == build && $0.bundleShortVersion == version }
-        Task { @MainActor in installed = valid }
+        let current = properties.first { $0.bundleIdentifier == Self.identifier && $0.isEnabled }?.bundleVersion
+        Task { @MainActor in
+            guard activation == nil else { return }
+            registeredBuild = current
+            installed = valid
+        }
     }
 }

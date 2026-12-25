@@ -19,6 +19,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         didSet { if busy { networkEpoch &+= 1; verifiedAt = nil; publishAccess() } }
     }
     @Published private(set) var installed = false
+    @Published private(set) var registeredBuild: String?
     @Published private(set) var requested = false
     @Published private(set) var providerDiagnostics: VPNProviderDiagnostics?
     @Published private(set) var traffic: VPNTrafficRate?
@@ -696,6 +697,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             guard request === activation else { return }
             busy = false
             installed = result == .completed
+            if installed { registeredBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String }
             issue = installed ? nil : "Restart macOS to finish installing the network extension."
             activation = nil
         }
@@ -705,7 +707,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         Task { @MainActor in
             if request === activation {
                 busy = false
-                issue = "Network extension installation failed (\((error as NSError).code)). Check signing and provisioning."
+                issue = ComponentInstall.message("VPN", code: (error as NSError).code)
                 activation = nil
             }
         }
@@ -718,7 +720,12 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
             $0.bundleIdentifier == VPNInstallation.providerID && $0.isEnabled
                 && $0.bundleShortVersion == version && $0.bundleVersion == build
         }
-        Task { @MainActor in installed = enabled }
+        let current = properties.first { $0.bundleIdentifier == VPNInstallation.providerID && $0.isEnabled }?.bundleVersion
+        Task { @MainActor in
+            guard activation == nil else { return }
+            registeredBuild = current
+            installed = enabled
+        }
     }
 }
 
@@ -732,5 +739,15 @@ private final class VPNReply: @unchecked Sendable {
         continuation = nil
         lock.unlock()
         next?.resume(with: result)
+    }
+}
+
+enum ComponentInstall {
+    static func message(_ name: String, code: Int) -> String {
+        if code == OSSystemExtensionError.Code.codeSignatureInvalid.rawValue ||
+            code == OSSystemExtensionError.Code.validationFailed.rawValue {
+            return "macOS rejected \(name) (\(code)). Use a signed, Apple-notarized build in Applications. Retrying the same unverified build won’t fix it."
+        }
+        return "macOS could not install \(name) (\(code)). Check the approval in System Settings → Login Items & Extensions."
     }
 }

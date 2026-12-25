@@ -174,18 +174,19 @@ private struct VPNQuickControls: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("After restart, macOS manages the saved filter. Protected mode retries this VPN. Locked pause waits for you. Happ is not managed here. Early boot, crash and leak protection remain unverified.")
                 .font(.caption2).foregroundStyle(Color.attention)
-            if !store.installed {
-                Button("Install / update VPN component…") {
-                    VPNActionConfirmation.perform("Update VPN component", activeTurns: activeTurns) { store.install() }
-                }.disabled(store.busy || !store.engineAvailable)
-            }
-            if !store.networkLock.installed {
-                Button("Install / update network lock…") {
-                    VPNActionConfirmation.perform("Update network lock component",
-                        warning: store.networkLock.wantsLock ? "The lock is currently requested. macOS restarts the filter while replacing it; traffic during that replacement has not been leak-tested. Close sensitive apps first." : nil,
-                        activeTurns: activeTurns) { store.networkLock.install() }
-                }
-                    .disabled(store.networkLock.busy || !store.networkLock.ready)
+            if !store.installed || !store.networkLock.installed {
+                VStack(spacing: 10) {
+                    component("VPN", build: store.registeredBuild, ready: store.installed, available: store.engineAvailable) {
+                        VPNActionConfirmation.perform("Update VPN component", activeTurns: activeTurns) { store.install() }
+                    }
+                    Divider()
+                    component("Network Lock", build: store.networkLock.registeredBuild, ready: store.networkLock.installed,
+                              available: store.networkLock.ready) {
+                        VPNActionConfirmation.perform("Update network lock component",
+                            warning: store.networkLock.wantsLock ? "macOS restarts the filter during replacement. Close sensitive apps first." : nil,
+                            activeTurns: activeTurns) { store.networkLock.install() }
+                    }
+                }.padding(10).background(.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
             }
             HStack {
                 if !store.requested || store.state == .blocked || store.state == .unverified {
@@ -215,10 +216,29 @@ private struct VPNQuickControls: View {
                 Text("VibeMonitoring Network Lock was disabled or removed outside the app while the lock was requested. Direct traffic is not blocked. Retry VPN + lock to re-enable it, or allow direct Internet to make this explicit.")
                     .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
-            if let issue = store.issue ?? store.networkLock.issue {
-                Text(issue).font(.caption).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
+            if let issue = store.issue { problem(issue) }
+            if let issue = store.networkLock.issue, issue != store.issue { problem(issue) }
         }
+    }
+
+    private func problem(_ message: String) -> some View {
+        Text(message).font(.caption).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+
+    private func component(_ name: String, build: String?, ready: Bool, available: Bool, action: @escaping () -> Void) -> some View {
+        let target = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return HStack {
+            Text(name).fontWeight(.medium)
+            Spacer()
+            if ready {
+                Label("Build \(target)", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good)
+            } else {
+                Text(build.map { "Build \($0) → \(target)" } ?? "Build \(target)").foregroundStyle(.secondary)
+                Button(build == nil ? "Install…" : "Update…", action: action)
+                    .disabled(!available || store.busy || store.networkLock.busy)
+                    .accessibilityLabel("Install or update " + name)
+            }
+        }.font(.caption)
     }
 }
 
