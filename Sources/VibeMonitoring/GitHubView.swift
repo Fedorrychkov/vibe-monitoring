@@ -57,10 +57,11 @@ struct GitHubRow: View {
                 if store.loading.contains(commit) { ProgressView().controlSize(.mini) }
                 else if !demo {
                     Button { Task { await update(force: true) } } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless).help("Refresh PRs and CI").accessibilityLabel("Refresh GitHub")
+                        .buttonStyle(.borderless).disabled(!store.canPoll()).help("Refresh PRs and CI").accessibilityLabel("Refresh GitHub")
                 }
             }
-            if let issue = reading?.issue { Text(message(issue)).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true) }
+            if !demo && !store.canPoll() { Text("Updates paused until network access is confirmed.") }
+            else if let issue = reading?.issue { Text(message(issue)).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true) }
             if let report {
                 ForEach(report.pulls) { pull in
                     HStack(spacing: 5) {

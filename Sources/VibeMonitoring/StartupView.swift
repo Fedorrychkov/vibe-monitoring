@@ -34,7 +34,8 @@ struct StartupSection: View {
                         for key in ["lastDashboardProject", "lastUsagePeriod"] { UserDefaults.standard.removeObject(forKey: key) }
                     }
                 }
-            Text("Login starts the menu app after sign-in. VPN and Network Lock keep their own settings. Login alone cannot protect traffic during startup.")
+            if store.vpn.engineAvailable { StartupNetwork(vpn: store.vpn) }
+            Text("Login starts the menu app after sign-in. Only an enabled system filter can enforce a lock while the app is closed. Startup traffic before filter activation is unverified.")
                 .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
         }.disabled(store.isDemo)
         .onAppear { status = SMAppService.mainApp.status }
@@ -57,6 +58,34 @@ struct StartupSection: View {
                 self.error = "macOS did not confirm the change. Check Login Items."
             }
         }
+    }
+}
+
+private struct StartupNetwork: View {
+    @ObservedObject var vpn: VPNStore
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Label(vpn.statusTitle, systemImage: vpn.state.symbol).fontWeight(.medium)
+                Spacer()
+                Button("VPN settings…") { SettingsTab.vpn.open(openWindow) }
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var detail: String {
+        if vpn.networkLock.disabledOutsideApp { return "Direct traffic can pass. Review Network Lock in macOS." }
+        if vpn.networkLock.locked { return "Pause keeps the saved lock. Resume the VPN or explicitly allow direct Internet." }
+        if vpn.state == .connected {
+            return vpn.routing.isFullTunnel
+                ? "The app will try to reconnect this VPN under its saved lock."
+                : "Split routing permits direct traffic. Use a full tunnel for stricter protection."
+        }
+        if vpn.state == .off && vpn.mayPollServices { return "VibeMonitoring allows direct traffic. Other VPN apps manage their own startup." }
+        return "Check VPN and Network Lock before relying on protection."
     }
 }
 

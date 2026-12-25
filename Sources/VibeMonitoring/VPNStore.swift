@@ -16,7 +16,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     @Published private(set) var state: VPNProtectionState = .unavailable
     @Published private(set) var issue: String?
     @Published var busy = false {
-        didSet { if busy { networkEpoch &+= 1; verifiedAt = nil } }
+        didSet { if busy { networkEpoch &+= 1; verifiedAt = nil; publishAccess() } }
     }
     @Published private(set) var installed = false
     @Published private(set) var requested = false
@@ -57,6 +57,16 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     var lockUnconfirmedSince: Date?
     var lastLockRebind: Date?
     var wakeObserver: NSObjectProtocol?
+    var sleepObserver: NSObjectProtocol?
+    var sleeping = false
+    var accessChanged: (() -> Void)?
+    private var lastAccess = false
+    private func publishAccess() {
+        let next = mayPollServices
+        guard lastAccess != next else { return }
+        lastAccess = next
+        accessChanged?()
+    }
     var lastWarning: Date?
     var lastCheck: Date?
     var lastProviderIssue: String?
@@ -75,17 +85,19 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     private var verifiedAt: Date?
     // Suppress new automatic network requests until both saved OS configurations have been read.
     var mayPollServices: Bool {
-        guard !demo else { return false }
+        guard !demo, !sleeping else { return false }
         if !signed { return !requested && !networkLock.wantsLock }
         guard !busy, let verifiedAt, (0...12).contains(Date().timeIntervalSince(verifiedAt)) else { return false }
         if requested { return state == .connected && networkLock.confirmed && networkLock.policy?.mode == .protected }
         return state == .off && networkLock.resume(requested: false, profileEnabled: false) == .direct
     }
 
-    func invalidateOnWake() {
+    func invalidateAccess(sleeping: Bool) {
+        self.sleeping = sleeping
         networkEpoch &+= 1
         verifiedAt = nil
         networkLock.invalidate()
+        publishAccess()
         lastHealth = nil; lastHealthAt = nil
         traffic = nil; trafficSample = nil
         if requested || networkLock.wantsLock { state = .unverified }
@@ -130,7 +142,13 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
         }
     }
 
-    deinit { polling?.cancel(); monitorTask?.cancel() }
+    deinit {
+        polling?.cancel()
+        monitorTask?.cancel()
+        for token in [wakeObserver, sleepObserver].compactMap({ $0 }) {
+            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        }
+    }
 
     func probeServers() {
         guard !demo, !probingServers, let nodes = subscription?.nodes else { return }
@@ -503,6 +521,7 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
 
     var statusTitle: String {
         if reconnecting { return "Reconnecting VPN…" }
+        if signed && !networkLock.didReadConfiguration && state == .off { return "Verifying saved network settings…" }
         if networkLock.disabledOutsideApp { return "Network lock disabled in macOS · direct traffic not blocked" }
         if networkLock.locked && !requested { return "Network locked · VPN paused" }
         if state == .unverified { return "Protection unverified · check VPN & Filters" }
@@ -515,9 +534,9 @@ final class VPNStore: NSObject, ObservableObject, OSSystemExtensionRequestDelega
     }
 
     private func refresh() async {
-        guard !busy, !refreshing else { return }
+        guard !sleeping, !busy, !refreshing else { return }
         refreshing = true
-        defer { refreshing = false }
+        defer { refreshing = false; publishAccess() }
         let epoch = networkEpoch
         await networkLock.refresh()
         guard !busy, epoch == networkEpoch else { return }

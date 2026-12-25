@@ -17,6 +17,7 @@ struct QuickpingView: View {
                 Text(store.hasAccess ? (store.issue == nil ? "Waiting for a report" : "Unavailable") : "Not connected")
             }
         } content: {
+            if store.paused { Text("Updates paused until network access is confirmed.").font(.caption).foregroundStyle(.secondary) }
             if let snapshot = store.snapshot {
                 ForEach(snapshot.services) { service in
                     HStack(alignment: .top) {
@@ -98,7 +99,7 @@ struct QuickpingPreferencesView: View {
                 Text(store.serverText).font(.caption).textSelection(.enabled)
                 if let expires = store.expiresAt { Text("Access expires: \(expires.formatted(date: .abbreviated, time: .shortened))").font(.caption) }
                 HStack {
-                    Button("Refresh") { Task { await store.refresh() } }.disabled(store.isRefreshing)
+                    Button("Refresh") { Task { await store.refresh() } }.disabled(store.isRefreshing || store.paused)
                     Button("Disconnect") { store.disconnect() }
                     if let origin = try? QuickpingServer(store.serverText) {
                         Link("Manage access", destination: origin.endpoint("integrations"))

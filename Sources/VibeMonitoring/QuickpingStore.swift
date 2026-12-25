@@ -21,7 +21,8 @@ final class QuickpingStore: NSObject, ObservableObject, ASWebAuthenticationPrese
     private let anchor = NSWindow()
 
     var hasAccess: Bool { credential != nil || demo }
-    var stale: Bool { issue != nil || snapshot?.isStale() != false }
+    var paused: Bool { !demo && hasAccess && !canPoll() }
+    var stale: Bool { paused || issue != nil || snapshot?.isStale() != false }
 
     init(demo: Bool) {
         self.demo = demo

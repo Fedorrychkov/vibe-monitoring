@@ -201,9 +201,12 @@ extension VPNStore {
         monitor.start(queue: DispatchQueue(label: "dev.vibemonitoring.path"))
         pathMonitor = monitor
         // After sleep, verify the tunnel within seconds instead of at the next regular check.
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.invalidateAccess(sleeping: true) }
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                self?.invalidateOnWake()
+            MainActor.assumeIsolated {
+                self?.invalidateAccess(sleeping: false)
                 self?.lastCheck = Date().addingTimeInterval(-Self.checkInterval + 6)
             }
         }
@@ -241,7 +244,7 @@ extension VPNStore {
     func clearHistory() { history = VPNHealthHistory(); stability = nil; saveHistory() }
 
     private func monitorTick() async {
-        guard !demo else { return }
+        guard !demo, !sleeping else { return }
         if observeTraffic, state == .connected, !routing.isFullTunnel { await pollTraffic() }
         guard requested, !busy, networkLock.policy?.mode == .protected,
               !networkLock.disabledOutsideApp, let nodeID = subscription?.selectedID else {

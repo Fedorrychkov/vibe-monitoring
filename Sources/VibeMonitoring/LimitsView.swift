@@ -234,14 +234,16 @@ private struct TeamClaudeSection: View {
                     } else {
                         Image(systemName: "arrow.clockwise")
                     }
-                }.buttonStyle(.borderless).disabled(store.teamRefreshing || coolingDown || store.isDemo)
+                }.buttonStyle(.borderless).disabled(store.teamRefreshing || coolingDown || store.isDemo || !store.vpn.mayPollServices)
                     .accessibilityLabel("Refresh TeamClaude").help("Refresh TeamClaude")
             }
             if store.teamMappingUnavailable && store.teamIssue == nil {
                 Text("T3 session mapping unavailable. Terminal resume for Claude is paused.").foregroundStyle(Color.attention)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let issue = store.teamIssue {
+            if !store.isDemo && !store.vpn.mayPollServices {
+                Text("Pool updates paused until network access is confirmed.").foregroundStyle(.secondary)
+            } else if let issue = store.teamIssue {
                 Text(issue).foregroundStyle(Color.attention).fixedSize(horizontal: false, vertical: true)
             } else if store.teamReport == nil { Text("Checking pool…").foregroundStyle(.secondary) }
             if let report = store.teamReport {

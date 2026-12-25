@@ -109,6 +109,11 @@ final class MonitorStore: ObservableObject {
         loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         quickping.canPoll = { [weak vpn] in vpn?.mayPollServices == true }
         github.canPoll = quickping.canPoll
+        vpn.accessChanged = { [weak self] in
+            self?.github.objectWillChange.send()
+            self?.quickping.objectWillChange.send()
+            self?.objectWillChange.send()
+        }
         if startPolling {
             load.sessions = { [weak self] in self?.snapshot.sessions ?? [] }
             load.monitoredAgents = { [weak self] in self?.enabledAgents ?? [] }
