@@ -72,7 +72,7 @@ public struct TelegramUpdate: Decodable, Sendable {
 
 /// One dedicated bot, no webhook changes. Never surface URL errors (the URL contains the credential).
 public final class TelegramAPI: Sendable {
-    public enum Failure: Error, Equatable { case invalidToken, conflict, unavailable, retry(Int), media }
+    public enum Failure: Error, Equatable { case invalidToken, conflict, unavailable, retry(Int), media, rejectedEdit }
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
@@ -115,6 +115,7 @@ public final class TelegramAPI: Sendable {
             let answer = try JSONDecoder().decode(Response<T>.self, from: data)
             if answer.ok, let result = answer.result { return result }
             switch answer.error_code {
+            case 400 where method == "editMessageText": throw Failure.rejectedEdit
             case 401, 404: throw Failure.invalidToken
             case 409: throw Failure.conflict
             case 429: throw Failure.retry(max(1, min(3600, answer.parameters?.retry_after ?? 5)))
@@ -138,17 +139,34 @@ public final class TelegramAPI: Sendable {
         try await call("getUpdates", ["offset": offset, "limit": 20, "timeout": 25, "allowed_updates": ["message", "callback_query"]])
     }
 
+    public func typing(in chat: Int64) async {
+        let _: Bool? = try? await call("sendChatAction", ["chat_id": chat, "action": "typing"])
+    }
+
     public func answer(_ id: String) async {
         let _: Bool? = try? await call("answerCallbackQuery", ["callback_query_id": id])
     }
 
-    public func send(_ page: TelegramPage, to owner: Int64) async throws -> Int64 {
-        struct Sent: Decodable { let message_id: Int64 }
-        var body: [String: Any] = ["chat_id": owner, "text": page.text, "protect_content": true,
+    private struct Sent: Decodable { let message_id: Int64 }
+    private func payload(_ page: TelegramPage, owner: Int64) -> [String: Any] {
+        var body: [String: Any] = ["chat_id": owner, "text": page.text,
                                    "link_preview_options": ["is_disabled": true]]
         if !page.rows.isEmpty {
             body["reply_markup"] = ["inline_keyboard": page.rows.map { $0.map { ["text": $0.title, "callback_data": $0.key] } }]
         }
+        return body
+    }
+
+    public func edit(_ edit: TelegramEdit, for owner: Int64) async throws {
+        var body = payload(edit.page, owner: owner)
+        body["message_id"] = edit.id
+        let sent: Sent = try await call("editMessageText", body)
+        guard sent.message_id == edit.id else { throw Failure.rejectedEdit }
+    }
+
+    public func send(_ page: TelegramPage, to owner: Int64) async throws -> Int64 {
+        var body = payload(page, owner: owner)
+        body["protect_content"] = true
         let sent: Sent = try await call("sendMessage", body)
         return sent.message_id
     }

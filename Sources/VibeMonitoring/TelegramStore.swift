@@ -74,6 +74,7 @@ final class TelegramStore: ObservableObject {
     private var offset: Int64 = 0
     private var recent = [String: Date]()
     private var delivery: Task<Void, Never>?
+    private var liveTimer: Task<Void, Never>?
     private var outbox: [TelegramPage] = []
     private var network: Bool { store?.vpn.mayPollServices == true }
     private var ui: AppLanguage { .current }
@@ -165,6 +166,8 @@ final class TelegramStore: ObservableObject {
 
     private func stop() {
         runner?.cancel()
+        liveTimer?.cancel()
+        liveTimer = nil
         delivery?.cancel()
         delivery = nil
         outbox = []
@@ -281,6 +284,13 @@ final class TelegramStore: ObservableObject {
                 enqueue(desk.notice(ui.string("Enable voice on the Mac and send up to 55 seconds.")), client)
                 return
             }
+            let indicator = Task { [weak self] in
+                while let self, current(client) {
+                    await client.typing(in: settings.owner)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+            defer { indicator.cancel() }
             do {
                 let audio = try await client.download(voice)
                 guard current(client) else { return }
@@ -311,10 +321,11 @@ final class TelegramStore: ObservableObject {
                   project.commit == plan.commit, project.branch == plan.branch,
                   (board.command(for: plan.folder) ?? project.checks.first ?? "") == plan.command,
                   let task = board.enqueue(plan) else { return changed }
-            return desk.alert(task: task, canReply: false)
+            return desk.started(task, context: context())
         case .queue(let session, let text):
             let result = await store.control.queueRemote(text, session: session, home: board.codexHome())
-            return desk.notice(ui.string(result))
+            guard current(client) else { return nil }
+            return desk.queueReceipt(ui.string(result), session: session, context: context())
         case .result(let session):
             let text = await store.telegramResult(session)
             guard current(client), settings.details else { return nil }
@@ -328,7 +339,7 @@ final class TelegramStore: ObservableObject {
         case .resume(let id, let feedback):
             guard !board.busy.contains(id) else { return changed }
             board.resume(id, feedback: feedback)
-            if let t = board[id], t.isActive { return desk.alert(task: t, canReply: false) }
+            if let t = board[id], t.isActive { return desk.started(t, context: context()) }
         case .stop(let id):
             board.stop(id)
             return desk.notice(ui.string("Stop requested. Refresh Tasks to check the result."))
@@ -350,23 +361,67 @@ final class TelegramStore: ObservableObject {
         guard current(client), paired else { return }
         if outbox.count >= 32 { outbox.removeFirst() }
         outbox.append(page)
-        guard delivery == nil else { return }
+        deliver(client)
+    }
+
+    // Only wake while a live card exists. Re-read the latest snapshot when the
+    // outbox is idle, so several rapid phase changes collapse into one edit.
+    private func scheduleEdit(_ client: TelegramAPI, delay: Int = 6) {
+        guard desk.hasLiveCards, liveTimer == nil, current(client) else { return }
+        liveTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, current(client) else { return }
+            liveTimer = nil
+            deliver(client)
+        }
+    }
+
+    private func deliver(_ client: TelegramAPI) {
+        guard delivery == nil, current(client), paired else { return }
         delivery = Task { [weak self] in
             guard let self else { return }
-            defer { if api === client { delivery = nil } }
-            while current(client), let next = outbox.first {
-                outbox.removeFirst()
+            var delay = 6
+            defer {
+                if api === client {
+                    delivery = nil
+                    scheduleEdit(client, delay: delay)
+                }
+            }
+            var mayEdit = outbox.isEmpty
+            while current(client) {
+                let edit: TelegramEdit?
+                let next: TelegramPage
+                if !outbox.isEmpty {
+                    edit = nil
+                    next = outbox.removeFirst()
+                } else if mayEdit, let pending = desk.nextEdit(context()) {
+                    edit = pending
+                    next = pending.page
+                    mayEdit = false
+                } else { break }
                 do {
-                    let id = try await client.send(next, to: settings.owner)
-                    guard current(client) else { return }
-                    desk.sent(next, id: id)
+                    if let edit {
+                        try await client.edit(edit, for: settings.owner)
+                        guard current(client) else { return }
+                        desk.edited(edit)
+                    } else {
+                        let id = try await client.send(next, to: settings.owner)
+                        guard current(client) else { return }
+                        desk.sent(next, id: id)
+                    }
                 } catch TelegramAPI.Failure.retry(let seconds) {
                     guard current(client) else { return }
-                    outbox.insert(next, at: 0)
+                    if edit == nil { outbox.insert(next, at: 0) }
                     try? await Task.sleep(for: .seconds(seconds))
+                    continue
                 } catch {
                     guard current(client) else { return }
-                    status = "Could not deliver a Telegram message. Check the bot."
+                    if let edit {
+                        if error as? TelegramAPI.Failure == .rejectedEdit { desk.discard(edit) }
+                        else { delay = 20 }
+                    } else {
+                        status = "Could not deliver a Telegram message. Check the bot."
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(1050))
             }

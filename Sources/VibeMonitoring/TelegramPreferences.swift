@@ -41,6 +41,8 @@ struct TelegramPreferences: View {
                         Spacer()
                         Button("Unlink…", role: .destructive) { removing = true }
                     }
+                    Text("In the chat, use /projects to switch, /live to follow progress and /results for finished work.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else { setup }
                 Text("Use a dedicated bot. Telegram stores bot chats in the cloud. The Mac must be awake with VibeMonitoring running.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -70,6 +72,8 @@ struct TelegramPreferences: View {
                 Section("Voice messages") {
                     Toggle("Transcribe voice on this Mac", isOn: setting(\.voice))
                     if bot.settings.voice {
+                        Text("Say “show progress” or dictate a draft.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Picker("Language", selection: setting(\.language)) {
                             Text(verbatim: "Русский").tag("ru-RU")
                             Text(verbatim: "English").tag("en-US")
@@ -109,7 +113,8 @@ struct TelegramPreferences: View {
                     }
                     Link("Open bot and press Start", destination: url)
                 }
-                Text("Open the link on your phone within 5 minutes. Keep it private.").font(.caption)
+                Text("Use this QR code or link within 5 minutes. A plain /start cannot pair your account. Confirm here to receive the menu.")
+                    .font(.caption).fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: url.absoluteString).font(.caption).textSelection(.enabled)
             }
             Button("Cancel") { bot.cancel() }

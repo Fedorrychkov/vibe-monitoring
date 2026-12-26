@@ -253,7 +253,21 @@ private final class FakeBotProtocol: URLProtocol {
             case "getUpdates": body = #"[{"update_id":99,"message":{"chat":{"type":"private","id":9},"from":{"id":9,"is_bot":false},"date":12345,"voice":{"duration":2,"file_id":"f"}}}]"#
             case "getFile": body = url.path.contains("unsafe") ? #"{"file_path":"voice/../private","file_size":11}"# : #"{"file_path":"voice/file_4.oga","file_size":11}"#
             case "sendMessage": body = #"{"message_id":345}"#
-            case "answerCallbackQuery": body = "true"
+            case "editMessageText":
+                let json: [String: Any]?
+                if let stream = request.httpBodyStream {
+                    stream.open()
+                    defer { stream.close() }
+                    json = try? JSONSerialization.jsonObject(with: stream) as? [String: Any]
+                } else {
+                    json = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                }
+                XCTAssertEqual(json?["message_id"] as? Int, 345)
+                XCTAssertEqual(json?["chat_id"] as? Int, 9)
+                XCTAssertNotNil(json?["reply_markup"])
+                XCTAssertNil(json?["protect_content"])
+                body = #"{"message_id":345}"#
+            case "answerCallbackQuery", "sendChatAction": body = "true"
             default: XCTFail("Unexpected bot call"); return
             }
             data = Data(("{\"ok\":true,\"result\":" + body + "}").utf8)
@@ -284,6 +298,7 @@ extension TelegramTests {
         XCTAssertEqual(audio, Data("OggSExample".utf8))
         let sent = try await client.send(TelegramPage("ok"), to: 9)
         XCTAssertEqual(sent, 345)
+        await client.typing(in: 9)
         await client.answer("callback")
     }
 
@@ -293,5 +308,145 @@ extension TelegramTests {
         do { _ = try await conflict.check(); XCTFail() } catch { XCTAssertEqual(error as? TelegramAPI.Failure, .conflict) }
         let voice = TelegramUpdate.Voice(file_id: "id", duration: 1, file_size: 11)
         do { _ = try await unsafe.download(voice); XCTFail() } catch { XCTAssertEqual(error as? TelegramAPI.Failure, .media) }
+    }
+}
+
+extension TelegramTests {
+    private func key(_ name: String, on page: TelegramPage) throws -> String {
+        try XCTUnwrap(page.rows.flatMap { $0 }.first { $0.title == AppLanguage.current.string(name) }?.key)
+    }
+
+    @MainActor func testSwitchSearchVoiceAndResultsRespectScope() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        c.manage = true; c.voice = true; c.details = true; c.agents = [.codex]
+        var s = CodexSession(id: "first")
+        s.projectPath = "/code/tank-sim"; s.phase = .completed
+        var other = CodexSession(id: "other")
+        other.projectPath = "/code/park"; other.phase = .interrupted
+        c.setProjects(["/code/tank-sim"], allStatuses: true, sessions: [s, other], tasks: [])
+        let list = try page(d.input("Найди проект Tank Sim.", reply: nil, dictated: true, context: c))
+        XCTAssertEqual(list.rows.count, 3)
+        let selected = try page(d.tap(list.rows[1][0].key, c))
+        XCTAssertTrue(selected.text.contains("tank-sim"))
+        let results = try page(d.input("Покажи результаты!", reply: nil, dictated: true, context: c))
+        XCTAssertEqual(results.rows.count, 2)
+        XCTAssertTrue(results.rows[0][0].title.contains("tank-sim"))
+        let card = try page(d.tap(results.rows[0][0].key, c))
+        guard case .result(let actual) = d.tap(try key("Last assistant text", on: card), c) else { return XCTFail() }
+        XCTAssertEqual(actual.id, s.id)
+        let draft = try page(d.input("Fix steering", reply: nil, dictated: true, context: c))
+        let choices = try page(d.tap(try key("＋ New task", on: draft), c))
+        guard case .prepare("/code/tank-sim", .codex, "Fix steering") = d.tap(choices.rows[0][0].key, c) else { return XCTFail() }
+        let park = try page(d.input("/projects park", reply: nil, context: c))
+        let limited = try page(d.tap(park.rows[1][0].key, c))
+        XCTAssertFalse(limited.rows.flatMap { $0 }.contains { $0.title == AppLanguage.current.string("＋ New task") })
+        let only = try page(d.input("/results", reply: nil, context: c))
+        XCTAssertEqual(only.rows.count, 2)
+        XCTAssertTrue(only.rows[0][0].title.contains("park"))
+        _ = try page(d.input("/all", reply: nil, context: c))
+        XCTAssertEqual(try page(d.input("/results", reply: nil, context: c)).rows.count, 3)
+    }
+
+    @MainActor func testWatchingOneProjectWhileAnotherIsSelected() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        let paths: Set<String> = ["/code/park", "/code/tanks"]
+        c.setProjects(paths, allStatuses: false, sessions: [], tasks: [])
+        let park = try page(d.input("/projects park", reply: nil, context: c))
+        _ = try page(d.tap(park.rows[1][0].key, c))
+        d.sent(try page(d.input("/live", reply: nil, context: c)), id: 3)
+        let tanks = try page(d.input("/projects tanks", reply: nil, context: c))
+        _ = try page(d.tap(tanks.rows[1][0].key, c))
+        let first = AgentTask(folder: "/code/tanks", goal: "hidden", agent: .codex, command: "")
+        let second = AgentTask(folder: "/code/park", goal: "hidden", agent: .codex, command: "")
+        c.setProjects(paths, allStatuses: false, sessions: [], tasks: [first])
+        XCTAssertNil(d.nextEdit(c))
+        c.setProjects(paths, allStatuses: false, sessions: [], tasks: [first, second])
+        let update = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertEqual(update.id, 3)
+        XCTAssertTrue(update.page.text.contains("park"))
+        XCTAssertFalse(update.page.text.contains("tanks"))
+        XCTAssertTrue(d.home(c).text.contains("tanks"))
+        d.edited(update)
+        c.setProjects(["/code/tanks"], allStatuses: false, sessions: [], tasks: [first, second])
+        let revoked = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertTrue(revoked.finished)
+        XCTAssertFalse(revoked.page.text.contains("park"))
+    }
+
+    @MainActor func testLiveEditsAreScopedDeduplicatedAndExpire() async throws {
+        var clock = now
+        let d = TelegramDesk(now: { clock })
+        var c = TelegramDesk.Context()
+        let folder = "/sample/code"
+        var t = AgentTask(folder: folder, goal: "never in a live message", agent: .codex, command: "secret", now: clock)
+        c.setProjects([folder], allStatuses: true, sessions: [], tasks: [t])
+        let first = try page(d.input("/live", reply: nil, context: c))
+        d.sent(first, id: 8)
+        XCTAssertNil(d.nextEdit(c))
+        let second = try page(d.input("/live", reply: nil, context: c))
+        d.sent(second, id: 9)
+        _ = try page(d.tap(try key("Stop updates", on: first), c))
+        t.state = .running; t.started = clock
+        t.steps = [.init(date: clock, phase: "testing", attempt: 2, key: "Running ", argument: "secret", detail: "")]
+        c.setProjects([folder], allStatuses: true, sessions: [], tasks: [t])
+        let change = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertEqual(change.id, 9)
+        XCTAssertTrue(change.page.text.contains(AppLanguage.current.format("Attempt %lld", 2)))
+        XCTAssertFalse(change.page.text.contains("secret"))
+        XCTAssertFalse(change.page.text.contains(t.goal))
+        d.edited(change)
+        XCTAssertNil(d.nextEdit(c))
+        clock.addTimeInterval(3301)
+        let final = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertTrue(final.finished)
+        d.edited(final)
+        XCTAssertFalse(d.hasLiveCards)
+    }
+
+    @MainActor func testTaskProgressToReviewAndRevocation() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        c.details = true; c.manage = true
+        var t = AgentTask(folder: "/private/test", goal: "private goal", agent: .codex, command: "command")
+        c.setProjects([t.folder], allStatuses: true, sessions: [], tasks: [t])
+        d.sent(d.started(t, context: c), id: 345)
+        t.state = .ready; t.summary = "private summary"; t.review = "private review"
+        c.setProjects([t.folder], allStatuses: true, sessions: [], tasks: [t])
+        let end = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertTrue(end.finished)
+        XCTAssertFalse(end.page.text.contains("private"))
+        let api = try bot("edit")
+        defer { api.cancel() }
+        try await api.edit(end, for: 9)
+        d.edited(end)
+        XCTAssertFalse(d.hasLiveCards)
+        let card = try page(d.tap(try key("Open task", on: end.page), c))
+        let content = try key("Result and review", on: card)
+        let result = try page(d.tap(content, c))
+        XCTAssertTrue(result.text.contains(t.summary))
+        XCTAssertTrue(result.text.contains("private review"))
+        c.setProjects([], allStatuses: true, sessions: [], tasks: [t])
+        XCTAssertFalse(try page(d.tap(content, c)).text.contains("private"))
+    }
+
+    @MainActor func testLiveSessionVoiceReplyIsAlwaysConfirmedAsText() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        c.voice = true; c.replies = true
+        var s = CodexSession(id: "live")
+        s.projectPath = "/code"
+        s.phase = .running; s.lastActivity = Date()
+        c.setProjects(["/code"], allStatuses: true, sessions: [s], tasks: [])
+        let receipt = d.queueReceipt("queued", session: s, context: c)
+        let live = try page(d.tap(try key("Live progress", on: receipt), c))
+        d.sent(live, id: 17)
+        let preview = try page(d.input("Покажи прогресс", reply: 17, dictated: true, context: c))
+        guard case .queue(let actual, "Покажи прогресс") = d.tap(try key("Confirm", on: preview), c) else { return XCTFail() }
+        XCTAssertEqual(actual.identity, s.identity)
+        _ = try page(d.tap(try key("Stop updates", on: live), c))
+        XCTAssertFalse(d.hasLiveCards)
+        XCTAssertEqual(c.sessions.first?.phase, .running)
     }
 }
