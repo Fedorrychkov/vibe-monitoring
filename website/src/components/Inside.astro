@@ -36,9 +36,10 @@ const label = (s: string) =>
       <div class="byline">
         VibeMonitoring · {t('Проверено для версии', 'Applies to')} {post.version}
       </div>
-      <a class="more" href={base + 'releases/'}>
-        {t('Скачать VibeMonitoring', 'Get VibeMonitoring')} <ArrowUpRight size={17} />
-      </a>
+      <div class="calls">
+        <Download {ru} />
+        <a class="more" href={base + 'releases/'}>{tag} · {t('Установка', 'Install')} <ArrowUpRight size={17} /></a>
+      </div>
       <h2 class="related">{t('Читать дальше', 'Read next')}</h2>
       <Posts {lang} skip={slug} limit={2} />
     </article>
@@ -61,8 +62,8 @@ const label = (s: string) =>
       <h1>VibeMonitoring {tag}</h1>
       <p class="lead">
         {t(
-          'Dev Center собирает папки, заметки и проверки одного продукта. Начни с готового сценария, измени шаги под задачу и сохрани результат для следующей проверки.',
-          'Dev Center brings a product’s folders, notes and checks together. Start with a workflow, edit its steps and save what you verified for the next run.',
+          'Поручи изменение агенту на Mac или через Telegram. Harness подготовит рабочую копию Git, запустит проверку и покажет ревью рядом с изменёнными строками.',
+          'Assign a change on Mac or from Telegram. Harness prepares a private Git worktree, runs the project check and shows the review alongside the diff.',
         )}
       </p>
       <div class="calls">
@@ -75,14 +76,15 @@ const label = (s: string) =>
       <div class="prose">
         <h2>{t('Что изменилось', 'What changed')}</h2>
         <ul>
-          <li>{t('В Pipeline есть три сценария для бага, новой функции и проверки релиза. Можно менять порядок шагов, сохранять шаблоны и повторять проверки.', 'Choose a bug fix, feature or release workflow in Pipeline. Reorder steps, save templates and repeat checks.')}</li>
-          <li>{t('Chat готовит запрос для Codex, Claude Code или TeamClaude. Ты проверяешь текст до отправки и решаешь, какой результат принять.', 'Chat drafts a request for Codex, Claude Code or TeamClaude. Review the text before sending and decide which result to accept.')}</li>
-          <li>{t('Папки видны в Work даже без сессий. Фильтры задач сохраняют список проектов в Dashboard.', 'Pin folders in Work before starting an agent. The Dashboard keeps your project list visible while filtering tasks.')}</li>
-          <li>{t('Localhost, Dev Doctor и MCP & Skills показывают данные при открытии. В Network видны версии VPN и Network Lock. В этом выпуске оба компонента имеют сборку 46.', 'Localhost, Dev Doctor and MCP & Skills load when opened. Network shows separate versions for VPN and Network Lock. Both components ship as build 46.')}</li>
+          <li>{t('«Новая задача» запускает Codex, Claude Code или TeamClaude от последнего коммита. Агент получает ошибки проверки и может исправить их за две дополнительные попытки.', 'New task starts Codex, Claude Code or TeamClaude from your last commit. An agent can make up to two repair attempts after a failed check.')}</li>
+          <li>{t('Вторая сессия проверяет правки. Сохрани их в локальной ветке, перенеси в папку проекта или отправь замечания агенту.', 'A second session reviews the changes. Save a local branch, bring edits into your folder or send feedback to the agent.')}</li>
+          <li>{t('Личный бот Telegram показывает ход работы и отчёты по проектам. Можно надиктовать задание и подтвердить расшифровку. Mac должен быть онлайн.', 'Your personal Telegram bot shows progress and reports by project. Dictate a task and confirm the transcript. Your Mac needs to stay online.')}</li>
+          <li>{t('Интерфейс следует языку системы. В настройках можно выбрать русский или английский.', 'The interface follows the system language. You can also choose English or Russian in Settings.')}</li>
+          <li>{t('Дополнительные расширения VPN и Network Lock входят в сборку ' + build + '.', 'Both optional extensions, VPN and Network Lock, ship as build ' + build + '.')}</li>
         </ul>
-        <a href={base + 'articles/dev-center-pipelines/'}>{t('Пример пайплайна от ошибки до повторной проверки', 'Walk through a bug fix from reproduction to retest')}</a>
-        <a href="/pipeline.png">
-          <img alt={t('Предпросмотр трёх шагов исправления ошибки в Dev Center', 'A three-step bug fix in Dev Center')} src="/pipeline.png" width="2040" height="1480" />
+        <a href={base + 'articles/harness-telegram/'}>{t('Как пройти первую задачу с телефона', 'Walk through your first task from a phone')}</a>
+        <a href={'/tasks-' + lang + '.png'}>
+          <img alt={t('Задачи в Harness с проверкой, ревью и изменениями', 'Harness task with check, review and diff')} src={'/tasks-' + lang + '.png'} width="2040" height="1960" />
         </a>
         <h2>{t('Установка и обновление', 'Install or update')}</h2>
         <p>
@@ -142,6 +144,10 @@ const label = (s: string) =>
         <h2>{t('Проекты и чат', 'Products and chat')}</h2>
         <p>{t('Приложение хранит пути к папкам, заметки и результаты шагов в локальном файле без шифрования. Не сохраняй в них ключи и пароли. Чат в Dev Center хранит переписку в памяти до очистки или выхода.', 'Folder paths, product notes and accepted results are stored locally in plain text. Keep credentials out of these fields. Dev Center chat keeps messages in memory until cleared or quit.')}</p>
         <p>{t('При отправке запроса установленный CLI может обращаться к облачному провайдеру и расходовать лимит подписки. Перед отправкой проверь текст, заметки и историю в окне предпросмотра. Правила хранения данных у провайдера могут отличаться.', 'When you send a message, the installed CLI may contact a cloud provider and use your plan quota. Check the message, notes and history in the preview before sending. Your provider may retain the request under its own policy.')}</p>
+        <h2>{t('Задачи Harness и Telegram', 'Harness tasks and Telegram')}</h2>
+        <p>{t('Рабочие копии, задания и отчёты хранятся на Mac без шифрования. Агент может отправлять код своему провайдеру. Проверка проекта работает без сети, но может читать локальные файлы. Запускай задачи только в доверенных репозиториях.', 'Worktrees, tasks and reports are stored unencrypted on your Mac. Agents can send code to their provider. Checks run without network access but can read local files. Use trusted repositories only.')}</p>
+        <p>{t('Личный бот выключен до настройки. Telegram хранит сообщения и голосовые записи в облаке. Mac получает их через исходящие запросы, хранит токен в Связке ключей и распознаёт речь на устройстве. После привязки проверь переключатель видимости статусов всех проектов. Доступ к содержимому, ответам и управлению выдаётся отдельно для выбранных папок.', 'The personal bot is opt-in. Telegram stores messages and voice recordings in the cloud. The Mac polls for updates, keeps the token in Keychain and transcribes audio on-device. Review the option to share all project statuses when pairing. Reading content, sending replies and managing tasks require their own permissions for selected folders.')}</p>
+        <p><a href={docs + 'telegram.md'}>{t('Настройка доступа и отключение бота', 'Bot access and unpairing')}</a></p>
         <h2>{t('Когда используется сеть', 'Network access')}</h2>
         <p>
           {t(
