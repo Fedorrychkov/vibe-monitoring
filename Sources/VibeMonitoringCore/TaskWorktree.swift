@@ -72,7 +72,7 @@ public struct TaskWorktree: Sendable {
 
     /// Discover checks against the snapshot used to create a task. Read only the
     /// small set of known markers, ignoring symlinks, submodules and directories.
-    static func projectInfo(_ source: String) async throws -> (branch: String, checks: [String]) {
+    static func projectInfo(_ source: String) async throws -> (branch: String, checks: [String], commit: String) {
         let (branch, base) = try await origin(source)
         let listing = try await git(source, ["ls-tree", "-z", base, "--"] + TaskTests.markers)
         let files = Set(listing.split(separator: "\0").compactMap { entry -> String? in
@@ -86,12 +86,14 @@ public struct TaskWorktree: Sendable {
         let package = await contents("package.json")
         let makefile = await contents("Makefile")
         try Task.checkCancellation()
-        return (branch, TaskTests.commands(names: files, package: package, makefile: makefile))
+        return (branch, TaskTests.commands(names: files, package: package, makefile: makefile), base)
     }
 
-    public static func create(root: URL, id: UUID = UUID(), source: String, goal: String) async throws -> Self {
+    public static func create(root: URL, id: UUID = UUID(), source: String, goal: String, expectedCommit: String? = nil, expectedBranch: String? = nil) async throws -> Self {
         guard !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goal.utf8.count <= 8000 else { throw Failure.limit }
         let (branch, base) = try await origin(source)
+        if let expectedCommit, base != expectedCommit { throw Failure.stale }
+        if let expectedBranch, branch != expectedBranch { throw Failure.branch }
         let path = root.appendingPathComponent(id.uuidString)
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

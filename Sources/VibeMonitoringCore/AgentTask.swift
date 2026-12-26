@@ -38,6 +38,8 @@ public struct AgentTask: Codable, Identifiable, Equatable, Sendable {
     public var verdict: ReviewVerdict?
     /// Ties saved results to the patch they describe.
     public var fingerprint: String?
+    public var expectedCommit: String?
+    public var expectedBranch: String?
     public var sourceBranch: String?
     public var savedBranch: String?
     public var feedback = ""
@@ -126,7 +128,9 @@ public struct TaskProject: Equatable, Sendable {
     public let branch: String
     public let uncommitted: Int
     public let checks: [String]
-    public init(branch: String, uncommitted: Int, checks: [String]) {
+    public let commit: String
+    public init(branch: String, uncommitted: Int, checks: [String], commit: String = "") {
+        self.commit = commit
         self.branch = branch
         self.uncommitted = uncommitted
         self.checks = checks
@@ -136,7 +140,7 @@ public struct TaskProject: Equatable, Sendable {
     public static func read(_ folder: String) async -> Self? {
         guard let info = try? await TaskWorktree.projectInfo(folder) else { return nil }
         let status = await GitRunner().run(["-C", folder, "status", "--porcelain=v1"])
-        return Self(branch: info.branch, uncommitted: status.status == 0 ? status.output.split(separator: "\n").count : 0, checks: info.checks)
+        return Self(branch: info.branch, uncommitted: status.status == 0 ? status.output.split(separator: "\n").count : 0, checks: info.checks, commit: info.commit)
     }
 }
 

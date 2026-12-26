@@ -297,3 +297,48 @@ public extension JournalScanner where Format == CodexJournalFormat {
         return result
     }
 }
+
+extension JournalScanner {
+    /// Explicit read only. Bind to the scanned inode & project and cap I/O even on huge transcripts.
+    public func latestAssistantText(for session: CodexSession) -> String? {
+        guard [.codex, .claude].contains(format.agent), session.projectPath != nil,
+              let (url, cursor) = cursors.first(where: { $0.value.session.identity == session.identity }),
+              cursor.session.projectPath == session.projectPath else { return nil }
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_ino == cursor.inode, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size == cursor.offset else { return nil }
+        let start = cursor.offset > 2097152 ? cursor.offset - 2097152 : 0
+        do {
+            try file.seek(toOffset: start)
+            guard let data = try file.read(upToCount: 2097152) else { return nil }
+            let lines = data.split(separator: 10, omittingEmptySubsequences: false).dropFirst(start == 0 ? 0 : 1).dropLast()
+            for line in lines.reversed() {
+                try Task.checkCancellation()
+                if let text = Self.assistantText(Data(line), agent: format.agent), !text.isEmpty { return String(text.prefix(16000)) }
+            }
+        } catch {}
+        return nil
+    }
+
+    static func assistantText(_ line: Data, agent: AgentKind) -> String? {
+        guard let entry = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let type = entry["type"] as? String else { return nil }
+        let body: [String: Any]
+        if agent == .codex, let payload = entry["payload"] as? [String: Any] {
+            if type == "event_msg", payload["type"] as? String == "task_complete" { return payload["last_agent_message"] as? String }
+            guard type == "response_item", payload["type"] as? String == "message",
+                  payload["phase"] as? String != "commentary" else { return nil }
+            body = payload
+        } else if agent == .claude, type == "assistant", entry["isSidechain"] as? Bool != true,
+                  let message = entry["message"] as? [String: Any] { body = message }
+        else { return nil }
+        guard body["role"] as? String == "assistant", let parts = body["content"] as? [[String: Any]] else { return nil }
+        return parts.compactMap { part in
+            part["type"] as? String == (agent == .codex ? "output_text" : "text") ? part["text"] as? String : nil
+        }.joined(separator: "\n")
+    }
+}

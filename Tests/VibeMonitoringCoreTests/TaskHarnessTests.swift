@@ -489,3 +489,65 @@ final class TaskHarnessTests: XCTestCase {
         }
     }
 }
+
+extension TaskHarnessTests {
+    func testRemoteTaskPinsReviewedHead() async throws {
+        let info = try await TaskWorktree.projectInfo(source.path)
+        try git("commit", "--allow-empty", "-qm", "changed after preview")
+        let result = await failure {
+            _ = try await TaskWorktree.create(root: root, source: source.path, goal: "test", expectedCommit: info.commit, expectedBranch: info.branch)
+        }
+        XCTAssertEqual(result, .stale)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.path))
+    }
+}
+
+extension TaskHarnessTests {
+    /// Real private Git checkout, project check, review handoff and branch. Only the agent replies are fixtures.
+    @MainActor func testTelegramVoiceDraftThroughHarnessToBranch() async throws {
+        var c = TelegramDesk.Context()
+        c.manage = true; c.branch = true; c.voice = true
+        c.folders = [source.path]; c.agents = [.codex]
+        let desk = TelegramDesk()
+        func show(_ action: TelegramDesk.Output) throws -> TelegramPage {
+            guard case .show(let p) = action else { throw TelegramAPI.Failure.unavailable }
+            return p
+        }
+        let first = try show(desk.input("Change", reply: nil, dictated: true, context: c))
+        _ = try show(desk.tap(first.rows.last![0].key, c))
+        let draft = try show(desk.input("the name", reply: nil, dictated: true, context: c))
+        let projects = try show(desk.tap(draft.rows[1][0].key, c))
+        let agents = try show(desk.tap(projects.rows[0][0].key, c))
+        guard case .prepare(let folder, let agent, let goal) = desk.tap(agents.rows[0][0].key, c) else { return XCTFail() }
+        XCTAssertEqual(goal, "Change\nthe name")
+        let info = try await TaskWorktree.projectInfo(folder)
+        let plan = TelegramDesk.Plan(folder: folder, agent: agent, goal: goal, command: try XCTUnwrap(info.checks.first),
+                                     branch: info.branch, commit: info.commit)
+        let preview = try show(desk.prepared(plan, context: c))
+        guard case .start(let approved) = desk.tap(preview.rows[0][0].key, c) else { return XCTFail() }
+        var task = AgentTask(folder: approved.folder, goal: approved.goal, agent: approved.agent, command: approved.command)
+        let work = try await TaskWorktree.create(root: root, id: task.id, source: task.folder, goal: task.goal,
+                                                 expectedCommit: approved.commit, expectedBranch: approved.branch)
+        let history = Progress()
+        let automation = TaskAutomation(agent: task.agent, command: task.command, repairs: 1)
+        try await automation.run(task: TaskHarness(work: work), authorize: {}, update: { await history.record($0) }) { _, cwd, reviewing in
+            if reviewing { return "REVIEWED\nChecked." }
+            try "after\n".write(to: XCTUnwrap(cwd).appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+            return "Updated."
+        }
+        let events = await history.events
+        for event in events { task.record(event) }
+        task.end(nil)
+        XCTAssertTrue(task.isClean)
+        c.tasks = [task]
+        let alert = desk.alert(task: task, canReply: true)
+        let card = try show(desk.tap(alert.rows[0][0].key, c))
+        let save = try show(desk.tap(card.rows[1][0].key, c))
+        guard case .save(task.id) = desk.tap(save.rows[0][0].key, c) else { return XCTFail() }
+        let changes = try XCTUnwrap(events.last?.task.changes)
+        let branch = try await work.saveBranch(changes, message: task.commitMessage)
+        XCTAssertEqual(try git("show", branch + ":name.txt"), "after\n")
+        XCTAssertEqual(try String(contentsOf: file), "before\n")
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    }
+}
