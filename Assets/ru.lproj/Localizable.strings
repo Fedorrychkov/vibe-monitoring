@@ -988,7 +988,6 @@
 "Nothing here yet. Check project access on the Mac." = "Пока пусто. Проверьте доступ к проектам на Mac.";
 "Notify on completion or when needed" = "Сообщать о завершении и запросах внимания";
 "On-device speech is unavailable for this language. Check macOS Dictation languages." = "Локальное распознавание недоступно. Проверьте языки диктовки в macOS.";
-"Only selected folders appear in Telegram. Start with /status or send a draft." = "В Telegram видны только выбранные папки. Начните с /status или отправьте черновик.";
 "Open bot and press Start" = "Открыть бота и нажать «Запустить»";
 "Open task" = "Открыть задачу";
 "Open the link on your phone within 5 minutes. Keep it private." = "Откройте ссылку на телефоне в течение 5 минут. Не передавайте её другим.";
@@ -1045,3 +1044,10 @@
 "Preview diff" = "Посмотреть изменения";
 "Partial diff. Open Tasks on the Mac for the full change." = "Показана часть изменений. Полная версия доступна в «Задачах» на Mac.";
 "Allow diff previews in Telegram (may expose source code)" = "Показывать изменения в Telegram, включая исходный код";
+"All project statuses. Details and actions are limited to selected projects." = "Статусы всех проектов. Ответы и действия доступны только для выбранных папок.";
+"Status only. For more access, select this project in Telegram settings on your Mac." = "Только статус. Для доступа к ответам и действиям выберите этот проект в настройках Telegram на Mac.";
+"Show status for all projects, including new ones" = "Показывать статусы всех проектов, включая новые";
+"Share project names, agents and progress. Only selected folders allow details or actions." = "Бот видит названия проектов, агентов и ход работы. Ответы и действия доступны только для выбранных папок.";
+"Selected folders · %lld" = "Выбрано папок · %lld";
+"Use Send menu or /status to see the updated list in Telegram." = "Нажмите «Отправить меню» или отправьте боту /status, чтобы увидеть обновлённый список.";
+"The permissions below apply to these folders." = "Разрешения из настроек Telegram действуют для этих папок.";

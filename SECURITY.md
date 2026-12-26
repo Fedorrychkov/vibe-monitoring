@@ -12,6 +12,6 @@ The credential service accepts XPC connections only from the exact signed app ID
 
 ## Personal Telegram bot
 
-Pair a dedicated bot only with a trusted private account. The token stays in Keychain and authenticates outbound requests to Telegram. Bot chats are cloud messages. Anyone with access to the paired account can confirm enabled remote actions. A Codex reply inherits the thread’s permissions, which may extend beyond the selected folder. The folder selection limits what VibeMonitoring shows and targets. It cannot sandbox a live agent.
+Pair a dedicated bot only with a trusted private account. The token stays in Keychain and authenticates outbound requests to Telegram. Bot chats are cloud messages. Anyone with access to the paired account can confirm enabled remote actions. A Codex reply inherits the thread’s permissions, which may extend beyond the selected folder. New pairings offer status updates for all projects by default, including future projects. Turn this off during pairing or in Telegram settings to restrict project names and status updates to selected folders. Content and remote actions always require a selected folder and the corresponding permission. It cannot sandbox a live agent.
 
 Keep remote controls and content sharing off unless required. Task execution can send project code to agent providers and run project tests locally. If access is lost, unlink in Settings, revoke the token through BotFather, review active sessions and stop running tasks separately. See the [personal bot guide](docs/telegram.md).

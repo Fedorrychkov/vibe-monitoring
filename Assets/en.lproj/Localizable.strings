@@ -988,7 +988,6 @@
 "Nothing here yet. Check project access on the Mac." = "Nothing here yet. Check project access on the Mac.";
 "Notify on completion or when needed" = "Notify on completion or when needed";
 "On-device speech is unavailable for this language. Check macOS Dictation languages." = "On-device speech is unavailable for this language. Check macOS Dictation languages.";
-"Only selected folders appear in Telegram. Start with /status or send a draft." = "Only selected folders appear in Telegram. Start with /status or send a draft.";
 "Open bot and press Start" = "Open bot and press Start";
 "Open task" = "Open task";
 "Open the link on your phone within 5 minutes. Keep it private." = "Open the link on your phone within 5 minutes. Keep it private.";
@@ -1045,3 +1044,10 @@
 "Preview diff" = "Preview diff";
 "Partial diff. Open Tasks on the Mac for the full change." = "Partial diff. Open Tasks on the Mac for the full change.";
 "Allow diff previews in Telegram (may expose source code)" = "Allow diff previews in Telegram (may expose source code)";
+"All project statuses. Details and actions are limited to selected projects." = "All project statuses. Details and actions are limited to selected projects.";
+"Status only. For more access, select this project in Telegram settings on your Mac." = "Status only. For more access, select this project in Telegram settings on your Mac.";
+"Show status for all projects, including new ones" = "Show status for all projects, including new ones";
+"Share project names, agents and progress. Only selected folders allow details or actions." = "Share project names, agents and progress. Only selected folders allow details or actions.";
+"Selected folders · %lld" = "Selected folders · %lld";
+"Use Send menu or /status to see the updated list in Telegram." = "Use Send menu or /status to see the updated list in Telegram.";
+"The permissions below apply to these folders." = "The permissions below apply to these folders.";

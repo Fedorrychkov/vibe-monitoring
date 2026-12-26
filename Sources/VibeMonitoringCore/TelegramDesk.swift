@@ -21,6 +21,35 @@ public final class TelegramDesk {
         public var folders: [String] = []
         public var sessions: [CodexSession] = []
         public var tasks: [AgentTask] = []
+        // Only sessions and tasks in the explicit selection can ever be action targets.
+        // Extra projects participate in lists and counts, never in action lookups.
+        fileprivate var statusSessions: [CodexSession] = []
+        fileprivate var statusTasks: [AgentTask] = []
+        fileprivate var showAllStatuses = false
+        fileprivate var visibleSessions: [CodexSession] { sessions + statusSessions }
+        fileprivate var visibleTasks: [AgentTask] { tasks + statusTasks }
+
+        public mutating func setProjects(_ selected: Set<String>, allStatuses: Bool,
+                                         sessions observed: [CodexSession], tasks known: [AgentTask]) {
+            folders = selected.sorted()
+            showAllStatuses = allStatuses
+            sessions = []
+            tasks = []
+            statusSessions = []
+            statusTasks = []
+            for s in observed {
+                guard let path = s.projectPath, Self.isProject(path) else { continue }
+                if selected.contains(path) { sessions.append(s) }
+                else if allStatuses { statusSessions.append(s) }
+            }
+            for t in known where Self.isProject(t.folder) {
+                if selected.contains(t.folder) { tasks.append(t) }
+                else if allStatuses { statusTasks.append(t) }
+            }
+        }
+
+        public static func isProject(_ path: String) -> Bool { path.hasPrefix("/") && path != "/" }
+
         public var agents: [LocalAssistant] = []
         public var details = false
         public var replies = false
@@ -115,16 +144,21 @@ public final class TelegramDesk {
         page.rows = [[button(tr("Main menu"), .home)]]
         return page
     }
+    private func status(_ session: CodexSession) -> String {
+        label(session) + "\n" + tr(session.attention?.title ?? session.phase.title)
+    }
+    private func status(_ task: AgentTask) -> String { label(task) + "\n" + checks(task) }
+
     public func alert(session: CodexSession, canReply: Bool) -> TelegramPage {
         prune()
-        var page = TelegramPage(label(session) + "\n" + tr(session.attention?.title ?? session.phase.title))
+        var page = TelegramPage(status(session))
         page.rows = [[button(tr("Open session"), .session(session.identity))]]
         if canReply, session.agent == .codex, let folder = session.projectPath { page.reply = .thread(session.identity, folder) }
         return page
     }
     public func alert(task: AgentTask, canReply: Bool) -> TelegramPage {
         prune()
-        var page = TelegramPage(label(task) + "\n" + checks(task))
+        var page = TelegramPage(status(task))
         page.rows = [[button(tr("Open task"), .task(task.id))]]
         if canReply, !task.isOver && !task.isActive { page.reply = .feedback(task.id) }
         return page
@@ -173,16 +207,25 @@ public final class TelegramDesk {
     }
 
     public func home(_ c: Context) -> TelegramPage {
-        let count = c.sessions.filter { $0.displayPhase() == .running }.count
-        let waiting = c.sessions.filter { $0.displayPhase() == .attention }.count
+        let sessions = c.visibleSessions
+        let tasks = c.visibleTasks
+        let count = sessions.filter { $0.displayPhase() == .running }.count
+        let waiting = sessions.filter { $0.displayPhase() == .attention }.count
+        let hint: String
+        if c.showAllStatuses {
+            hint = tr("All project statuses. Details and actions are limited to selected projects.")
+        } else if c.folders.isEmpty {
+            hint = tr("Select projects in Telegram settings on your Mac.")
+        } else {
+            hint = tr("Choose a session or task. Reply to its card to continue. /cancel clears a draft.")
+        }
         var page = TelegramPage("VibeMonitoring\n" +
             ui.format("%lld active sessions · %lld need you", count, waiting) + "\n" +
-            ui.format("%lld tasks running or queued · %lld to review", c.tasks.filter(\.isActive).count, c.tasks.filter(\.needsUser).count)
-            + "\n\n" + tr(c.folders.isEmpty ? "Select projects in Telegram settings on your Mac." :
-                "Choose a session or task. Reply to its card to continue. /cancel clears a draft.")
+            ui.format("%lld tasks running or queued · %lld to review", tasks.filter(\.isActive).count, tasks.filter(\.needsUser).count)
+            + "\n\n" + hint
             + (c.voice ? "\n" + tr("Voice messages up to 55 seconds become editable drafts.") : ""))
         page.rows = [[button(tr("Sessions"), .agents(0)), button(tr("Tasks"), .tasks(0))]]
-        if c.manage { page.rows.append([button(tr("＋ New task"), .projects(0))]) }
+        if c.manage && !c.folders.isEmpty { page.rows.append([button(tr("＋ New task"), .projects(0))]) }
         page.rows.append([button(tr("Refresh"), .home)])
         return page
     }
@@ -219,7 +262,7 @@ public final class TelegramDesk {
         draft = value; expires = now().addingTimeInterval(300)
         var page = notice(tr("Draft · choose where to send it") + "\n\n" + value)
         page.rows = [[button(tr("Sessions"), .agents(0)), button(tr("Tasks"), .tasks(0))]]
-        if c.manage { page.rows.append([button(tr("＋ New task"), .projects(0))]) }
+        if c.manage && !c.folders.isEmpty { page.rows.append([button(tr("＋ New task"), .projects(0))]) }
         page.rows.append([button(tr("Add more"), .append(value, nil)), button(tr("Cancel"), .home)])
         return .show(page)
     }
@@ -263,16 +306,22 @@ public final class TelegramDesk {
         }
         return .show(page)
     }
+    private func statusCard(_ text: String, refresh: Action) -> TelegramPage {
+        var page = TelegramPage(text + "\n\n" + tr("Status only. For more access, select this project in Telegram settings on your Mac."))
+        page.rows = [[button(tr("Refresh"), refresh), button(tr("Main menu"), .home)]]
+        return page
+    }
+
     private func route(_ action: Action, _ c: Context) -> Output {
         switch action {
         case .home: clear(); return .show(home(c))
         case .agents(let start):
-            let list = c.sessions.sorted { ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) }
+            let list = c.visibleSessions.sorted { ($0.lastActivity ?? .distantPast) > ($1.lastActivity ?? .distantPast) }
             return listPage(tr("Sessions"), list, start, Action.agents) { s in
                 button(tr(s.displayPhase().title) + " · " + label(s), .session(s.identity))
             }
         case .tasks(let start):
-            return listPage(tr("Tasks"), c.tasks, start, Action.tasks) { t in button(label(t), .task(t.id)) }
+            return listPage(tr("Tasks"), c.visibleTasks, start, Action.tasks) { t in button(label(t), .task(t.id)) }
         case .projects(let start):
             guard c.manage, !c.agents.isEmpty else { return .show(notice(tr("Allow tasks here and authorize an agent in Tasks on the Mac first."))) }
             return listPage(tr("Choose a project"), c.folders, start, Action.projects) { path in
@@ -298,6 +347,9 @@ public final class TelegramDesk {
             page.reply = dest
             return .show(page)
         case .session(let id), .read(let id):
+            if case .session = action, let s = c.statusSessions.first(where: { $0.identity == id }) {
+                return .show(statusCard(status(s), refresh: .session(id)))
+            }
             guard let s = c.sessions.first(where: { $0.identity == id }), let folder = s.projectPath else { return expired }
             let readable = c.details && [.codex, .claude].contains(s.agent)
             if case .read = action { return readable ? .result(s) : expired }
@@ -310,6 +362,9 @@ public final class TelegramDesk {
             page.rows.append([button(tr("Refresh"), .session(id)), button(tr("Main menu"), .home)])
             return .show(page)
         case .task(let id):
+            if let t = c.statusTasks.first(where: { $0.id == id }) {
+                return .show(statusCard(status(t), refresh: .task(id)))
+            }
             guard let t = c.tasks.first(where: { $0.id == id }) else { return expired }
             let resume = c.manage && c.agents.contains(t.agent) && !t.isActive && !t.isOver
             var page = alert(task: t, canReply: resume)

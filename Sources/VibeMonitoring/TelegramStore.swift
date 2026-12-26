@@ -40,6 +40,12 @@ final class TelegramStore: ObservableObject {
         var owner: Int64 = 0
         var bot = ""
         var folders = Set<String>()
+        // Missing in 0.5.19. Existing pairings keep their original visibility until opted in.
+        var allStatuses: Bool?
+        var showsAllStatuses: Bool { allStatuses == true }
+        func canShowStatus(_ path: String) -> Bool {
+            TelegramDesk.Context.isProject(path) && (showsAllStatuses || folders.contains(path))
+        }
         var alerts = true
         var details = false
         var replies = false
@@ -112,10 +118,11 @@ final class TelegramStore: ObservableObject {
         restart()
     }
 
-    func approve() {
+    func approve(allStatuses: Bool) {
         guard !paired, let candidate, connecting, let token = pendingToken, Date() < expires else { return }
         guard TelegramKeychain.write(token) else { status = "Keychain unavailable"; return }
         timer?.cancel()
+        settings.allStatuses = allStatuses
         settings.owner = candidate.id
         settings.enabled = true
         pendingToken = nil
@@ -247,9 +254,9 @@ final class TelegramStore: ObservableObject {
     private func context() -> TelegramDesk.Context {
         var c = TelegramDesk.Context()
         guard let store, paired, settings.enabled else { return c }
-        c.folders = settings.folders.sorted()
-        c.sessions = store.snapshot.sessions.filter { store.enabledAgents.contains($0.agent) && settings.folders.contains($0.projectPath ?? "") }
-        c.tasks = store.control.tasks.tasks.filter { settings.folders.contains($0.folder) }
+        c.setProjects(settings.folders, allStatuses: settings.showsAllStatuses,
+                      sessions: store.snapshot.sessions.filter { store.enabledAgents.contains($0.agent) },
+                      tasks: store.control.tasks.tasks)
         c.replies = settings.replies && store.control.codexMessages
         c.manage = settings.manage
         c.agents = LocalAssistant.allCases.filter { store.control.tasks.isAllowed($0) }
@@ -367,17 +374,20 @@ final class TelegramStore: ObservableObject {
     }
 
     func notify(_ session: CodexSession) {
-        guard settings.enabled, settings.alerts, let api, current(api), settings.folders.contains(session.projectPath ?? "") else { return }
+        guard settings.enabled, settings.alerts, let api, current(api),
+              store?.enabledAgents.contains(session.agent) == true,
+              let path = session.projectPath, settings.canShowStatus(path) else { return }
         recent = recent.filter { Date().timeIntervalSince($0.value) < 10 }
         let key = session.identity + session.phase.rawValue
         guard recent[key] == nil else { return }
         recent[key] = Date()
-        enqueue(desk.alert(session: session, canReply: context().replies), api)
+        let reply = settings.folders.contains(path) && settings.replies && store?.control.codexMessages == true
+        enqueue(desk.alert(session: session, canReply: reply), api)
     }
 
     func notify(_ task: AgentTask) {
-        guard settings.enabled, settings.alerts, let api, current(api), settings.folders.contains(task.folder) else { return }
-        enqueue(desk.alert(task: task, canReply: settings.manage), api)
+        guard settings.enabled, settings.alerts, let api, current(api), settings.canShowStatus(task.folder) else { return }
+        enqueue(desk.alert(task: task, canReply: settings.manage && settings.folders.contains(task.folder)), api)
     }
 
     func test() {

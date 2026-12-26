@@ -1,16 +1,24 @@
-# Personal Telegram bot · 0.5.19
+# Personal Telegram bot
 
 This feature is optional. VibeMonitoring uses outbound [long polling](https://core.telegram.org/bots/api#getupdates) on the Mac. It needs a dedicated bot, no hosting or inbound port. The app leaves existing webhooks in place and refuses to share a bot. Keep the Mac awake, online and running VibeMonitoring. Pausing the connection or changing access invalidates old buttons. Send /status for a fresh menu.
 
-Go to **Settings → Telegram**, create a dedicated bot with [BotFather](https://t.me/BotFather), enter the token in the secure field and scan the QR code. Press Start and verify the requesting account on the Mac. Choose folders and use **Send menu**. New pairings start with no folders shared. Permissions for replies, reading content, diff previews, task management, saving a branch and voice are separate. Check the [security notes](../SECURITY.md#personal-telegram-bot) before enabling writes.
+Go to **Settings → Telegram**, create a dedicated bot with [BotFather](https://t.me/BotFather), enter the token in the secure field and scan the QR code. Press Start and verify the requesting account on the Mac. Check **Show status for all projects, including new ones** before approving. New pairings have this option on by default. Existing pairings from 0.5.19 keep their selected folders and can enable it in **Settings → Telegram → Shared projects**. Only selected folders are eligible for content access and remote actions. Use **Send menu** or /status to fetch a new menu after changing settings. Permissions for replies, reading content, diff previews, task management, saving a branch and voice are separate. Check the [security notes](../SECURITY.md#personal-telegram-bot) before enabling writes.
 
 ## Подключение с телефона
 
 1. На Mac откройте **Настройки → Telegram**. Создайте отдельного бота командой /newbot у [@BotFather](https://t.me/BotFather). Вставьте токен только в защищённое поле приложения. После подтверждения он хранится в Связке ключей.
 2. Отсканируйте QR-код телефоном или откройте ссылку и нажмите «Запустить». Ссылка действует пять минут. На Mac сверьте имя и числовой ID аккаунта. Подтвердите доступ, только если запрос ваш. Группы, пересланные сообщения и другие пользователи игнорируются.
-3. Выберите папки. У каждого пути отдельный доступ. Для запуска задачи нужна корневая папка Git с коммитом на ветке. Чтобы появилась новая папка, добавьте её в Work.
+3. В **Настройки → Telegram → Доступные проекты** выберите папки и нажмите «Готово». Только для этих папок можно читать ответы и управлять агентами. Для запуска задачи нужна корневая папка Git с коммитом на ветке. Чтобы появилась новая папка, добавьте её в Work.
 4. Включите нужные действия. Для отправки в текущий Codex также нужны сообщения Codex в **Настройки → Агенты**. Для новых задач сначала разрешите выбранному агенту работать в **Задачах** на Mac.
 5. Нажмите «Отправить меню» или напишите /status. Если вы меняли настройки или Mac засыпал, получите новое меню.
+
+## Статусы всех проектов
+
+В 0.5.19 бот видит только отмеченные папки. После обновления выбор сохраняется. В **Настройки → Telegram → Доступные проекты** включите «Показывать статусы всех проектов, включая новые». При новой привязке этот переключатель по умолчанию включён и виден перед подтверждением аккаунта.
+
+Для остальных проектов бот показывает названия, агентов, состояние сессий, задач и проверок. Если включены уведомления, они приходят и по этим проектам. Тексты ответов, цели, изменения кода и действия доступны только для отмеченных папок с соответствующими разрешениями.
+
+Старые сообщения не меняются. Отправьте /status, затем нажмите «Сессии» или «Задачи». Счётчик активных сессий учитывает только текущую работу. В списке видны и завершённые сессии.
 
 ## Пример задачи
 
@@ -36,6 +44,6 @@ Go to **Settings → Telegram**, create a dedicated bot with [BotFather](https:/
 
 [Telegram хранит облачные чаты](https://telegram.org/faq#q-how-secure-is-telegram), включая записи и текст черновиков. VibeMonitoring получает голосовое через [getFile](https://core.telegram.org/bots/api#getfile), декодирует его через ffmpeg и запрашивает [локальное распознавание Apple](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition). Временные файлы удаляются после обработки. При недоступности распознавания отправьте текст. Внешней службы расшифровки в приложении нет.
 
-Не отправляйте секреты. В чат могут попасть названия проектов, статусы, идентификаторы, команды проверок, названия веток и разрешённые вами ответы и фрагменты кода. Выбор папки ограничивает адресатов бота. Существующий Codex может иметь более широкие права. Для работы в копии используйте /new. Список настроек и позиция чтения обновлений сохраняются локально. Черновики бота в приложении остаются в памяти, подтверждённые задачи хранятся как обычные задачи Harness.
+Не отправляйте секреты. В чат могут попасть названия проектов, статусы, идентификаторы, команды проверок, названия веток и разрешённые вами ответы и фрагменты кода. Выбор папки ограничивает доступ к содержимому и действиям. Существующий Codex может иметь более широкие права. Для работы в копии используйте /new. Список настроек и позиция чтения обновлений сохраняются локально. Черновики бота в приложении остаются в памяти, подтверждённые задачи хранятся как обычные задачи Harness.
 
 Бот приостанавливается, когда сетевые настройки приложения запрещают обращения к сервисам. Уведомления во время сна или потери сети можно пропустить. После восстановления связи откройте /status. Если доступ к Telegram потерян, отвяжите бота на Mac, отзовите токен у BotFather и отдельно проверьте запущенные задачи.

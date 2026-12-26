@@ -51,6 +51,69 @@ final class TelegramTests: XCTestCase {
         return p
     }
 
+    @MainActor func testAllStatusesDoNotGrantContentOrCommands() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        var session = CodexSession(id: "example")
+        session.projectPath = "/private/other"
+        session.title = "secret title"
+        session.model = "secret model"
+        session.phase = .running
+        session.lastActivity = Date()
+        let task = DemoData.tasks().tasks[0]
+        c.details = true; c.replies = true; c.manage = true; c.branch = true; c.patches = true
+        c.agents = [task.agent]
+        c.setProjects(["/selected"], allStatuses: true, sessions: [session], tasks: [task])
+        XCTAssertTrue(c.sessions.isEmpty && c.tasks.isEmpty)
+        let home = d.home(c)
+        XCTAssertTrue(home.text.contains(AppLanguage.current.format("%lld active sessions · %lld need you", 1, 0)))
+        let sessions = try page(d.tap(home.rows[0][0].key, c))
+        let tasks = try page(d.tap(home.rows[0][1].key, c))
+        XCTAssertTrue(sessions.rows[0][0].title.contains("other"))
+        let projects = try page(d.input("/new", reply: nil, context: c))
+        XCTAssertEqual(projects.rows.count, 2)
+        XCTAssertEqual(projects.rows[0][0].title, "selected")
+        for (i, list) in [sessions, tasks].enumerated() {
+            let status = try page(d.tap(list.rows[0][0].key, c))
+            XCTAssertEqual(status.rows.map { $0.map(\.title) },
+                           [["Refresh", "Main menu"].map { AppLanguage.current.string($0) }])
+            XCTAssertFalse(status.text.contains("secret"))
+            XCTAssertFalse(status.text.contains(task.goal))
+            XCTAssertFalse(status.text.contains("/private"))
+            d.sent(status, id: Int64(i))
+            let response = try page(d.input("change files", reply: Int64(i), context: c))
+            XCTAssertFalse(response.text.contains("change files"))
+            XCTAssertEqual(try page(d.tap(status.rows[0][0].key, c)).text, status.text)
+        }
+        c.setProjects([], allStatuses: false, sessions: [session], tasks: [task])
+        XCTAssertEqual(try page(d.input("/agents", reply: nil, context: c)).rows.count, 1)
+        XCTAssertEqual(try page(d.input("/tasks", reply: nil, context: c)).rows.count, 1)
+        XCTAssertFalse(try page(d.tap(sessions.rows[0][0].key, c)).text.contains("other"))
+    }
+
+    @MainActor func testStatusModePreservesSelectionAndRejectsOldActions() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        var s = CodexSession(id: "sample")
+        s.projectPath = "/chosen"
+        c.details = true; c.replies = true
+        let t = DemoData.tasks().tasks[1]
+        c.manage = true
+        c.setProjects(["/chosen", t.folder], allStatuses: true, sessions: [s], tasks: [t])
+        let card = try page(d.tap(d.alert(session: s, canReply: true).rows[0][0].key, c))
+        d.sent(card, id: 8)
+        guard case .result = d.tap(card.rows[1][0].key, c) else { return XCTFail() }
+        let preview = try page(d.input("change", reply: 8, context: c))
+        let taskCard = try page(d.tap(d.alert(task: t, canReply: false).rows[0][0].key, c))
+        let stop = try page(d.tap(taskCard.rows[0][0].key, c))
+        c.setProjects([], allStatuses: true, sessions: [s], tasks: [t])
+        _ = try page(d.tap(stop.rows[0][0].key, c))
+        _ = try page(d.tap(preview.rows[0][0].key, c))
+        _ = try page(d.tap(card.rows[1][0].key, c))
+        XCTAssertEqual(try page(d.input("/agents", reply: nil, context: c)).rows.count, 2)
+        XCTAssertEqual(try page(d.input("/tasks", reply: nil, context: c)).rows.count, 2)
+    }
+
     @MainActor func testVoiceFirstProjectAgentPreviewConfirmOnce() async throws {
         var c = TelegramDesk.Context()
         c.manage = true; c.folders = ["/private/project"]; c.agents = [.codex]; c.voice = true

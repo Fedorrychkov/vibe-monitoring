@@ -11,6 +11,8 @@ struct TelegramPreferences: View {
     @State private var voiceIssue: String?
     @State private var removing = false
     @State private var choosing = false
+    @State private var selected = Set<String>()
+    @State private var pairAllStatuses = true
     @State private var search = ""
     @State private var pairingImage: NSImage?
 
@@ -97,7 +99,8 @@ struct TelegramPreferences: View {
             if let user = bot.candidate {
                 Text("Verify this account before allowing access").font(.headline)
                 Text(verbatim: "\(user.username.map { "@" + $0 } ?? "Telegram")  ·  ID \(user.id)").textSelection(.enabled)
-                Button("Allow this account") { bot.approve() }.buttonStyle(.borderedProminent)
+                statusScope($pairAllStatuses)
+                Button("Allow this account") { bot.approve(allStatuses: pairAllStatuses) }.buttonStyle(.borderedProminent)
             } else if let url = bot.link {
                 HStack(spacing: 16) {
                     if let image = pairingImage {
@@ -128,31 +131,50 @@ struct TelegramPreferences: View {
         return NSImage(cgImage: image, size: output.extent.size)
     }
 
+    @ViewBuilder private func statusScope(_ enabled: Binding<Bool>) -> some View {
+        Toggle("Show status for all projects, including new ones", isOn: enabled)
+        Text("Share project names, agents and progress. Only selected folders allow details or actions.")
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
     private var projects: some View {
         Section("Shared projects") {
-            ForEach(bot.settings.folders.sorted(), id: \.self) { path in
-                HStack {
-                    Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path)
-                    Spacer()
-                    Button("Remove") { bot.change(\.folders, bot.settings.folders.subtracting([path])) }
+            statusScope(Binding(get: { bot.settings.showsAllStatuses },
+                                set: { bot.change(\.allStatuses, $0) }))
+            HStack {
+                Text("Selected folders · \(bot.settings.folders.count)").fontWeight(.medium)
+                Spacer()
+                Button("Choose projects…") {
+                    selected = bot.settings.folders
+                    search = ""
+                    choosing = true
                 }
+                .popover(isPresented: $choosing) { projectPicker }
             }
-            Button("Choose projects…") { choosing = true }
-                .popover(isPresented: $choosing) {
-                    VStack {
-                        TextField("Search", text: $search)
-                        List(folders.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { path in
-                            Toggle(isOn: Binding(get: { bot.settings.folders.contains(path) }, set: { enabled in
-                                var selected = bot.settings.folders
-                                if enabled { selected.insert(path) } else { selected.remove(path) }
-                                bot.change(\.folders, selected)
-                            })) { Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path) }
-                        }
-                        Button("Done") { choosing = false }
-                    }.frame(width: 440, height: 300).padding()
-                }
-            Text("Only selected folders appear in Telegram. Start with /status or send a draft.")
+            Text("Use Send menu or /status to see the updated list in Telegram.")
                 .font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private var projectPicker: some View {
+        let paths = Set(folders).union(bot.settings.folders).sorted()
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Selected folders · \(selected.count)").font(.headline)
+            Text("The permissions below apply to these folders.").font(.caption).foregroundStyle(.secondary)
+            TextField("Search", text: $search)
+            List(paths.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { path in
+                Toggle(isOn: Binding(get: { selected.contains(path) }, set: { enabled in
+                    if enabled { selected.insert(path) } else { selected.remove(path) }
+                })) { Text(verbatim: path).lineLimit(1).truncationMode(.middle).help(path) }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { choosing = false }.keyboardShortcut(.cancelAction)
+                Button("Done") {
+                    if selected != bot.settings.folders { bot.change(\.folders, selected) }
+                    choosing = false
+                }.keyboardShortcut(.defaultAction)
+            }
+        }.frame(width: 440, height: 340).padding()
     }
 }
