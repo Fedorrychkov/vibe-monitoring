@@ -1,4 +1,4 @@
-# Development Center · local 0.5.16 (50)
+# Development Center · local 0.5.17 (51)
 
 The [task guide](harness.md) covers giving a change to an agent, its checks and taking the result, plus read-only reviews of existing changes. The public 0.5.12 download supports manual chat drafts and pipelines.
 
