@@ -321,7 +321,7 @@ final class TelegramStore: ObservableObject {
                   project.commit == plan.commit, project.branch == plan.branch,
                   (board.command(for: plan.folder) ?? project.checks.first ?? "") == plan.command,
                   let task = board.enqueue(plan) else { return changed }
-            return desk.started(task, context: context())
+            return desk.started(task, context: context(), fromTelegramDraft: true)
         case .queue(let session, let text):
             let result = await store.control.queueRemote(text, session: session, home: board.codexHome())
             guard current(client) else { return nil }
@@ -387,17 +387,21 @@ final class TelegramStore: ObservableObject {
                     scheduleEdit(client, delay: delay)
                 }
             }
-            var mayEdit = outbox.isEmpty
+            // Drain one round of changed cards, retaining the per-message throttle.
+            // A timer that fires during a send must not lose its turn.
+            var editedIDs = Set<Int64>()
+            var deferEdits = false
             while current(client) {
                 let edit: TelegramEdit?
                 let next: TelegramPage
                 if !outbox.isEmpty {
                     edit = nil
                     next = outbox.removeFirst()
-                } else if mayEdit, let pending = desk.nextEdit(context()) {
+                } else if liveTimer == nil, !deferEdits, desk.hasLiveCards, editedIDs.count < 5,
+                          let pending = desk.nextEdit(context(), excluding: editedIDs) {
                     edit = pending
                     next = pending.page
-                    mayEdit = false
+                    editedIDs.insert(pending.id)
                 } else { break }
                 do {
                     if let edit {
@@ -411,14 +415,14 @@ final class TelegramStore: ObservableObject {
                     }
                 } catch TelegramAPI.Failure.retry(let seconds) {
                     guard current(client) else { return }
-                    if edit == nil { outbox.insert(next, at: 0) }
+                    if let edit { editedIDs.remove(edit.id) } else { outbox.insert(next, at: 0) }
                     try? await Task.sleep(for: .seconds(seconds))
                     continue
                 } catch {
                     guard current(client) else { return }
                     if let edit {
                         if error as? TelegramAPI.Failure == .rejectedEdit { desk.discard(edit) }
-                        else { delay = 20 }
+                        else { delay = 20; deferEdits = true }
                     } else {
                         status = "Could not deliver a Telegram message. Check the bot."
                     }
@@ -442,7 +446,8 @@ final class TelegramStore: ObservableObject {
 
     func notify(_ task: AgentTask) {
         guard settings.enabled, settings.alerts, let api, current(api), settings.canShowStatus(task.folder) else { return }
-        enqueue(desk.alert(task: task, canReply: settings.manage && settings.folders.contains(task.folder)), api)
+        let selected = settings.folders.contains(task.folder)
+        enqueue(desk.alert(task: task, canReply: settings.manage && selected, canRead: settings.details && selected), api)
     }
 
     func test() {

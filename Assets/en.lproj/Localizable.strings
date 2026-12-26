@@ -985,7 +985,8 @@
 "No recent assistant text found." = "No recent assistant text found.";
 "No review yet" = "No review yet";
 "Not connected" = "Not connected";
-"Nothing here yet. Check project access on the Mac." = "Nothing here yet. Check project access on the Mac.";
+"No tasks yet" = "No tasks yet";
+"No sessions yet" = "No sessions yet";
 "Notify on completion or when needed" = "Notify on completion or when needed";
 "On-device speech is unavailable for this language. Check macOS Dictation languages." = "On-device speech is unavailable for this language. Check macOS Dictation languages.";
 "Open bot and press Start" = "Open bot and press Start";

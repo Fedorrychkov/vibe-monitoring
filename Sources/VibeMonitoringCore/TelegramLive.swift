@@ -12,6 +12,7 @@ struct TelegramLiveCard: Sendable {
     let token: UUID
     let watch: TelegramWatch
     let until: Date
+    let fromTelegramDraft: Bool
 }
 
 struct TelegramLiveFeed {

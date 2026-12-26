@@ -431,6 +431,75 @@ extension TelegramTests {
         XCTAssertFalse(try page(d.tap(content, c)).text.contains("private"))
     }
 
+    @MainActor func testTelegramJobUpdatesBeforeBoardAndLinksToCurrentReport() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        c.details = true
+        var t = AgentTask(folder: "/code/tank-sim", goal: "Fix terrain\nSecond line", agent: .codex, command: "secret")
+        t.state = .running
+        c.setProjects([t.folder], allStatuses: true, sessions: [], tasks: [t])
+        let board = try page(d.input("/live", reply: nil, context: c))
+        XCTAssertFalse(board.text.contains(t.title))
+        d.sent(board, id: 1)
+        let card = d.started(t, context: c, fromTelegramDraft: true)
+        XCTAssertTrue(card.text.contains(t.title))
+        XCTAssertFalse(card.text.contains("Second line"))
+        XCTAssertEqual(card.text.components(separatedBy: AppLanguage.current.string("Running")).count, 2)
+        d.sent(card, id: 2)
+        t.state = .ready
+        t.summary = "User requested report"
+        c.setProjects([t.folder], allStatuses: true, sessions: [], tasks: [t])
+        let edit = try XCTUnwrap(d.nextEdit(c))
+        XCTAssertEqual(edit.id, 2)
+        XCTAssertTrue(edit.finished)
+        XCTAssertFalse(edit.page.text.contains(t.summary))
+        XCTAssertEqual(d.nextEdit(c, excluding: [2])?.id, 1)
+        XCTAssertNil(d.nextEdit(c, excluding: [1, 2]))
+        d.edited(edit)
+        let link = try key("Result and review", on: edit.page)
+        let report = try page(d.tap(link, c))
+        XCTAssertTrue(report.text.contains(t.summary))
+        _ = try key("Open task", on: report)
+        let alert = d.alert(task: t, canReply: false, canRead: true)
+        let alertLink = try key("Result and review", on: alert)
+        c.details = false
+        XCTAssertFalse(try page(d.tap(alertLink, c)).text.contains(t.summary))
+        c.details = true
+        c.setProjects([], allStatuses: true, sessions: [], tasks: [t])
+        XCTAssertFalse(try page(d.tap(link, c)).text.contains(t.summary))
+        XCTAssertFalse(d.started(t, context: c, fromTelegramDraft: true).text.contains(t.title))
+    }
+
+    @MainActor func testEmptyProjectOffersNewTaskAndResultKeepsItsID() async throws {
+        let d = TelegramDesk()
+        var c = TelegramDesk.Context()
+        c.details = true; c.manage = true; c.agents = [.codex]
+        var t = AgentTask(folder: "/code/tank-sim", goal: String(repeating: "Terrain ", count: 40), agent: .codex, command: "")
+        t.state = .ready; t.summary = "Regression fixed"
+        c.setProjects([t.folder, "/code/park-sim"], allStatuses: false, sessions: [], tasks: [t])
+        let park = try page(d.input("/projects park", reply: nil, context: c))
+        _ = try page(d.tap(park.rows[1][0].key, c))
+        let empty = try page(d.input("/tasks", reply: nil, context: c))
+        XCTAssertTrue(empty.text.contains(AppLanguage.current.string("No tasks yet")))
+        let choose = try page(d.tap(try key("＋ New task", on: empty), c))
+        XCTAssertTrue(choose.text.contains("park-sim"))
+        let projects = try page(d.tap(try key("Projects", on: empty), c))
+        let tank = try XCTUnwrap(projects.rows.flatMap { $0 }.first { $0.title.contains("tank-sim") })
+        _ = try page(d.tap(tank.key, c))
+        let results = try page(d.input("/results", reply: nil, context: c))
+        let first = results.rows[0][0]
+        XCTAssertTrue(first.title.hasPrefix(String(t.id.uuidString.prefix(6))))
+        XCTAssertTrue(first.title.contains(AppLanguage.current.string("Ready for you")))
+        XCTAssertTrue(first.title.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(first.title.count, 60)
+        XCTAssertTrue(try page(d.tap(first.key, c)).text.contains(t.summary))
+        c.setProjects([], allStatuses: true, sessions: [], tasks: [t])
+        XCTAssertFalse(try page(d.tap(first.key, c)).text.contains(t.summary))
+        let limited = try page(d.input("/results", reply: nil, context: c))
+        XCTAssertFalse(limited.rows[0][0].title.contains("Terrain"))
+        XCTAssertTrue(limited.rows[0][0].title.contains(t.agent.rawValue))
+    }
+
     @MainActor func testLiveSessionVoiceReplyIsAlwaysConfirmedAsText() async throws {
         let d = TelegramDesk()
         var c = TelegramDesk.Context()

@@ -985,7 +985,8 @@
 "No recent assistant text found." = "Свежего ответа агента в журнале нет.";
 "No review yet" = "Ревью ещё нет";
 "Not connected" = "Не подключено";
-"Nothing here yet. Check project access on the Mac." = "Пока пусто. Проверьте доступ к проектам на Mac.";
+"No tasks yet" = "Задач пока нет";
+"No sessions yet" = "Сессий пока нет";
 "Notify on completion or when needed" = "Сообщать о завершении и запросах внимания";
 "On-device speech is unavailable for this language. Check macOS Dictation languages." = "Локальное распознавание недоступно. Проверьте языки диктовки в macOS.";
 "Open bot and press Start" = "Открыть бота и нажать «Запустить»";
