@@ -1,5 +1,14 @@
 # Downloads and source builds
 
+## 0.5.21 (build 55) · experimental pre-release
+
+[Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.21) · macOS 13 or later.
+
+- Start a [Harness task](harness.md) directly from Work or a pipeline. The agent edits a private checkout of the last commit. See checks, retries, a second review and the diff before deciding what to keep.
+- Save a branch without switching, bring changes into the working folder when files do not conflict, or request a revision. A project can have unrelated local edits.
+- Pair a [personal Telegram bot](telegram.md) to switch projects, follow live cards, send a voice draft and open results. Choose access to content and actions separately. The Mac must be awake and online.
+- Follow the system language or choose English or Russian. VPN and Network Lock are optional, experimental and bundled at build 55. Read the [upgrade precautions](#install-a-downloaded-build) before replacing an active setup.
+
 ## 0.5.12 (build 46) · experimental pre-release
 
 [Apple silicon DMG, checksums and source](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.12) · macOS 13 or later.
@@ -141,7 +150,7 @@ Install Xcode or Command Line Tools providing Swift 5.9+, then check out the rel
 ```sh
 git clone https://github.com/Fedorrychkov/vibe-monitoring.git
 cd vibe-monitoring
-git checkout v0.5.12
+git checkout v0.5.21
 swift test
 bash scripts/build-app.sh
 open dist/VibeMonitoring.app

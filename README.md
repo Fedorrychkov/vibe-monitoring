@@ -4,9 +4,9 @@
 
 A native macOS menu bar app for observing local Codex, Claude Code and Grok Build (formerly Cursor) agent sessions, with experimental support for Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code. See recent activity, recorded token usage and quota reports without opening every terminal or chat.
 
-[Download 0.5.12 Pre-release for Apple silicon](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.12) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
+[Download 0.5.21 for Apple silicon (DMG)](https://github.com/Fedorrychkov/vibe-monitoring/releases/download/v0.5.21/VibeMonitoring-0.5.21-arm64.dmg) · [Pre-release and checksums](https://github.com/Fedorrychkov/vibe-monitoring/releases/tag/v0.5.21) · [Upgrade precautions](docs/releases.md#install-a-downloaded-build) · [Build from source](#run)
 
-**VibeMonitoring 0.5.12** · Fictional sessions
+**Monitoring** · Fictional sessions
 
 <img src="docs/panel-0.5.png" width="30%" alt="Panel with projects, task names and what each session needs"> <img src="docs/demo-preview.png" width="66%" alt="Dashboard with projects and three lanes: your turn, agent's turn, to review">
 
@@ -14,7 +14,17 @@ VibeMonitoring observes Codex, Claude Code and Cursor locally and can connect to
 
 An **experimental VPN candidate** adds subscription import, server selection and separate macOS packet-tunnel and experimental network-lock system extensions. It is not installed or activated by the normal build. Installation is gated on signing and provisioning, and on-device crash/leak checks remain outstanding. **Do not rely on the candidate for protection yet.** See [VPN setup and validation](docs/vpn.md).
 
-## Development Center in 0.5.12
+## 0.5.21 · Agent tasks on Mac and in Telegram
+
+Choose **New task** and give Codex, Claude Code or TeamClaude one small change. The [Harness](docs/harness.md) starts from the last commit in a private Git worktree. It runs your project check, sends new failures back for repair and requests a second review. Inspect the diff, ask for a revision, bring the edits into your folder or save a local branch without switching. Nothing is pushed.
+
+![A sample task with its check, review and diff](docs/tasks.png)
+
+The optional [personal Telegram bot](docs/telegram.md) runs on your Mac. Pair a private chat, choose projects and permissions, then use `/new`, `/live` and `/results`. You can dictate a draft and confirm the text before starting. Keep the Mac awake and the app open. Telegram stores bot messages in the cloud. Agents can send project code to their provider and use your plan.
+
+[Follow a task from a phone](https://vibemonitoring.web.app/en/articles/harness-telegram/) · [Access and privacy](SECURITY.md#personal-telegram-bot)
+
+## Development Center
 
 Open **Dashboard → Dev Center → Products** and choose a folder from Work. Group repositories, keep notes and run a checklist for a bug fix, a feature or a release. Edit pending steps, review an agent reply and save a repeatable template. Each step waits for your decision.
 
