@@ -174,6 +174,7 @@
 "Checking pool…" = "Проверка пула…";
 "Checkout actions" = "Действия с рабочей копией";
 "Checkout changes · all contributors" = "Изменения всех участников";
+"Checks are turned off for this project. The agent will only review the changes." = "Проверки отключены для этого проекта. Агент выполнит только ревью изменений.";
 "Checks for long gaps in journal updates and sustained resource use. Servers and builds can be intentional. No processes are stopped." = "Следим за паузами в журнале и длительной нагрузкой. Сборки и серверы могут работать штатно. Приложение не останавливает процессы.";
 "Checks limits every minute and pool activity every 10 seconds during a TeamClaude run with the panel open. Uses local T3 session IDs and the configured npm client for authentication. Account data stays in memory." = "Лимиты проверяются каждую минуту. При открытой панели во время работы TeamClaude активность пула проверяется каждые 10 секунд. Используются локальные ID сеансов T3 и настроенный клиент npm. Данные аккаунта остаются в памяти.";
 "Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN), and the VPN engine checks its own path every 20 seconds. When traffic stops, the engine restarts in place, then the whole VPN reconnects, then servers switch if allowed. History keeps 7 days on this Mac and contains server names only, never sites." = "При включённой защите каждые 30 секунд отправляется HTTPS-запрос к 1.1.1.1 через VPN. Движок проверяет маршрут каждые 20 секунд. При остановке трафика сначала перезапускается движок, затем VPN, затем меняется сервер, если разрешено. На Mac хранится история за 7 дней с названиями серверов, без адресов сайтов.";
@@ -210,6 +211,7 @@
 "Code task" = "Задача";
 "Codex home" = "Папка Codex";
 "Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read." = "Лимиты Codex берутся из журналов. Claude Code передаёт пятичасовые и недельные лимиты только строке состояния. Интеграция сохраняет эти данные локально и запускает прежнюю команду. Отключение восстанавливает её. Для статистики Cursor нужен токен входа, который приложение не читает.";
+"Collapse task" = "Свернуть задачу";
 "Command, for example npm test" = "Команда, например npm test";
 "Commits ahead of upstream" = "Коммиты впереди удалённой ветки";
 "Commits behind upstream" = "Коммиты позади удалённой ветки";
@@ -249,6 +251,7 @@
 "Design a test" = "Продумать тест";
 "Destination" = "Адрес";
 "Details" = "Подробнее";
+"Detect from last commit" = "Подбирать по последнему коммиту";
 "Dev Center" = "Центр разработки";
 "Dev Center…" = "Центр разработки…";
 "Dev Doctor" = "Диагностика";
@@ -312,6 +315,7 @@
 "Git could not complete this operation. Check space, repository permissions and the worktree." = "Ошибка Git. Проверьте место на диске, права на репозиторий и рабочее дерево.";
 "Git could not stage this patch cleanly. Inspect the destination before retrying." = "Git не смог применить патч без конфликтов. Проверьте папку и повторите попытку.";
 "Git reported a write, but the result could not be verified. Inspect git diff --cached in the destination. The private copy was kept." = "Git сообщил о записи, но подтвердить результат не удалось. Проверьте git diff --cached. Изолированная копия сохранена.";
+"Git reports %lld pending entries. The agent starts from the last commit and cannot see these edits." = "Изменений в статусе Git: %lld. Агент начнёт с последнего коммита и не увидит эти правки.";
 "Git whitespace check passed · Tests have not run" = "Пробелы проверены в Git · Тесты не запускались";
 "Git whitespace warnings" = "Предупреждения Git о пробелах";
 "Git wrote to the project, but the result could not be verified. Check git status there. The private copy was kept." = "Git записал изменения в проект, но проверить результат не удалось. Посмотрите там git status. Копия сохранена.";
@@ -345,6 +349,7 @@
 "Includes the session’s full reported usage, possibly across tasks. No separate charge is inferred for this step." = "Включает весь расход сеанса, возможно, по разным задачам. Стоимость отдельного шага не вычисляется.";
 "Insert after" = "Вставить после";
 "Inspect diff" = "Посмотреть diff";
+"Inspect the commit from your project folder without switching branches." = "Посмотрите коммит из папки проекта без переключения ветки.";
 "Install Codex or Claude Code to give tasks from here." = "Чтобы ставить задачи отсюда, установите Codex или Claude Code.";
 "Install or update " = "Установить или обновить ";
 "Install…" = "Установить…";
@@ -574,6 +579,7 @@
 "Read PRs and checks via gh for this app run. Sends the repository and commit IDs to github.com while expanded." = "Читать PR и проверки через gh до выхода из приложения. Пока раздел раскрыт, на github.com передаются ID репозитория и коммита.";
 "Read earlier token records in this thread once. Large journals may take a while." = "Однократно прочитать ранние записи о токенах. Большие журналы могут занять время.";
 "Read full model breakdown" = "Загрузить статистику по моделям";
+"Read full task" = "Показать задачу целиком";
 "Read only, except Prune, which removes git records of folders that no longer exist (after saving recovery branches for commits nothing else references). Nothing is deleted from disk. \"Looks finished\" means clean, no active session and contained in the default branch; squash merges are not detected." = "Только чтение. Очистка удаляет записи Git об отсутствующих папках, сохранив ветки восстановления для коммитов без других ссылок. Файлы с диска не удаляются. Завершённым считается чистое дерево без активного сеанса, включённое в основную ветку. Squash-слияния не распознаются.";
 "Read the project and update the README so a new person can run it. Remove steps that no longer work." = "Прочитай проект и обнови README, чтобы новый человек смог его запустить. Убери шаги, которые больше не работают.";
 "Read the review" = "Прочитать отзыв";
@@ -655,7 +661,6 @@
 "Run only trusted code. Tests can read local files. Network access is restricted. The Harness sandbox stays on. It permits writes to the test copy and SwiftPM temporary replacement folders. The nested SwiftPM sandbox is off. Running again clears previous results and reviews." = "Запускайте только доверенный код. Тесты могут читать локальные файлы. Сеть ограничена. Песочница Harness разрешает запись в тестовую копию и временные папки SwiftPM. Вложенная песочница SwiftPM выключена. Повторный запуск сбросит результаты и ревью.";
 "Run only trusted code. Tests can read local files. Network access is restricted. Writes are restricted to a disposable copy. Running again clears previous results and reviews." = "Запускайте только доверенный код. Тесты могут читать локальные файлы. Сеть ограничена. Запись разрешена в одноразовую копию. Повторный запуск сбросит результаты и ревью.";
 "Running " = "Запуск: ";
-"Runs in a clean copy with your installed packages, without network. Leave it empty to skip checks. Remembered for this project." = "Запускается в чистой копии с вашими установленными пакетами, без сети. Оставьте поле пустым, чтобы не проверять. Запоминается для этого проекта.";
 "STEP %lld OF %lld   /   " = "ШАГ %lld ИЗ %lld   /   ";
 "Sample data. Changes last only until you quit." = "Пример данных. Изменения действуют до выхода.";
 "Sample data. Tasks do not start in the demo." = "Это пример. В демо задачи не запускаются.";
@@ -760,6 +765,7 @@
 "Subscription settings…" = "Настройки подписки…";
 "Subscriptions and credentials stay in Keychain. Refresh and import use the current network; a paused network lock blocks these requests." = "Подписки и данные входа хранятся в Связке ключей. Обновление и импорт используют текущую сеть. Пауза с блокировкой запрещает эти запросы.";
 "Suggest related domains" = "Предлагать связанные домены";
+"Suggestions come from the last commit. A custom command is saved for this project. Clear the field to skip checks. Checks run offline using installed packages." = "Подсказки взяты из последнего коммита. Своя команда запомнится для проекта. Очистите поле, чтобы пропустить проверку. Проверки работают без сети с установленными пакетами.";
 "Summarize what you verified and what needs to change." = "Кратко опишите, что проверили и что нужно изменить.";
 "Switch server" = "Сменить сервер";
 "Switch servers automatically on failures" = "Автоматически менять сервер при сбоях";
@@ -803,7 +809,6 @@
 "The check ran out of time" = "Проверка не уложилась во время";
 "The combined request exceeds 64 KB. Skip the second opinion." = "Запрос превышает 64 КБ. Пропустите второе мнение.";
 "The command that shows whether the change works" = "Команда, которая покажет, работает ли результат";
-"The copy starts from your last commit. Uncommitted files here: %lld. They stay as they are, and the agent does not see them." = "Копия делается с последнего коммита. Незакоммиченных файлов: %lld. Они не изменятся, и агент их не увидит.";
 "The destination has local changes. Commit or stash them yourself, then retry." = "Есть локальные изменения. Сохраните их в коммите или отложите через git stash и попробуйте снова.";
 "The project is on another branch now. Switch back, or save the result as a branch." = "Проект сейчас на другой ветке. Вернитесь на прежнюю или сохраните результат веткой.";
 "The project's check fails after this change" = "После изменений проверка проекта падает";
@@ -917,7 +922,6 @@
 "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server." = "Ваши локальные TCP-порты и порты на всех интерфейсах. Запросы не отправляются. Открывайте только знакомые веб-серверы.";
 "Your decision" = "Ваше решение";
 "Your decision can complete this AI review." = "Ваше решение может завершить этот шаг ревью.";
-"Your folder and current branch did not change. To open it:" = "Ваша папка и текущая ветка не изменились. Чтобы открыть:";
 "Your result" = "Ваш результат";
 "Your tasks will be listed here. You can close this window, they keep running." = "Здесь будет список задач. Окно можно закрыть, они продолжат работать.";
 "Your turn" = "Ваш ход";

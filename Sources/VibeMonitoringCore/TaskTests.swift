@@ -6,28 +6,29 @@ public enum TaskTests {
     /// SwiftPM's own sandbox cannot nest inside ours, and its native builder works under the outer policy.
     public static let swift = "swift test -j 2 --disable-automatic-resolution --build-system native --disable-sandbox"
 
-    /// Commands that fit the project, the best guess first.
-    public static func detect(in folder: String) -> [String] {
-        let fm = FileManager.default
-        let names = Set((try? fm.contentsOfDirectory(atPath: folder)) ?? [])
+    static let markers = ["package.json", "Package.swift", "scripts/test.sh", "test.sh", "gradlew",
+                          "pom.xml", "pytest.ini", "pyproject.toml", "Cargo.toml", "go.mod", "Makefile"]
+
+    /// Only paths and contents from the same commit, never a mixture with the working directory.
+    static func commands(names: Set<String>, package: String?, makefile: String?) -> [String] {
         var commands: [String] = []
-        if names.contains("package.json") { commands += packageScripts(folder + "/package.json") }
+        if let package { commands += packageScripts(package) }
         if names.contains("Package.swift") { commands.append(swift) }
-        if fm.fileExists(atPath: folder + "/scripts/test.sh") { commands.append("sh scripts/test.sh") }
+        if names.contains("scripts/test.sh") { commands.append("sh scripts/test.sh") }
         if names.contains("test.sh") { commands.append("sh test.sh") }
         if names.contains("gradlew") { commands.append("sh gradlew test --offline --max-workers=2") }
         if names.contains("pom.xml") { commands.append("mvn -o test") }
         if names.contains("pytest.ini") || names.contains("pyproject.toml") { commands.append("python3 -m pytest") }
         if names.contains("Cargo.toml") { commands.append("cargo test --offline -j 2") }
         if names.contains("go.mod") { commands.append("go test -p 2 ./...") }
-        if let makefile = try? String(contentsOfFile: folder + "/Makefile", encoding: .utf8),
+        if let makefile,
            makefile.split(separator: "\n").contains(where: { $0.hasPrefix("test:") }) { commands.append("make -j 2 test") }
         return commands
     }
 
     /// `npm run` also works for pnpm and yarn projects: it only starts a script with the local binaries on PATH.
-    private static func packageScripts(_ path: String) -> [String] {
-        guard let data = LocalTools.read(path), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    private static func packageScripts(_ contents: String) -> [String] {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(contents.utf8)) as? [String: Any],
               let scripts = object["scripts"] as? [String: String] else { return [] }
         let real = scripts.filter { !$0.value.contains("no test specified") }
         return ["test", "test:unit", "typecheck", "type-check", "tsc", "lint", "build"].filter { real[$0] != nil }

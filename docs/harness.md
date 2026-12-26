@@ -10,7 +10,7 @@ Start one from **New task** in the panel, the dashboard, a project or a product,
 2. Close the window if you like. Two tasks run at a time and others wait. Results appear in the panel, in the menu bar count and, with notifications on, as a notification that names only the project.
 3. Read what the agent did, the check, the review and the change. Then choose:
    - **Put into my folder**: ordinary uncommitted edits. Other uncommitted files stay as they are. It refuses when you changed the same files, switched branches, or a merge is in progress.
-   - **Save as a branch**: one commit on a new `agent/…` branch with your Git identity. The folder, index and current branch do not change, so this works with any local work.
+   - **Save as a branch**: one commit on a new `agent/…` branch with your Git identity. The folder, index and current branch stay as they were. Copy the displayed `git show` command to inspect the result without switching branches.
    - **Send back**: say what to change. The agent continues from its earlier edits.
 
 Nothing is pushed. A task never advances a pipeline step.
@@ -25,7 +25,7 @@ Nothing is pushed. A task never advances a pipeline step.
 
 ## The check
 
-The first match is used: a `test`, `typecheck`, `lint` or `build` script in `package.json`, Swift, `scripts/test.sh`, `test.sh`, Gradle, Maven, pytest, Cargo, Go or a `test` target in a Makefile. Click it to change it; your choice is remembered per project. An empty command skips checks. Arguments are split at spaces, so put complex commands into a script.
+The app looks for checks in the last commit. Staged and untracked scripts are excluded because they are absent from the task copy. The first match is used: a `test`, `typecheck`, `lint` or `build` script in `package.json`, Swift, `scripts/test.sh`, `test.sh`, Gradle, Maven, pytest, Cargo, Go or a `test` target in a Makefile. Click it to change it; your choice is remembered per project. An empty command skips checks. **Detect from last commit** clears the override for this project. Arguments are split at spaces, so put complex commands into a script.
 
 It runs in a clean copy without network access and can write only there. It can read local files, so run tasks only in projects you trust. Node comes from `.nvmrc`, then nvm's default, then the newest installed version. Installed `node_modules` are linked read-only, tool caches go to the copy, and packages of the same workspace use the edited code. A `.venv` is found too. Swift packages with remote dependencies, untracked `.env` files and generated code are not available there. The limit is 10 minutes.
 

@@ -103,7 +103,7 @@ private struct TaskForm: View {
     }
 
     @State private var folders: [String] = []
-    private var command: String { board.draft.command ?? project?.checks.first ?? "" }
+    private var command: String { (board.draft.command ?? project?.checks.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
     private var tooLong: Bool { board.draft.goal.utf8.count > 8000 }
     private var canStart: Bool {
         project != nil && !store.isDemo && !tooLong && vpn.mayPollServices && agents.contains(board.agent)
@@ -197,12 +197,18 @@ private struct TaskForm: View {
             .popover(isPresented: $editingCheck, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("How to check the result").font(.headline)
-                    TextField("Command, for example npm test", text: Binding(get: { command }, set: { board.draft.command = $0 }))
+                    TextField("Command, for example npm test", text: Binding(get: { board.draft.command ?? command }, set: { board.draft.command = $0 }))
                         .textFieldStyle(.roundedBorder).font(.body.monospaced())
+                    Button {
+                        board.useAutomaticCheck()
+                        editingCheck = false
+                    } label: {
+                        Label("Detect from last commit", systemImage: board.draft.command == nil ? "checkmark.circle.fill" : "arrow.clockwise")
+                    }.buttonStyle(.link)
                     ForEach(project?.checks ?? [], id: \.self) { item in
-                        Button(TaskCommand.short(item)) { board.draft.command = item }.buttonStyle(.link)
+                        Button(TaskCommand.short(item)) { board.draft.command = item; editingCheck = false }.buttonStyle(.link)
                     }
-                    Text("Runs in a clean copy with your installed packages, without network. Leave it empty to skip checks. Remembered for this project.")
+                    Text("Suggestions come from the last commit. A custom command is saved for this project. Clear the field to skip checks. Checks run offline using installed packages.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(16).frame(width: 360)
             }
@@ -217,9 +223,12 @@ private struct TaskForm: View {
                 Text("This folder is not a Git project with a commit on a branch, so a copy cannot be made.").foregroundStyle(Color.attention)
             }
             if let project, project.uncommitted > 0 {
-                Text("The copy starts from your last commit. Uncommitted files here: \(project.uncommitted). They stay as they are, and the agent does not see them.")
+                Text("Git reports \(project.uncommitted) pending entries. The agent starts from the last commit and cannot see these edits.")
             }
-            if project != nil, command.isEmpty { Text("No test command was found. Without one the result is only reviewed, not run.") }
+            if project != nil, command.isEmpty {
+                if board.draft.command == nil { Text("No test command was found. Without one the result is only reviewed, not run.") }
+                else { Text("Checks are turned off for this project. The agent will only review the changes.") }
+            }
             if tooLong { Text("Shorten the task to 8 KB.").foregroundStyle(Color.attention) }
             if !store.isDemo, !vpn.mayPollServices { Text("Network settings have paused agent requests.").foregroundStyle(Color.attention) }
         }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -271,6 +280,7 @@ private struct TaskDetail: View {
     @State private var feedback = ""
     @State private var removing = false
     @State private var applying = false
+    @State private var expandedGoal = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -310,7 +320,13 @@ private struct TaskDetail: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(verbatim: task.goal).font(.system(size: 18, weight: .semibold)).lineLimit(5).textSelection(.enabled).help(task.goal)
+                Text(verbatim: task.goal).font(.system(size: 18, weight: .semibold))
+                    .lineLimit(expandedGoal ? nil : 3).textSelection(.enabled)
+                if task.goal.count > 90 || task.goal.contains("\n") {
+                    Button { expandedGoal.toggle() } label: {
+                        if expandedGoal { Text("Collapse task") } else { Text("Read full task") }
+                    }.buttonStyle(.link).font(.callout)
+                }
                 Text(verbatim: [task.project, task.sourceBranch, task.agent.rawValue].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
             }
             Spacer()
@@ -443,9 +459,9 @@ private struct TaskDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             if let branch = task.savedBranch {
                 Label("Saved as a branch with one commit", systemImage: "arrow.triangle.branch").font(.headline).foregroundStyle(Color.good)
-                Text("Your folder and current branch did not change. To open it:").foregroundStyle(.secondary)
+                Text("Inspect the commit from your project folder without switching branches.").foregroundStyle(.secondary)
                 HStack {
-                    let command = "git switch " + branch
+                    let command = "git show " + branch + " --"
                     Text(verbatim: command).font(.callout.monospaced()).textSelection(.enabled)
                     Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command, forType: .string) } label: { Image(systemName: "doc.on.doc") }
                         .buttonStyle(.borderless).accessibilityLabel("Copy command")

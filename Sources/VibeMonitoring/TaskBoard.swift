@@ -63,6 +63,14 @@ final class TaskBoard: ObservableObject {
         (UserDefaults.standard.dictionary(forKey: "taskCommands") as? [String: String])?[folder]
     }
 
+    func useAutomaticCheck() {
+        draft.command = nil
+        guard remembers else { return }
+        var commands = UserDefaults.standard.dictionary(forKey: "taskCommands") as? [String: String] ?? [:]
+        commands.removeValue(forKey: draft.folder)
+        UserDefaults.standard.set(commands, forKey: "taskCommands")
+    }
+
     func isAllowed(_ agent: LocalAssistant) -> Bool { allowed.contains(agent.rawValue) }
 
     func allow(_ agent: LocalAssistant) {

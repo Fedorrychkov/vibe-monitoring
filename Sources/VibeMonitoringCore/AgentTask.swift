@@ -134,10 +134,9 @@ public struct TaskProject: Equatable, Sendable {
 
     /// Nil when the folder is not a Git root on a branch with a commit.
     public static func read(_ folder: String) async -> Self? {
-        guard let branch = try? await TaskWorktree.branch(of: folder) else { return nil }
+        guard let info = try? await TaskWorktree.projectInfo(folder) else { return nil }
         let status = await GitRunner().run(["-C", folder, "status", "--porcelain=v1"])
-        let checks = await Task.detached(priority: .userInitiated) { TaskTests.detect(in: folder) }.value
-        return Self(branch: branch, uncommitted: status.status == 0 ? status.output.split(separator: "\n").count : 0, checks: checks)
+        return Self(branch: info.branch, uncommitted: status.status == 0 ? status.output.split(separator: "\n").count : 0, checks: info.checks)
     }
 }
 

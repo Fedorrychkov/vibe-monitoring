@@ -205,13 +205,21 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: modules.appendingPathComponent("lib").path), ["value.txt"])
     }
 
-    func testDetectsChecksAndNodeFromNvm() throws {
+    func testDetectsChecksAndNodeFromNvm() async throws {
+        func commitChecks() async throws -> [String] {
+            try git("add", ".")
+            try git("commit", "-qm", "check configuration")
+            return try await TaskWorktree.projectInfo(source.path).checks
+        }
         try write(#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","typecheck":"tsc","start":"x"}}"#, "package.json", in: source)
-        XCTAssertEqual(TaskTests.detect(in: source.path), ["npm run typecheck", "sh test.sh"])
+        let initial = try await commitChecks()
+        XCTAssertEqual(initial, ["npm run typecheck", "sh test.sh"])
         try write(#"{"scripts":{"test":"vitest"}}"#, "package.json", in: source)
-        XCTAssertEqual(TaskTests.detect(in: source.path).first, "npm test")
+        let changed = try await commitChecks()
+        XCTAssertEqual(changed.first, "npm test")
         try write("lint:\n\ttrue\n", "Makefile", in: source)
-        XCTAssertFalse(TaskTests.detect(in: source.path).contains("make -j 2 test"))
+        let withMake = try await commitChecks()
+        XCTAssertFalse(withMake.contains("make -j 2 test"))
 
         let home = tmp.appendingPathComponent("home")
         for version in ["v18.20.8", "v22.14.0", "v9.1.0"] {
@@ -292,6 +300,21 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertEqual(first.commitMessage, "Change the name\n\nChange the name\nMore detail")
         files.remove(first.id)
         XCTAssertEqual(files.load().count, 1)
+    }
+
+    func testChecksMatchCommittedCopyEvenWithStagedAndUntrackedScripts() async throws {
+        try write(#"{"scripts":{"typecheck":"tsc --noEmit"}}"#, "package.json", in: source)
+        try FileManager.default.createDirectory(at: source.appendingPathComponent("scripts"), withIntermediateDirectories: false)
+        try write("true", "scripts/test.sh", in: source)
+        try git("add", ".")
+        try git("commit", "-qm", "add committed checks")
+        try write(#"{"scripts":{"test":"node --test"}}"#, "package.json", in: source)
+        try git("add", "package.json")
+        try git("rm", "-q", "scripts/test.sh")
+        try write("test: all", "Makefile", in: source)
+        try write("untracked", "Package.swift", in: source)
+        let info = await TaskProject.read(source.path)
+        XCTAssertEqual(info?.checks, ["npm run typecheck", "sh scripts/test.sh", "sh test.sh"])
     }
 
     func testFolderSummaryBeforeStart() async throws {

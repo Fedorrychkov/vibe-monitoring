@@ -174,6 +174,7 @@
 "Checking pool…" = "Checking pool…";
 "Checkout actions" = "Checkout actions";
 "Checkout changes · all contributors" = "Checkout changes · all contributors";
+"Checks are turned off for this project. The agent will only review the changes." = "Checks are turned off for this project. The agent will only review the changes.";
 "Checks for long gaps in journal updates and sustained resource use. Servers and builds can be intentional. No processes are stopped." = "Checks for long gaps in journal updates and sustained resource use. Servers and builds can be intentional. No processes are stopped.";
 "Checks limits every minute and pool activity every 10 seconds during a TeamClaude run with the panel open. Uses local T3 session IDs and the configured npm client for authentication. Account data stays in memory." = "Checks limits every minute and pool activity every 10 seconds during a TeamClaude run with the panel open. Uses local T3 session IDs and the configured npm client for authentication. Account data stays in memory.";
 "Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN), and the VPN engine checks its own path every 20 seconds. When traffic stops, the engine restarts in place, then the whole VPN reconnects, then servers switch if allowed. History keeps 7 days on this Mac and contains server names only, never sites." = "Checks run every 30 seconds through the VPN while protection is on (an HTTPS request to 1.1.1.1, forced through the VPN), and the VPN engine checks its own path every 20 seconds. When traffic stops, the engine restarts in place, then the whole VPN reconnects, then servers switch if allowed. History keeps 7 days on this Mac and contains server names only, never sites.";
@@ -210,6 +211,7 @@
 "Code task" = "Code task";
 "Codex home" = "Codex home";
 "Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read." = "Codex limits come from its journals. Claude Code passes 5-hour and weekly limits only to its status line, so the bridge saves that input locally and then runs your previous status line command. Disconnect restores it. Cursor usage is not available without its sign-in token, which VibeMonitoring does not read.";
+"Collapse task" = "Collapse task";
 "Command, for example npm test" = "Command, for example npm test";
 "Commits ahead of upstream" = "Commits ahead of upstream";
 "Commits behind upstream" = "Commits behind upstream";
@@ -249,6 +251,7 @@
 "Design a test" = "Design a test";
 "Destination" = "Destination";
 "Details" = "Details";
+"Detect from last commit" = "Detect from last commit";
 "Dev Center" = "Dev Center";
 "Dev Center…" = "Dev Center…";
 "Dev Doctor" = "Dev Doctor";
@@ -312,6 +315,7 @@
 "Git could not complete this operation. Check space, repository permissions and the worktree." = "Git could not complete this operation. Check space, repository permissions and the worktree.";
 "Git could not stage this patch cleanly. Inspect the destination before retrying." = "Git could not stage this patch cleanly. Inspect the destination before retrying.";
 "Git reported a write, but the result could not be verified. Inspect git diff --cached in the destination. The private copy was kept." = "Git reported a write, but the result could not be verified. Inspect git diff --cached in the destination. The private copy was kept.";
+"Git reports %lld pending entries. The agent starts from the last commit and cannot see these edits." = "Git reports %lld pending entries. The agent starts from the last commit and cannot see these edits.";
 "Git whitespace check passed · Tests have not run" = "Git whitespace check passed · Tests have not run";
 "Git whitespace warnings" = "Git whitespace warnings";
 "Git wrote to the project, but the result could not be verified. Check git status there. The private copy was kept." = "Git wrote to the project, but the result could not be verified. Check git status there. The private copy was kept.";
@@ -345,6 +349,7 @@
 "Includes the session’s full reported usage, possibly across tasks. No separate charge is inferred for this step." = "Includes the session’s full reported usage, possibly across tasks. No separate charge is inferred for this step.";
 "Insert after" = "Insert after";
 "Inspect diff" = "Inspect diff";
+"Inspect the commit from your project folder without switching branches." = "Inspect the commit from your project folder without switching branches.";
 "Install Codex or Claude Code to give tasks from here." = "Install Codex or Claude Code to give tasks from here.";
 "Install or update " = "Install or update ";
 "Install…" = "Install…";
@@ -574,6 +579,7 @@
 "Read PRs and checks via gh for this app run. Sends the repository and commit IDs to github.com while expanded." = "Read PRs and checks via gh for this app run. Sends the repository and commit IDs to github.com while expanded.";
 "Read earlier token records in this thread once. Large journals may take a while." = "Read earlier token records in this thread once. Large journals may take a while.";
 "Read full model breakdown" = "Read full model breakdown";
+"Read full task" = "Read full task";
 "Read only, except Prune, which removes git records of folders that no longer exist (after saving recovery branches for commits nothing else references). Nothing is deleted from disk. \"Looks finished\" means clean, no active session and contained in the default branch; squash merges are not detected." = "Read only, except Prune, which removes git records of folders that no longer exist (after saving recovery branches for commits nothing else references). Nothing is deleted from disk. \"Looks finished\" means clean, no active session and contained in the default branch; squash merges are not detected.";
 "Read the project and update the README so a new person can run it. Remove steps that no longer work." = "Read the project and update the README so a new person can run it. Remove steps that no longer work.";
 "Read the review" = "Read the review";
@@ -655,7 +661,6 @@
 "Run only trusted code. Tests can read local files. Network access is restricted. The Harness sandbox stays on. It permits writes to the test copy and SwiftPM temporary replacement folders. The nested SwiftPM sandbox is off. Running again clears previous results and reviews." = "Run only trusted code. Tests can read local files. Network access is restricted. The Harness sandbox stays on. It permits writes to the test copy and SwiftPM temporary replacement folders. The nested SwiftPM sandbox is off. Running again clears previous results and reviews.";
 "Run only trusted code. Tests can read local files. Network access is restricted. Writes are restricted to a disposable copy. Running again clears previous results and reviews." = "Run only trusted code. Tests can read local files. Network access is restricted. Writes are restricted to a disposable copy. Running again clears previous results and reviews.";
 "Running " = "Running ";
-"Runs in a clean copy with your installed packages, without network. Leave it empty to skip checks. Remembered for this project." = "Runs in a clean copy with your installed packages, without network. Leave it empty to skip checks. Remembered for this project.";
 "STEP %lld OF %lld   /   " = "STEP %lld OF %lld   /   ";
 "Sample data. Changes last only until you quit." = "Sample data. Changes last only until you quit.";
 "Sample data. Tasks do not start in the demo." = "Sample data. Tasks do not start in the demo.";
@@ -760,6 +765,7 @@
 "Subscription settings…" = "Subscription settings…";
 "Subscriptions and credentials stay in Keychain. Refresh and import use the current network; a paused network lock blocks these requests." = "Subscriptions and credentials stay in Keychain. Refresh and import use the current network; a paused network lock blocks these requests.";
 "Suggest related domains" = "Suggest related domains";
+"Suggestions come from the last commit. A custom command is saved for this project. Clear the field to skip checks. Checks run offline using installed packages." = "Suggestions come from the last commit. A custom command is saved for this project. Clear the field to skip checks. Checks run offline using installed packages.";
 "Summarize what you verified and what needs to change." = "Summarize what you verified and what needs to change.";
 "Switch server" = "Switch server";
 "Switch servers automatically on failures" = "Switch servers automatically on failures";
@@ -803,7 +809,6 @@
 "The check ran out of time" = "The check ran out of time";
 "The combined request exceeds 64 KB. Skip the second opinion." = "The combined request exceeds 64 KB. Skip the second opinion.";
 "The command that shows whether the change works" = "The command that shows whether the change works";
-"The copy starts from your last commit. Uncommitted files here: %lld. They stay as they are, and the agent does not see them." = "The copy starts from your last commit. Uncommitted files here: %lld. They stay as they are, and the agent does not see them.";
 "The destination has local changes. Commit or stash them yourself, then retry." = "The destination has local changes. Commit or stash them yourself, then retry.";
 "The project is on another branch now. Switch back, or save the result as a branch." = "The project is on another branch now. Switch back, or save the result as a branch.";
 "The project's check fails after this change" = "The project's check fails after this change";
@@ -917,7 +922,6 @@
 "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server." = "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server.";
 "Your decision" = "Your decision";
 "Your decision can complete this AI review." = "Your decision can complete this AI review.";
-"Your folder and current branch did not change. To open it:" = "Your folder and current branch did not change. To open it:";
 "Your result" = "Your result";
 "Your tasks will be listed here. You can close this window, they keep running." = "Your tasks will be listed here. You can close this window, they keep running.";
 "Your turn" = "Your turn";

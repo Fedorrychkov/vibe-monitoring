@@ -70,7 +70,24 @@ public struct TaskWorktree: Sendable {
         } catch { throw Failure.root }
     }
 
-    static func branch(of source: String) async throws -> String { try await origin(source).0 }
+    /// Discover checks against the snapshot used to create a task. Read only the
+    /// small set of known markers, ignoring symlinks, submodules and directories.
+    static func projectInfo(_ source: String) async throws -> (branch: String, checks: [String]) {
+        let (branch, base) = try await origin(source)
+        let listing = try await git(source, ["ls-tree", "-z", base, "--"] + TaskTests.markers)
+        let files = Set(listing.split(separator: "\0").compactMap { entry -> String? in
+            guard entry.hasPrefix("100"), let tab = entry.firstIndex(of: "\t") else { return nil }
+            return String(entry[entry.index(after: tab)...])
+        })
+        func contents(_ name: String) async -> String? {
+            guard files.contains(name) else { return nil }
+            return try? await git(source, ["cat-file", "blob", base + ":" + name], limit: 1_048_576)
+        }
+        let package = await contents("package.json")
+        let makefile = await contents("Makefile")
+        try Task.checkCancellation()
+        return (branch, TaskTests.commands(names: files, package: package, makefile: makefile))
+    }
 
     public static func create(root: URL, id: UUID = UUID(), source: String, goal: String) async throws -> Self {
         guard !goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, goal.utf8.count <= 8000 else { throw Failure.limit }
