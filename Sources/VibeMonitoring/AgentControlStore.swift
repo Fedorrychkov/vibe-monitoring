@@ -36,7 +36,6 @@ final class AgentControlStore: ObservableObject {
         didSet {
             if !localChat {
                 chat.stop()
-                tasks.disableAgents()
                 harness.stop()
                 harness.preview = nil
             }
@@ -44,7 +43,7 @@ final class AgentControlStore: ObservableObject {
     }
     let chat = ChatSession()
     let harness = HarnessSession()
-    let tasks = TaskSession()
+    let tasks: TaskBoard
     @Published var codexMessages: Bool {
         didSet { if !demo { UserDefaults.standard.set(codexMessages, forKey: "codexMessages") } }
     }
@@ -59,6 +58,7 @@ final class AgentControlStore: ObservableObject {
 
     init(demo: Bool) {
         self.demo = demo
+        tasks = TaskBoard(demo: demo)
         codexMessages = !demo && UserDefaults.standard.bool(forKey: "codexMessages")
     }
 
@@ -448,13 +448,23 @@ struct PermissionCard: View {
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     @MainActor static let shared = NotificationRouter()
     static let sessionKey = "vibeSession"
+    static let taskKey = "vibeTask"
     @MainActor static var openDashboard: () -> Void = {}
+    @MainActor static var openTasks: () -> Void = {}
+    @MainActor static var selectTask: (UUID) -> Void = { _ in }
     @MainActor static var selectSession: (String?) -> Void = { _ in }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         let identity = response.notification.request.content.userInfo[Self.sessionKey] as? String
+        let task = (response.notification.request.content.userInfo[Self.taskKey] as? String).flatMap(UUID.init)
         await MainActor.run {
+            if let task {
+                Self.selectTask(task)
+                NSApp.activate(ignoringOtherApps: true)
+                Self.openTasks()
+                return
+            }
             Self.selectSession(identity)
             NSApp.activate(ignoringOtherApps: true)
             Self.openDashboard()

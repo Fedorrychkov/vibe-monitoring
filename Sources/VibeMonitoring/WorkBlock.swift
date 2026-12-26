@@ -28,7 +28,7 @@ struct WorkBlock: View {
                 }
                 ProjectList(projects: shown, store: store, compact: compact, crowded: sections.working.count > 8, selection: selection)
                 if quiet.count > Self.quietProjects {
-                    Button(allProjects ? "Show fewer" : "Show \(quiet.count - Self.quietProjects) more projects") { allProjects.toggle() }
+                    Button(allProjects ? LocalizedStringKey("Show fewer") : LocalizedStringKey("Show \(quiet.count - Self.quietProjects) more projects")) { allProjects.toggle() }
                         .buttonStyle(.borderless).font(.caption)
                 }
             }
@@ -53,7 +53,7 @@ struct WorkBar: View {
             }
             let new = results
             if !new.isEmpty {
-                Button(new.count == 1 ? "Mark 1 result as seen" : "Mark \(new.count) results as seen") { store.markSeen(new.map(\.session)) }
+                Button("Mark \(new.count) as seen") { store.markSeen(new.map(\.session)) }
                     .help("They stay in the list. A session is new again when its agent finishes another turn.")
             }
             Spacer(minLength: 0)
@@ -219,7 +219,11 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
         let rows = current?.rows.filter { visible.contains($0.id) } ?? sections.all
         WorkBar(store: store, sections: sections, results: rows.filter(\.isNew)) { SettingsTab.panel.open(openWindow) }
         if let current {
-            Text(current.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+            HStack {
+                Text(current.title).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+                Spacer()
+                if let path = current.path, store.isDemo || FileManager.default.fileExists(atPath: path + "/.git") { NewTaskButton(store: store, folder: path).controlSize(.small) }
+            }
             ProjectBranches(project: current, store: store, github: github)
         }
         let review = rows.filter { !($0.phase == .attention || $0.isCheck || $0.phase == .running) }
@@ -258,7 +262,7 @@ struct WideDashboard<Cards: View, Blocks: View>: View {
                            selected: selection == row.id)
             }
             if rows.count > limit {
-                Button(all ? "Show fewer" : "Show \(rows.count - limit) more") { longLanes.formSymmetricDifference([title]) }
+                Button(all ? LocalizedStringKey("Show fewer") : LocalizedStringKey("Show \(rows.count - limit) more")) { longLanes.formSymmetricDifference([title]) }
                     .buttonStyle(.borderless).font(.caption)
             }
         }

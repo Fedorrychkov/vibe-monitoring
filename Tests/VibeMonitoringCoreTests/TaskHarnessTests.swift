@@ -6,21 +6,11 @@ final class TaskHarnessTests: XCTestCase {
     var source: URL { tmp.appendingPathComponent("original") }
     var file: URL { source.appendingPathComponent("name.txt") }
     var root: URL { tmp.appendingPathComponent("jobs") }
-    var book = ProductBook(name: "Profile")
-    let patch = """
-    diff --git a/name.txt b/name.txt
-    --- a/name.txt
-    +++ b/name.txt
-    @@ -1 +1 @@
-    -before
-    +after
-    """
     override func setUpWithError() throws {
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        book.folders = [source.path]
         try git("init", "-q")
         try "before\n".write(to: file, atomically: true, encoding: .utf8)
-        try "grep -qx after name.txt || exit 1\necho passed\n".write(to: source.appendingPathComponent("test.sh"), atomically: true, encoding: .utf8)
+        try "grep -q before name.txt && exit 0\ngrep -qx after name.txt || exit 1\necho passed\n".write(to: source.appendingPathComponent("test.sh"), atomically: true, encoding: .utf8)
         try git("add", ".")
         try git("commit", "-qm", "start")
     }
@@ -40,196 +30,277 @@ final class TaskHarnessTests: XCTestCase {
     }
 
     private func start() async throws -> TaskHarness {
-        let work = try await TaskWorktree.create(root: root, product: book.id, source: source.path, goal: "Change the name")
-        return try await TaskHarness(work: work)
+        try await TaskHarness(work: TaskWorktree.create(root: root, source: source.path, goal: "Change the name"))
     }
-    private func reviewed() async throws -> TaskHarness {
+    private func write(_ text: String, _ name: String = "name.txt", in folder: URL) throws {
+        try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    private func edited(_ text: String = "after\n", _ name: String = "name.txt") async throws -> TaskHarness {
         var task = try await start()
-        try await task.implement(patch, paths: ["name.txt"])
-        try await task.check(command: "sh test.sh", product: book)
-        XCTAssertTrue(task.test?.passed == true, task.test?.log ?? "")
-        let request = try XCTUnwrap(task.review?.request)
-        try await task.recordReview("Checked", agent: .claude, request: request)
+        let result = try await task.work.edit(previous: nil) { folder in
+            try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            return ""
+        }
+        task.adopt(result.0)
         return task
     }
-
-    func testIsolatedThroughReviewAndExplicitAcceptance() async throws {
-        let list = try git("worktree", "list")
-        var task = try await start()
-        let prompt = try await task.work.request(paths: ["name.txt"], feedback: "")
-        XCTAssertTrue(prompt.contains("before"))
-        XCTAssertFalse(prompt.contains("grep"))
-        try await task.implement(patch, paths: ["name.txt"])
-        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
-        XCTAssertEqual(try git("worktree", "list"), list)
-        do { _ = try await task.accept(product: book, decision: "Go"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .gate) }
-        try await task.check(command: "sh test.sh", product: book)
-        XCTAssertEqual(task.test?.log, "passed\n")
-        XCTAssertFalse(task.ready)
-        let request = try XCTUnwrap(task.review?.request)
-        XCTAssertTrue(request.contains("+after"))
-        try await task.recordReview("Looks good", agent: .codex, request: request)
-        XCTAssertTrue(task.ready)
-        let restored = try await TaskHarness(work: TaskWorktree.resume(root: root, product: book.id))
-        XCTAssertEqual(restored.changes, task.changes)
-        XCTAssertFalse(restored.ready)
-        XCTAssertEqual(try String(contentsOf: file), "before\n")
-        let note = try await task.accept(product: book, decision: "Name verified")
-        XCTAssertEqual(note.text, "Name verified")
-        XCTAssertEqual(try git("show", ":name.txt"), "after\n")
-        XCTAssertEqual(try git("show", "HEAD:name.txt"), "before\n")
-        try task.work.discard()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: task.work.directory.path))
-        XCTAssertEqual(try String(contentsOf: file), "after\n")
+    private func failure(_ action: () async throws -> Void) async -> TaskWorktree.Failure? {
+        do { try await action(); return nil } catch { return error as? TaskWorktree.Failure }
     }
 
-    func testRejectsUnexpectedPathsAndLinksThenAddsTextFile() async throws {
-        var task = try await start()
-        let addition = """
-        diff --git a/other.txt b/other.txt
-        new file mode 100644
-        --- /dev/null
-        +++ b/other.txt
-        @@ -0,0 +1 @@
-        +value
-        """
-        for invalid in [patch, "No diff", addition.replacingOccurrences(of: "100644", with: "120000")] {
-            do { try await task.implement(invalid, paths: ["other.txt"]); XCTFail() }
-            catch { XCTAssertEqual(error as? TaskWorktree.Failure, .patch) }
-            try await task.work.verify(nil)
+    func testPrivateCopyLeavesTheProjectAloneUntilApplied() async throws {
+        let list = try git("worktree", "list")
+        var task = try await edited()
+        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+        XCTAssertEqual(try git("worktree", "list"), list)
+        try await task.check(command: "sh test.sh")
+        XCTAssertEqual(task.test?.log, "passed\n")
+        XCTAssertEqual(task.test?.outcome, .passed)
+        let restored = try await TaskHarness(work: TaskWorktree.resume(root: root, id: task.work.id))
+        XCTAssertEqual(restored.changes, task.changes)
+        XCTAssertNil(restored.test)
+        try await task.work.apply(XCTUnwrap(task.changes))
+        XCTAssertEqual(try String(contentsOf: file), "after\n")
+        XCTAssertTrue(try git("diff", "--cached").isEmpty)
+        try task.work.discard()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: task.work.directory.path))
+    }
+
+    func testApplyKeepsOtherUncommittedWorkAndRefusesTheSameFile() async throws {
+        let task = try await edited(), changes = try XCTUnwrap(task.changes)
+        try write("mine\n", "notes.txt", in: source)
+        try write("echo changed\n", "test.sh", in: source)
+        try git("add", "test.sh")
+        try write("human\n", in: source)
+        var problem = await failure { try await task.work.apply(changes) }
+        XCTAssertEqual(problem, .overlap)
+        XCTAssertEqual(try String(contentsOf: file), "human\n")
+        try write("before\n", in: source)
+        try await task.work.apply(changes)
+        XCTAssertEqual(try String(contentsOf: file), "after\n")
+        XCTAssertEqual(try String(contentsOf: source.appendingPathComponent("notes.txt")), "mine\n")
+        XCTAssertEqual(try git("diff", "--cached", "--name-only"), "test.sh\n")
+        problem = await failure { try await task.work.apply(changes) }
+        XCTAssertEqual(problem, .overlap)
+    }
+
+    func testApplyAfterUnrelatedCommitAndNotOnAnotherBranch() async throws {
+        let task = try await edited(), changes = try XCTUnwrap(task.changes)
+        try git("checkout", "-qb", "another")
+        let problem = await failure { try await task.work.apply(changes) }
+        XCTAssertEqual(problem, .branch)
+        XCTAssertEqual(try String(contentsOf: file), "before\n")
+        try git("checkout", "-q", task.work.branch)
+        try write("new\n", "other.txt", in: source)
+        try git("add", "."); try git("commit", "-qm", "unrelated")
+        try await task.work.apply(changes)
+        XCTAssertEqual(try git("status", "--porcelain"), " M name.txt\n")
+    }
+
+    func testBranchWorksWithAnyLocalWorkAndNeverMovesAnExistingOne() async throws {
+        let task = try await edited(), changes = try XCTUnwrap(task.changes)
+        try write("human\n", in: source)
+        try git("add", "name.txt")
+        let head = try git("rev-parse", "HEAD"), status = try git("status", "--porcelain")
+        let name = try await task.work.saveBranch(changes, message: "Change the name")
+        XCTAssertEqual(name, "agent/change-the-name")
+        XCTAssertEqual(try git("show", name + ":name.txt"), "after\n")
+        XCTAssertEqual(try git("rev-parse", name + "~1"), head)
+        XCTAssertEqual(try git("log", "-1", "--format=%s", name), "Change the name\n")
+        XCTAssertEqual(try git("status", "--porcelain"), status)
+        XCTAssertEqual(try git("rev-parse", "HEAD"), head)
+        let first = try git("rev-parse", name)
+        let second = try await task.work.saveBranch(changes, message: "Again")
+        XCTAssertEqual(second, name + "-2")
+        XCTAssertEqual(try git("rev-parse", name), first)
+    }
+
+    func testBranchNames() {
+        XCTAssertEqual(TaskWorktree.slug("Почини фильтр: проекты пропадают"), "pocini-filtr-proekty-propadaut")
+        XCTAssertEqual(TaskWorktree.slug("Fix user's login (again)!"), "fix-users-login-again")
+        XCTAssertEqual(TaskWorktree.slug("../.. ~^:"), "task")
+        XCTAssertLessThanOrEqual(TaskWorktree.slug(String(repeating: "word ", count: 50)).count, 40)
+    }
+
+    func testLinksAndSubmodulesAreRejected() async throws {
+        let task = try await start()
+        let problem = await failure {
+            _ = try await task.work.edit(previous: nil) { folder in
+                try FileManager.default.createSymbolicLink(atPath: folder.appendingPathComponent("link").path, withDestinationPath: "/etc/hosts")
+                return ""
+            }
         }
-        try await task.implement(addition, paths: ["other.txt"])
-        try await task.implement(patch, paths: ["name.txt"])
-        XCTAssertTrue(task.changes?.patch.contains("+value") == true)
-        XCTAssertTrue(task.changes?.patch.contains("+after") == true)
+        XCTAssertEqual(problem, .patch)
+        try await task.work.verify(nil)
         XCTAssertFalse(TaskWorktree.allowed("../file"))
         XCTAssertFalse(TaskWorktree.allowed("sub/.GiT/config"))
     }
 
-    func testDirtyBranchAndStalePatchCannotBeAccepted() async throws {
-        let task = try await reviewed()
-        try "human\n".write(to: file, atomically: true, encoding: .utf8)
-        do { _ = try await task.accept(product: book, decision: "Reviewed"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .dirty) }
-        XCTAssertEqual(try String(contentsOf: file), "human\n")
-        try "before\n".write(to: file, atomically: true, encoding: .utf8)
-        try git("checkout", "-qb", "another")
-        do { _ = try await task.accept(product: book, decision: "Reviewed"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .stale) }
-        try git("checkout", "-q", task.work.branch)
-        try "changed\n".write(to: task.work.checkout.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
-        do { _ = try await task.accept(product: book, decision: "Reviewed"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .stale) }
-        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+    func testChecksReportWhyTheyDidNotPass() async throws {
+        var task = try await edited()
+        try await task.check(command: "grep missing name.txt")
+        XCTAssertEqual(task.test?.outcome, .failed)
+        try await task.check(command: "sleep 5", timeout: 0.1)
+        XCTAssertEqual(task.test?.outcome, .timedOut)
+        try await task.check(command: "no-such-tool-here")
+        XCTAssertEqual(task.test?.outcome, .blocked)
     }
 
-    func testFailureTimeoutAndRetryInvalidateReview() async throws {
-        var task = try await reviewed()
-        try await task.check(command: "grep missing name.txt", product: book)
-        XCTAssertEqual(task.test?.status, 1)
-        XCTAssertFalse(task.ready)
-        XCTAssertNil(task.review)
-        try await task.check(command: "sleep 5", product: book, timeout: 0.1)
-        XCTAssertNil(task.test?.status)
-        try await task.check(command: "sh test.sh", product: book)
-        XCTAssertNotNil(task.review)
-        try await task.implement(patch.replacingOccurrences(of: "-before", with: "-after").replacingOccurrences(of: "+after", with: "+fixed"), paths: ["name.txt"])
-        XCTAssertNil(task.test)
-        XCTAssertNil(task.review)
+    func testAnOldFailureIsNotBlamedOnTheChange() async throws {
+        var task = try await edited()
+        try await task.check(command: "grep missing name.txt")
+        try await task.compareWithBase()
+        XCTAssertEqual(task.test?.outcome, .failedBefore)
+        try await task.check(command: "grep before name.txt")
+        try await task.compareWithBase()
+        XCTAssertEqual(task.test?.outcome, .failed)
     }
 
     func testPipedDiffUsesOnlyPrivateScratchAndPreservesExitStatus() async throws {
-        let script = source.appendingPathComponent("test.sh")
-        try "printf '%s\\n' \"$1\" | diff -u - name.txt\n".write(to: script, atomically: true, encoding: .utf8)
+        try write("printf '%s\\n' \"$1\" | diff -u - name.txt\n", "test.sh", in: source)
         try git("commit", "-qam", "stdin regression")
-        var task = try await start()
-        try await task.implement(patch, paths: ["name.txt"])
-        try await task.check(command: "sh test.sh after", product: book)
+        var task = try await edited()
+        try await task.check(command: "sh test.sh after")
         XCTAssertEqual(task.test?.status, 0, task.test?.log ?? "")
-        try await task.check(command: "sh test.sh before", product: book)
+        try await task.check(command: "sh test.sh before")
         XCTAssertEqual(task.test?.status, 1, task.test?.log ?? "")
         XCTAssertTrue(task.test?.log.contains("+after") == true)
     }
 
-    func testChecksCannotWriteToDestinationOrPersistBuildOutput() async throws {
-        var task = try await start()
-        try await task.implement(patch, paths: ["name.txt"])
-        try await task.check(command: "touch generated", product: book)
+    func testChecksCannotWriteOutsideOrPersistBuildOutput() async throws {
+        var task = try await edited()
+        try await task.check(command: "touch generated")
         XCTAssertTrue(task.test?.passed == true, task.test?.log ?? "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: task.work.checkout.appendingPathComponent("generated").path))
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: target) }
-        try await task.check(command: "touch \(target.path)", product: book)
-        XCTAssertFalse(task.test?.passed == true)
+        try await task.check(command: "touch \(target.path)")
+        XCTAssertEqual(task.test?.outcome, .blocked)
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
     }
 
-    func testWrongProductAndMovedHeadBlockStaging() async throws {
-        let task = try await reviewed()
-        var other = ProductBook(name: "Other")
-        other.folders = book.folders
-        do { _ = try await task.accept(product: other, decision: "Go"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .gate) }
-        try git("commit", "--allow-empty", "-qm", "changed head")
-        do { _ = try await task.accept(product: book, decision: "Go"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .stale) }
-        XCTAssertEqual(try String(contentsOf: file), "before\n")
+    /// Installed packages are used read-only, tool caches land in the copy, workspace packages use the edited code.
+    func testInstalledPackagesWithoutTouchingThem() async throws {
+        let fm = FileManager.default, modules = source.appendingPathComponent("node_modules")
+        try fm.createDirectory(at: modules.appendingPathComponent("lib"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: modules.appendingPathComponent("@own"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: source.appendingPathComponent("packages/core"), withIntermediateDirectories: true)
+        try write("library\n", "lib/value.txt", in: modules)
+        try write("before\n", "packages/core/value.txt", in: source)
+        try fm.createSymbolicLink(atPath: modules.appendingPathComponent("@own/core").path, withDestinationPath: "../../packages/core")
+        try write("{}", "package.json", in: source)
+        try write("node_modules\n", ".gitignore", in: source)
+        try write("""
+            grep -q library node_modules/lib/value.txt || exit 3
+            grep -q after node_modules/@own/core/value.txt || exit 4
+            mkdir node_modules/.vite || exit 5
+            touch node_modules/lib/new 2>/dev/null && exit 6
+            exit 0
+            """, "test.sh", in: source)
+        try git("add", "."); try git("commit", "-qm", "packages")
+        var task = try await edited("after\n", "packages/core/value.txt")
+        try await task.check(command: "sh test.sh")
+        XCTAssertEqual(task.test?.status, 0, task.test?.log ?? "")
+        XCTAssertEqual(Set(try fm.contentsOfDirectory(atPath: modules.path)), ["lib", "@own"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: modules.appendingPathComponent("lib").path), ["value.txt"])
     }
 
-    func testIgnoredDestinationCollisionDoesNotReplaceUserFile() async throws {
-        try "extra.txt\n".write(to: source.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
-        try git("add", ".gitignore")
-        try git("commit", "-qm", "ignore")
+    func testDetectsChecksAndNodeFromNvm() throws {
+        try write(#"{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","typecheck":"tsc","start":"x"}}"#, "package.json", in: source)
+        XCTAssertEqual(TaskTests.detect(in: source.path), ["npm run typecheck", "sh test.sh"])
+        try write(#"{"scripts":{"test":"vitest"}}"#, "package.json", in: source)
+        XCTAssertEqual(TaskTests.detect(in: source.path).first, "npm test")
+        try write("lint:\n\ttrue\n", "Makefile", in: source)
+        XCTAssertFalse(TaskTests.detect(in: source.path).contains("make -j 2 test"))
+
+        let home = tmp.appendingPathComponent("home")
+        for version in ["v18.20.8", "v22.14.0", "v9.1.0"] {
+            let bin = home.appendingPathComponent(".nvm/versions/node/\(version)/bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            XCTAssertTrue(FileManager.default.createFile(atPath: bin.appendingPathComponent("node").path, contents: nil, attributes: [.posixPermissions: 0o755]))
+        }
+        XCTAssertTrue(TaskTests.nodeFolder(for: source.path, home: home)?.contains("v22.14.0") == true)
+        try write("18\n", ".nvmrc", in: source)
+        XCTAssertTrue(TaskTests.searchPath(for: source.path, home: home).hasPrefix(home.path + "/.nvm/versions/node/v18.20.8/bin:"))
+        XCTAssertNil(TaskTests.nodeFolder(for: source.path, home: tmp.appendingPathComponent("nobody")))
+    }
+
+    func testNewFileDoesNotReplaceAnIgnoredOne() async throws {
+        try write("extra.txt\n", ".gitignore", in: source)
+        try git("add", "."); try git("commit", "-qm", "ignore")
         let ignored = source.appendingPathComponent("extra.txt")
-        try "private\n".write(to: ignored, atomically: true, encoding: .utf8)
         var task = try await start()
-        let addition = """
-        diff --git a/extra.txt b/extra.txt
-        new file mode 100644
-        --- /dev/null
-        +++ b/extra.txt
-        @@ -0,0 +1 @@
-        +generated
-        """
-        try await task.implement(addition, paths: ["extra.txt"])
-        try await task.check(command: "grep generated extra.txt", product: book)
-        let request = try XCTUnwrap(task.review?.request)
-        try await task.recordReview("Checked", agent: .codex, request: request)
-        do { _ = try await task.accept(product: book, decision: "Go"); XCTFail() }
-        catch { XCTAssertEqual(error as? TaskWorktree.Failure, .conflict) }
+        let result = try await task.work.edit(previous: nil) { folder in
+            try "".write(to: folder.appendingPathComponent(".gitignore"), atomically: true, encoding: .utf8)
+            try "generated\n".write(to: folder.appendingPathComponent("extra.txt"), atomically: true, encoding: .utf8)
+            return ""
+        }
+        task.adopt(result.0)
+        try "private\n".write(to: ignored, atomically: true, encoding: .utf8)
+        let work = task.work
+        let problem = await failure { try await work.apply(result.0) }
+        XCTAssertEqual(problem, .conflict)
         XCTAssertEqual(try String(contentsOf: ignored), "private\n")
         XCTAssertTrue(try git("status", "--porcelain").isEmpty)
     }
 
-    func testCancellationLeavesNoReviewAndCanRetry() async throws {
-        var task = try await start()
-        try await task.implement(patch, paths: ["name.txt"])
-        let draft = task, product = book
+    func testCancellationLeavesNoResultAndCanRetry() async throws {
+        var task = try await edited()
+        let draft = task
         let job = Task {
             var run = draft
-            try await run.check(command: "sleep 20", product: product)
+            try await run.check(command: "sleep 20")
         }
         try await Task.sleep(nanoseconds: 700_000_000)
         job.cancel()
         do { try await job.value; XCTFail() } catch is CancellationError {}
-        try await task.check(command: "sh test.sh", product: book)
+        try await task.check(command: "sh test.sh")
         XCTAssertTrue(task.test?.passed == true)
-        XCTAssertFalse(task.ready)
     }
 
-    func testPrivateWorktreeFromLinkedCheckoutAndStaleDiscard() async throws {
+    func testTwoTasksInOneProjectAndCleanup() async throws {
         let linked = tmp.appendingPathComponent("linked")
         try git("worktree", "add", "-qb", "feature", linked.path)
-        let run = try await TaskWorktree.create(root: root, product: book.id, source: linked.path, goal: "Change label")
+        let run = try await TaskWorktree.create(root: root, source: linked.path, goal: "Change label")
         XCTAssertEqual(run.branch, "feature")
         let before = try git("worktree", "list")
+        let next = try await TaskWorktree.create(root: root, source: linked.path, goal: "New task")
+        let leftover = next.directory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: false)
         try run.discard()
-        let next = try await TaskWorktree.create(root: root, product: book.id, source: linked.path, goal: "New task")
         XCTAssertThrowsError(try run.discard())
+        _ = try TaskWorktree.resume(root: root, id: next.id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
         try await next.verify(nil)
         XCTAssertEqual(try git("worktree", "list"), before)
-        try next.discard()
+    }
+
+    func testRecordsSurviveRestartAndAnInterruptedRunKeepsItsEdits() async throws {
+        let files = AgentTaskFiles(root: root), task = try await edited()
+        var first = AgentTask(folder: source.path, goal: "Change the name\nMore detail", agent: .codex, command: "")
+        first.state = .running
+        first.record(.init(task: task, phase: .testing, attempt: 1, message: "No check to run", summary: "Renamed"))
+        var second = AgentTask(folder: source.path, goal: "Other", agent: .claude, command: "")
+        second.state = .running
+        try files.save(first); try files.save(second)
+        try Data("broken".utf8).write(to: root.appendingPathComponent("x.json"))
+        let loaded = files.load()
+        XCTAssertEqual(loaded.count, 2)
+        XCTAssertEqual(loaded.first { $0.id == first.id }?.state, .ready)
+        XCTAssertEqual(loaded.first { $0.id == first.id }?.summary, "Renamed")
+        XCTAssertEqual(loaded.first { $0.id == second.id }?.state, .failed)
+        XCTAssertEqual(first.commitMessage, "Change the name\n\nChange the name\nMore detail")
+        files.remove(first.id)
+        XCTAssertEqual(files.load().count, 1)
+    }
+
+    func testFolderSummaryBeforeStart() async throws {
+        try write("mine\n", "notes.txt", in: source)
+        let info = await TaskProject.read(source.path)
+        XCTAssertEqual(info?.uncommitted, 1)
+        XCTAssertEqual(info?.checks, ["sh test.sh"])
+        let none = await TaskProject.read(tmp.path)
+        XCTAssertNil(none)
     }
 
     private actor Progress {
@@ -242,7 +313,7 @@ final class TaskHarnessTests: XCTestCase {
         let task = try await start()
         let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 2)
         let history = Progress()
-        try await plan.run(task: task, product: book, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+        try await plan.run(task: task, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
             let cwd = try XCTUnwrap(directory)
             if reviewing {
                 XCTAssertTrue(input.contains("changes.diff"))
@@ -266,19 +337,20 @@ final class TaskHarnessTests: XCTestCase {
         }
         let latest = await history.task
         let result = try XCTUnwrap(latest)
-        XCTAssertTrue(result.ready)
+        XCTAssertEqual(result.test?.outcome, .passed)
+        XCTAssertEqual(result.review?.verdict, .clear)
         XCTAssertEqual(try String(contentsOf: file), "before\n")
         XCTAssertTrue(try git("status", "--porcelain").isEmpty)
         let events = await history.events
         XCTAssertEqual(events.last?.attempt, 2)
-        _ = try await result.accept(product: book, decision: "Verified")
-        XCTAssertEqual(try git("diff", "--cached", "--name-only").split(separator: "\n").count, 19)
+        try await result.work.apply(XCTUnwrap(result.changes))
+        XCTAssertEqual(try git("status", "--porcelain").split(separator: "\n").count, 19)
     }
 
     func testAutomationRepairAfterReviewAndNoImplicitAcceptance() async throws {
         let history = Progress()
         let plan = TaskAutomation(agent: .claude, command: "sh test.sh", repairs: 1)
-        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+        try await plan.run(task: start(), authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
             if reviewing {
                 return input.contains("+more coverage") ? "REVIEWED" : "REQUEST_CHANGES\nMissing test"
             }
@@ -290,34 +362,62 @@ final class TaskHarnessTests: XCTestCase {
             return "Implemented"
         }
         let events = await history.events
-        XCTAssertEqual(events.filter { $0.phase == .reviewing && $0.task.test?.passed == true && $0.task.review?.replies.isEmpty == true }.count, 2)
-        XCTAssertEqual(events.last?.task.ready, true)
+        XCTAssertEqual(events.filter { $0.phase == .reviewing && $0.task.test?.passed == true && $0.task.review == nil }.count, 2)
+        XCTAssertEqual(events.last?.task.review?.verdict, .clear)
         XCTAssertTrue(try git("status", "--porcelain").isEmpty)
     }
 
-    func testAmbiguousReviewKeepsAcceptanceLocked() async throws {
+    func testUnclearReviewKeepsTheResultWithoutAGreenSign() async throws {
         let history = Progress()
         let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 1)
-        do {
-            try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
-                if reviewing { return "Review incomplete. Unable to read patch." }
-                let folder = try XCTUnwrap(directory)
-                try "after\n".write(to: folder.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
-                return "Changed label"
-            }
-            XCTFail()
-        } catch { XCTAssertEqual(error as? TaskWorktree.Failure, .verdict) }
-        let latest = await history.task
-        XCTAssertEqual(latest?.test?.passed, true)
-        XCTAssertEqual(latest?.ready, false)
-        XCTAssertTrue(try git("status", "--porcelain").isEmpty)
+        try await plan.run(task: start(), authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
+            if reviewing { return "Review incomplete. Unable to read patch." }
+            try "after\n".write(to: XCTUnwrap(directory).appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+            return "Changed label"
+        }
+        let events = await history.events
+        XCTAssertEqual(events.last?.phase, .finished)
+        XCTAssertEqual(events.last?.task.review?.verdict, .unclear)
+        var record = AgentTask(folder: source.path, goal: "Change the name", agent: .codex, command: "sh test.sh")
+        for event in events { record.record(event) }
+        XCTAssertFalse(record.isClean)
+        XCTAssertEqual(record.summary, "Changed label")
+    }
+
+    func testWithoutACheckTheChangeIsStillReviewed() async throws {
+        let history = Progress()
+        try await TaskAutomation(agent: .claude, command: "", repairs: 2).run(task: start(), authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+            if reviewing { return "**REVIEWED**\nFine" }
+            XCTAssertTrue(input.contains("no automatic check"))
+            try "after\n".write(to: XCTUnwrap(directory).appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
+            return "Done"
+        }
+        let task = await history.task
+        XCTAssertNil(task?.test)
+        XCTAssertEqual(task?.review?.verdict, .clear)
+    }
+
+    func testSendingBackContinuesFromTheEarlierEdits() async throws {
+        let task = try await edited("after\nextra\n"), history = Progress()
+        let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 0, instructions: "Drop the extra line")
+        try await plan.run(task: task, authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
+            if reviewing { return "REVIEWED" }
+            let file = try XCTUnwrap(directory).appendingPathComponent("name.txt")
+            XCTAssertTrue(input.contains("Drop the extra line"))
+            XCTAssertEqual(try String(contentsOf: file), "after\nextra\n")
+            try "after\n".write(to: file, atomically: true, encoding: .utf8)
+            return "Dropped"
+        }
+        let result = await history.task
+        XCTAssertEqual(result?.test?.outcome, .passed)
+        XCTAssertFalse(result?.changes?.patch.contains("extra") == true)
     }
 
     func testAbortedEditingPreservesPriorSnapshot() async throws {
-        let task = try await reviewed()
+        let task = try await edited()
         let plan = TaskAutomation(agent: .team, command: "sh test.sh", repairs: 2)
         do {
-            try await plan.run(task: task, product: book, authorize: {}, update: { _ in }) { _, directory, _ in
+            try await plan.run(task: task, authorize: {}, update: { _ in }) { _, directory, _ in
                 let cwd = try XCTUnwrap(directory)
                 try "interrupted".write(to: cwd.appendingPathComponent("name.txt"), atomically: true, encoding: .utf8)
                 throw CancellationError()
@@ -328,35 +428,36 @@ final class TaskHarnessTests: XCTestCase {
         XCTAssertTrue(try git("status", "--porcelain").isEmpty)
     }
 
-    func testSandboxFailureStopsBeforeSpendingARepair() async throws {
+    /// A refused write cannot be repaired by editing code, so no attempt is spent on it.
+    func testSandboxRefusalGoesToReviewWithoutRepairs() async throws {
         let history = Progress()
         let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 2)
-        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, _ in
-            let cwd = try XCTUnwrap(directory)
+        try await plan.run(task: start(), authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
+            if reviewing { return "REVIEWED" }
             try "echo 'diff: -: Operation not permitted'\nexit 2\n".write(
-                to: cwd.appendingPathComponent("test.sh"), atomically: true, encoding: .utf8)
+                to: XCTUnwrap(directory).appendingPathComponent("test.sh"), atomically: true, encoding: .utf8)
             return "Updated"
         }
         let events = await history.events
         XCTAssertEqual(events.last?.attempt, 1)
-        XCTAssertEqual(events.last?.task.ready, false)
-        XCTAssertTrue(events.last?.message.contains("permissions") == true)
+        XCTAssertEqual(events.last?.task.test?.outcome, .blocked)
     }
 
     func testRepeatedFailureStopsAndCLIUsesRestrictedModes() async throws {
         let history = Progress()
         let plan = TaskAutomation(agent: .codex, command: "sh test.sh", repairs: 99)
         XCTAssertEqual(plan.repairs, 3)
-        try await plan.run(task: start(), product: book, authorize: {}, update: { await history.record($0) }) { _, directory, reviewing in
+        try await plan.run(task: start(), authorize: {}, update: { await history.record($0) }) { input, directory, reviewing in
             XCTAssertFalse(reviewing)
             let file = try XCTUnwrap(directory).appendingPathComponent("name.txt")
             let prior = try String(contentsOf: file)
-            try (prior + "broken\n").write(to: file, atomically: true, encoding: .utf8)
+            if input.contains("Repair") { XCTAssertTrue(prior.contains("broken")) }
+            try ((prior == "before\n" ? "" : prior) + "broken\n").write(to: file, atomically: true, encoding: .utf8)
             return "Attempt"
         }
         let events = await history.events
         XCTAssertEqual(events.last?.attempt, 2)
-        XCTAssertEqual(events.last?.task.ready, false)
+        XCTAssertEqual(events.last?.task.test?.outcome, .failed)
         XCTAssertTrue(LocalAssistant.codex.workspaceArguments(reviewing: false).contains("workspace-write"))
         XCTAssertTrue(LocalAssistant.codex.workspaceArguments(reviewing: true).contains("read-only"))
         for agent in [LocalAssistant.claude, .team] {

@@ -92,7 +92,11 @@ final class MonitorStore: ObservableObject {
         notifyOnAttention = UserDefaults.standard.bool(forKey: "notifyOnAttention")
         let disabled = Set((UserDefaults.standard.stringArray(forKey: "disabledAgents") ?? []).compactMap(AgentKind.init(rawValue:)))
         enabledAgents = Set(AgentKind.allCases).subtracting(disabled)
-        if demo { snapshot = DemoData.snapshot() }
+        if demo {
+            snapshot = DemoData.snapshot()
+            let sample = DemoData.tasks()
+            control.tasks.show(demo: sample.tasks, patches: [sample.tasks[0].id: sample.patch])
+        }
         else {
             let prefs = UserDefaults.standard
             let destination = LaunchDestination(rawValue: prefs.string(forKey: "launchDestination") ?? "") ?? .last
@@ -106,6 +110,12 @@ final class MonitorStore: ObservableObject {
             self.worktrees.manualFolders = folders
             Task { await self.worktrees.refreshIfDue(sessions: self.snapshot.sessions, force: true) }
         }.store(in: &sleepObservers)
+        // Only the counts matter outside the task window.
+        control.tasks.$tasks.map { [$0.filter(\.needsUser).count, $0.filter(\.isActive).count] }.removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &sleepObservers)
+        control.tasks.mayRun = { [weak vpn] in vpn?.mayPollServices == true }
+        control.tasks.codexHome = { [weak self] in NSString(string: self?.codexHome ?? "").expandingTildeInPath }
+        control.tasks.onFinish = { [weak self] task in self?.taskFinished(task) }
         loadObservation = load.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         quickping.canPoll = { [weak vpn] in vpn?.mayPollServices == true }
         github.canPoll = quickping.canPoll
@@ -131,6 +141,10 @@ final class MonitorStore: ObservableObject {
                 NotificationRouter.selectSession = { [weak self] identity in
                     if identity != nil { self?.tab = .work }
                     self?.focusedSession = identity.map { SessionFocus(identity: $0) }
+                }
+                NotificationRouter.selectTask = { [weak self] id in
+                    self?.workspace.developmentPage = .tasks
+                    self?.control.tasks.selected = id
                 }
                 if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = NotificationRouter.shared }
             }
@@ -364,10 +378,18 @@ final class MonitorStore: ObservableObject {
         }
     }
 
-    private func notify(_ title: String, _ body: String, id: String, session: String? = nil) async {
+    /// The project is named; the task text stays out of Notification Center.
+    private func taskFinished(_ task: AgentTask) {
+        guard notifyOnFinish || notifyOnAttention else { return }
+        let ui = AppLanguage.current
+        Task { await notify(ui.string(task.state == .ready ? "A task is ready for you" : "A task ended without a result"), task.project, id: "task-\(task.id)", task: task.id) }
+    }
+
+    private func notify(_ title: String, _ body: String, id: String, session: String? = nil, task: UUID? = nil) async {
         guard Bundle.main.bundleIdentifier != nil else { return }
         let content = UNMutableNotificationContent()
         if let session { content.userInfo[NotificationRouter.sessionKey] = session }
+        if let task { content.userInfo[NotificationRouter.taskKey] = task.uuidString }
         content.title = title
         content.body = body
         content.sound = .default

@@ -26,6 +26,11 @@ struct VibeMonitoringApp: App {
             }
             dispatchMain()
         }
+        // A real run from the terminal: --check-task FOLDER AGENT TEXT. The folder only gets a new branch.
+        if let index = CommandLine.arguments.firstIndex(of: "--check-task"), CommandLine.arguments.indices.contains(index + 3) {
+            TaskBoard.check(folder: CommandLine.arguments[index + 1], agent: CommandLine.arguments[index + 2], goal: CommandLine.arguments[index + 3])
+            RunLoop.main.run()
+        }
         if CommandLine.arguments.contains("--vpn-diagnostics") {
             let checkNetwork = CommandLine.arguments.contains("--network-check")
             DispatchQueue.global().asyncAfter(deadline: .now() + (checkNetwork ? 20 : 10)) {
@@ -74,7 +79,7 @@ struct VibeMonitoringApp: App {
                 exit(1)
             }
         }
-        for (flag, render) in [("--render-center-demo", DemoPreview.writeCenter),
+        for (flag, render) in [("--render-center-demo", DemoPreview.writeCenter), ("--render-tasks-demo", DemoPreview.writeTasks),
                                ("--render-pipeline-demo", DemoPreview.writePipeline),
                                ("--render-welcome-demo", DemoPreview.writeWelcome),
                                ("--render-upgrade-demo", DemoPreview.writeUpgrade),

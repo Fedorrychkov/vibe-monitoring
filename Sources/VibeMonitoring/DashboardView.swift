@@ -605,7 +605,7 @@ struct SessionRow: View {
                 parts.append(session.activeSubagentCount == 1 ? ui.string("1 subagent") : ui.format("%lld subagents", session.activeSubagentCount))
             }
             if let load, load.cpu >= 10 {
-                parts.append("\(load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)) of this Mac")
+                parts.append(ui.format("%@ of this Mac", load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)))
                 if let name = load.busiest.first { parts.append(name) }
             }
             return parts.joined(separator: " · ")
@@ -635,7 +635,7 @@ struct SessionRow: View {
             }
             if let load {
                 let macCPU = load.macCPUText(cores: store.load.report?.snapshot.cores ?? 0)
-                LabeledContent("Load", value: (["\(macCPU) of this Mac", load.memoryText] + load.busiest).joined(separator: " · "))
+                LabeledContent("Load", value: ([AppLanguage.current.format("%@ of this Mac", macCPU), load.memoryText] + load.busiest).joined(separator: " · "))
                     .help(load.isApproximate
                           ? "Estimated attribution: multiple sessions or agents share this project. This load does not change the session status."
                           : "Agent process and everything it started, averaged over about 10 seconds: \(load.cpuText) of one core.")
@@ -705,11 +705,12 @@ struct SessionRow: View {
 
     static func age(_ date: Date) -> String {
         let seconds = max(0, Int(Date().timeIntervalSince(date)))
+        let ui = AppLanguage.current
         switch seconds {
-        case ..<60: return "\(seconds)s"
-        case ..<3_600: return "\(seconds / 60)m"
-        case ..<86_400: return "\(seconds / 3_600)h"
-        default: return "\(seconds / 86_400)d"
+        case ..<60: return ui.format("%llds", seconds)
+        case ..<3_600: return ui.format("%lldm", seconds / 60)
+        case ..<86_400: return ui.format("%lldh", seconds / 3_600)
+        default: return ui.format("%lldd", seconds / 86_400)
         }
     }
 

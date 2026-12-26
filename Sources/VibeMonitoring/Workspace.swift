@@ -13,7 +13,7 @@ final class WorkspaceStore: ObservableObject {
     }
 
     private let demo: Bool
-    @Published var developmentPage = DevelopmentCenter.Page.products
+    @Published var developmentPage = DevelopmentCenter.Page.tasks
     lazy var library = ProductLibrary(demo: demo)
     @Published var home: Home {
         didSet {
@@ -105,8 +105,8 @@ struct WorkspaceSummary: View {
                 Button {
                     NSApp.activate(ignoringOtherApps: true)
                     openWindow(id: "development")
-                } label: { Label("Dev Center", systemImage: "square.stack.3d.up.fill") }
-                .buttonStyle(.borderedProminent).tint(.indigo).controlSize(.small)
+                } label: { Image(systemName: "square.stack.3d.up") }.help("Dev Center").accessibilityLabel("Dev Center")
+                NewTaskButton(store: store).buttonStyle(.borderedProminent).tint(.indigo).controlSize(.small)
                 Menu {
                     Toggle("Product pipelines", isOn: $showProducts)
                     Toggle("Activity totals", isOn: Binding(get: { workspace.home.counts }, set: { workspace.home.counts = $0 }))
@@ -122,6 +122,7 @@ struct WorkspaceSummary: View {
                 } label: { Image(systemName: "slider.horizontal.3") }
                 .menuStyle(.borderlessButton).fixedSize().help("Customize Workspace")
             }.buttonStyle(.borderless)
+            TaskStrip(store: store, board: store.control.tasks)
             if home.counts {
                 HStack(spacing: 6) {
                     ForEach(WorkScope.allCases, id: \.self) { item in

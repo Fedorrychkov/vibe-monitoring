@@ -8,7 +8,6 @@ final class ProductLibrary: ObservableObject {
     @Published var selected: UUID? {
         didSet { if oldValue != selected { folderNotice = nil; page = "Overview" } }
     }
-    @Published var existingReview = false
     @Published var folderNotice: String?
     @Published var page = CommandLine.arguments.contains("--render-pipeline-demo") ? "Pipeline" : "Overview"
     var drafts: [UUID: String] = [:]
@@ -241,6 +240,7 @@ private struct ProductDetail: View {
                         .foregroundStyle(.secondary).font(.callout)
                 }
                 Spacer()
+                if let folder = product.folders.first { NewTaskButton(store: store, folder: folder).buttonStyle(CenterButton(primary: true)) }
                 ProductChatButton(chat: store.control.chat, product: product, openChat: openChat).buttonStyle(CenterButton())
                 if !store.isDemo {
                     Button { library.chooseFolders(in: store.workspace, for: product) } label: {
@@ -248,11 +248,7 @@ private struct ProductDetail: View {
                     }.buttonStyle(CenterButton()).help("Link folders to " + product.name)
                 }
                 Menu {
-                    if store.control.tasks.owner == product.id || store.control.tasks.exists(product.id) {
-                        Button("Open task before deleting product") { library.existingReview = false; page = "Harness" }
-                    } else {
-                        Button("Delete product…", role: .destructive) { deleting = true }
-                    }
+                    Button("Delete product…", role: .destructive) { deleting = true }
                 } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .confirmationDialog("Delete this product, pipeline history and notes? Project files will stay on disk.", isPresented: $deleting, titleVisibility: .visible) {
@@ -262,7 +258,7 @@ private struct ProductDetail: View {
                 }
             }.padding(.horizontal, 24).padding(.top, 20)
             HStack(spacing: 24) {
-                ForEach(["Overview", "Pipeline", "Harness", "Notes"], id: \.self) { item in
+                ForEach(["Overview", "Pipeline", "Review", "Notes"], id: \.self) { item in
                     Button { page = item } label: {
                         Text(LocalizedStringKey(item)).fontWeight(item == page ? .semibold : .regular)
                             .foregroundStyle(item == page ? Color.indigo : .secondary)
@@ -297,18 +293,9 @@ private struct ProductDetail: View {
                     } else if page == "Pipeline" {
                         PipelineView(store: store, library: library, github: store.github, trees: store.worktrees,
                                      chat: store.control.chat, product: product, openChat: openChat)
-                    } else if page == "Harness" {
-                        Picker("Harness mode", selection: $library.existingReview) {
-                            Text("Code task").tag(false)
-                            Text("Review existing changes").tag(true)
-                        }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: 380)
-                        if library.existingReview {
-                            HarnessView(store: store, library: library, session: store.control.harness,
-                                        control: store.control, vpn: store.vpn, product: product)
-                        } else {
-                            TaskWorkspace(store: store, library: library, session: store.control.tasks,
-                                          control: store.control, vpn: store.vpn, product: product)
-                        }
+                    } else if page == "Review" {
+                        HarnessView(store: store, library: library, session: store.control.harness,
+                                    control: store.control, vpn: store.vpn, product: product)
                     } else { notes }
                 }.padding(.horizontal, 22).padding(.vertical, 18).frame(maxWidth: 930)
             }.id(page).frame(maxWidth: .infinity)
@@ -426,7 +413,6 @@ private struct ProductDetail: View {
                     Text((path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head).help(path)
                     Spacer()
                     Button("Unlink") { library.folderNotice = nil; library.update(product.id) { $0.folders.removeAll { $0 == path } } }.buttonStyle(.borderless)
-                        .disabled(store.control.tasks.owner == product.id && store.control.tasks.busy)
                 }
             }
         }.padding(16).cardBackground()

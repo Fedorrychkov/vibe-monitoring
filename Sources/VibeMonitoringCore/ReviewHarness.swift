@@ -92,6 +92,14 @@ public struct ReviewHarness: Sendable {
     }
     public private(set) var replies: [Reply] = []
 
+    /// A review inside a task belongs to no product or pipeline step.
+    init(task: UUID, goal: String, snapshot: ReviewSnapshot) {
+        productID = task
+        stepID = nil
+        self.snapshot = snapshot
+        self.goal = goal.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public init(product: ProductBook, goal: String, snapshot: ReviewSnapshot) {
         productID = product.id
         self.snapshot = snapshot

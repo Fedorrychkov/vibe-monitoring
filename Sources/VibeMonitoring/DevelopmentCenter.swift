@@ -6,11 +6,12 @@ struct DevelopmentCenter: View {
     @ObservedObject var store: MonitorStore
     @StateObject private var scans = ToolScans()
     enum Page: String, CaseIterable, Sendable {
-        case products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
+        case tasks = "Tasks", products = "Products", chat = "Chat", ports = "Localhost", doctor = "Dev Doctor", tools = "MCP & Skills"
     }
     private var page: Page { store.workspace.developmentPage }
     private func icon(_ item: Page) -> String {
         switch item {
+        case .tasks: return "wand.and.stars"
         case .products: return "square.stack.3d.up"
         case .chat: return "bubble.left.and.bubble.right"
         case .ports: return "point.3.connected.trianglepath.dotted"
@@ -42,7 +43,8 @@ struct DevelopmentCenter: View {
                 }
             }.padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
             Divider()
-            if page == .products { ProductsView(store: store, library: store.workspace.library) { store.workspace.developmentPage = .chat } }
+            if page == .tasks { TasksView(store: store, board: store.control.tasks) }
+            else if page == .products { ProductsView(store: store, library: store.workspace.library) { store.workspace.developmentPage = .chat } }
             else if page == .chat { LocalChat(store: store, control: store.control, chat: store.control.chat, library: store.workspace.library, vpn: store.vpn) }
             else { ToolBrowser(store: store, page: page, library: store.workspace.library, scans: scans).id(page) }
         }.background(Color(nsColor: .windowBackgroundColor))
@@ -93,7 +95,7 @@ private struct ToolReport: Sendable {
         var report = Self()
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         switch page {
-        case .products, .chat: break
+        case .tasks, .products, .chat: break
         case .ports:
             let result = await CommandRunner.run("/usr/sbin/lsof",
                 ["-nP", "-a", "-u", String(getuid()), "-iTCP", "-sTCP:LISTEN", "-F0pcnt"], timeout: 5)
@@ -257,7 +259,7 @@ private struct ToolBrowser: View {
     private func matches(_ text: String) -> Bool { query.isEmpty || text.localizedCaseInsensitiveContains(query) }
     private var hint: String {
         switch page {
-        case .products, .chat: return ""
+        case .tasks, .products, .chat: return ""
         case .ports: return "Your TCP listeners on loopback or all interfaces. No requests are sent. Only open a port you recognize as a web server."
         case .doctor: return "Common app paths, nvm installs and numeric .nvmrc files in up to 80 folders. No shell or version scripts run."
         case .tools: return "Names from user configs and skill folders. This list can be incomplete. No server starts, credentials or connection checks."

@@ -66,7 +66,7 @@ struct ProductOverview: View {
                             .foregroundStyle(color).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30)
                             .background(color.opacity(0.11), in: Circle())
                         VStack(alignment: .leading, spacing: 4) {
-                            Text((pipeline.pauseReason == nil ? "Next" : "Paused") + " · " + step.kind.rawValue)
+                            Text(AppLanguage.current.string(pipeline.pauseReason == nil ? "Next · " : "Paused · ") + AppLanguage.current.string(step.kind.rawValue))
                                 .foregroundStyle(color).font(.callout.weight(.semibold))
                             Text(step.instruction).lineLimit(3).help(step.instruction)
                             if let reason = pipeline.pauseReason { Text(reason).foregroundStyle(.secondary).lineLimit(2) }
@@ -112,13 +112,26 @@ extension ProductLibrary {
 extension DemoPreview {
     static func writeCenter(to path: String) throws {
         let store = MonitorStore(demo: true, startPolling: false)
+        store.workspace.developmentPage = .products
         try render(DevelopmentCenter(store: store), size: NSSize(width: 1020, height: 740), to: path)
+    }
+
+    static func writeTasks(to path: String) throws {
+        let store = MonitorStore(demo: true, startPolling: false), board = store.control.tasks
+        store.workspace.developmentPage = .tasks
+        let args = CommandLine.arguments
+        if args.contains("--result") { board.selected = board.tasks[0].id }
+        if args.contains("--running") { board.selected = board.tasks[1].id }
+        if args.contains("--saved") { board.selected = board.tasks[2].id }
+        board.draft.folder = "/demo/projects/studio-web"
+        try render(DevelopmentCenter(store: store), size: NSSize(width: 1020, height: args.contains("--result") ? 980 : 740), to: path)
     }
 
     static func writePipeline(to path: String) throws {
         let store = MonitorStore(demo: true, startPolling: false)
         let args = CommandLine.arguments
         let library = store.workspace.library
+        store.workspace.developmentPage = .products
         if args.contains("--finished"), let product = library.products.first {
             var flow = ProductPipeline()
             let template = ProductPipeline.Starter.bug.template(goal: "")

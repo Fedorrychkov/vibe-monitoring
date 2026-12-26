@@ -60,7 +60,7 @@ final class MenuBarLabelModel: ObservableObject {
     }
 
     private static func content(store: MonitorStore, vpn: VPNStore) -> Content {
-        let active = store.activeCount, waiting = store.sections.waiting.count
+        let active = store.activeCount, waiting = store.sections.waiting.count + store.control.tasks.waiting.count
         let shield = vpn.engineAvailable || store.isDemo || vpn.needsAttention
         return Content(state: shield ? vpn.state : nil, waiting: waiting, active: active,
                        traffic: vpn.traffic?.title, status: shield ? vpn.statusTitle : nil)
@@ -85,6 +85,7 @@ struct MenuBarLabel: View {
         }
             .onAppear {
                 NotificationRouter.openDashboard = { openWindow(id: "dashboard") }
+                NotificationRouter.openTasks = { openWindow(id: "development") }
                 if !model.demo { DashboardShortcut.shared.start() }
                 model.restoreOnce { openWindow(id: "dashboard") }
             }

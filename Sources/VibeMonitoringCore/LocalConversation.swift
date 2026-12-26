@@ -1,6 +1,6 @@
 import Foundation
 
-public enum LocalAssistant: String, CaseIterable, Sendable {
+public enum LocalAssistant: String, Codable, CaseIterable, Sendable {
     case codex = "Codex", claude = "Claude Code", team = "TeamClaude"
 
     public var arguments: [String] {

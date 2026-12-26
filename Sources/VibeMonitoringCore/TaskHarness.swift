@@ -1,19 +1,25 @@
 import Foundation
 import Darwin
 
-/// A green result belongs to one exact patch. Re-running any stage
-/// invalidates all downstream decisions, even on failure or cancellation.
+/// A result belongs to one exact patch. Re-running any stage drops everything after it, even on failure or cancellation.
 public struct TaskHarness: Sendable {
     public let work: TaskWorktree
     public private(set) var changes: ReviewSnapshot?
     public private(set) var test: Check?
     public private(set) var review: ReviewHarness?
-    public var ready: Bool { test?.passed == true && review?.replies.isEmpty == false && review?.requestsChanges == false }
-    public struct Check: Sendable {
+    public struct Check: Codable, Equatable, Sendable {
+        public enum Outcome: String, Codable, Sendable {
+            case passed, failed, timedOut
+            /// The command itself could not work here: a missing tool, or something the sandbox refuses.
+            case blocked
+            /// The same command fails without the change too, so it says nothing about the change.
+            case failedBefore
+        }
         public let command: String
         public let status: Int32?
         public let log: String
-        public var passed: Bool { status == 0 }
+        public internal(set) var outcome: Outcome
+        public var passed: Bool { outcome == .passed }
     }
 
     public init(work: TaskWorktree) async throws {
@@ -26,76 +32,47 @@ public struct TaskHarness: Sendable {
         invalidate()
     }
 
-    public mutating func invalidate() {
+    mutating func invalidate() {
         test = nil
         review = nil
     }
 
-    public mutating func implement(_ answer: String, paths: Set<String>) async throws {
+    mutating func check(command: String, timeout: TimeInterval = 600) async throws {
         invalidate()
-        changes = try await work.implement(answer, paths: paths, previous: changes)
+        guard let changes else { throw TaskWorktree.Failure.gate }
+        let result = try await run(command, timeout: timeout) { try await work.export(to: $0, expected: changes) }
+        try await work.verify(changes)
+        test = result
     }
 
-    public mutating func check(command: String, product: ProductBook, timeout: TimeInterval = 300) async throws {
-        invalidate()
-        guard let changes, product.id == work.product else { throw TaskWorktree.Failure.gate }
+    /// Only for a failed check: runs the command on the code from before the task.
+    mutating func compareWithBase(timeout: TimeInterval = 600) async throws {
+        guard let test, test.outcome == .failed else { return }
+        let before = try await run(test.command, timeout: timeout) { try await work.exportBase(to: $0) }
+        if before.outcome == .failed { self.test?.outcome = .failedBefore }
+    }
+
+    private func run(_ command: String, timeout: TimeInterval, export: (URL) async throws -> Void) async throws -> Check {
         let scratch = work.directory.appendingPathComponent(UUID().uuidString)
         let fm = FileManager.default
         try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: scratch) }
-        let export = scratch.appendingPathComponent("source")
-        try fm.createDirectory(at: export, withIntermediateDirectories: false)
-        try await work.export(to: export, expected: changes)
-        let result = try await Self.run(command, at: export, timeout: timeout)
-        try await work.verify(changes)
-        test = result
-        // Implementation is separate from the pipeline's read-only review.
-        // Never auto-advance a manual gate or claim hosted CI success.
-        if result.passed {
-            review = ReviewHarness(product: product, goal: work.goal, snapshot: changes)
-        }
+        let copy = scratch.appendingPathComponent("source")
+        try fm.createDirectory(at: copy, withIntermediateDirectories: false)
+        try await export(copy)
+        TaskTests.linkDependencies(from: work.source, to: copy, files: try await work.files())
+        return try await Self.run(command, at: copy, path: TaskTests.searchPath(for: work.source), timeout: timeout)
     }
 
-    public mutating func recordReview(_ answer: String, agent: LocalAssistant, request: String) async throws {
-        guard let changes, test?.passed == true, review?.snapshot.fingerprint == changes.fingerprint,
-              answer.utf8.count <= 64_000 else { throw TaskWorktree.Failure.gate }
+    mutating func openReview() throws {
+        guard let changes else { throw TaskWorktree.Failure.gate }
+        review = ReviewHarness(task: work.id, goal: work.goal, snapshot: changes)
+    }
+
+    mutating func recordReview(_ answer: String, agent: LocalAssistant, request: String) async throws {
+        guard let changes, review?.snapshot.fingerprint == changes.fingerprint, answer.utf8.count <= 64_000 else { throw TaskWorktree.Failure.gate }
         try await work.verify(changes)
         guard review?.record(answer, from: agent, input: request) == true else { throw TaskWorktree.Failure.gate }
-    }
-
-    public func accept(product: ProductBook, decision: String) async throws -> ProductBook.Note {
-        let text = decision.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ready, let changes, let review, !text.isEmpty, text.utf8.count <= 4000,
-              product.id == work.product, product.folders.contains(work.source),
-              changes.fingerprint == review.snapshot.fingerprint else { throw TaskWorktree.Failure.gate }
-        try await work.stage(changes)
-        return .init(kind: .decision, text: text,
-                     source: "\(URL(fileURLWithPath: work.source).lastPathComponent) · \(work.branch) · staged on \(work.base.prefix(12)) · patch \(changes.fingerprint.prefix(16)) · local exit 0 · \(review.replies.map { $0.agent.rawValue }.joined(separator: " + "))")
-    }
-
-    // A nested sandbox-exec in SwiftPM fails inside our outer policy.
-    // SwiftPM's native builder can run under that outer policy by itself.
-    public static let swiftTest = "swift test -j 2 --disable-automatic-resolution --build-system native --disable-sandbox"
-
-    public static func suggestions(_ files: [String]) -> [String] {
-        let names = Set(files)
-        var commands: [String] = []
-        if names.contains("Package.swift") { commands.append(swiftTest) }
-        if names.contains("package.json") {
-            if names.contains("pnpm-lock.yaml") { commands.append("pnpm test") }
-            else if names.contains("yarn.lock") { commands.append("yarn test") }
-            else { commands.append("npm test --offline") }
-        }
-        if names.contains("scripts/test.sh") { commands.append("sh scripts/test.sh") }
-        if names.contains("test.sh") { commands.append("sh test.sh") }
-        if names.contains("gradlew") { commands.append("sh gradlew test --offline --max-workers=2") }
-        if names.contains("pom.xml") { commands.append("mvn -o test") }
-        if names.contains("pytest.ini") || names.contains("pyproject.toml") { commands.append("python3 -m pytest") }
-        if names.contains("Cargo.toml") { commands.append("cargo test --offline -j 2") }
-        if names.contains("go.mod") { commands.append("go test -p 2 ./...") }
-        if names.contains("Makefile") { commands.append("make -j 2 test") }
-        if files.contains(where: { $0.hasSuffix(".py") }) { commands.append("python3 -m unittest discover") }
-        return commands
     }
 
     // macOS diff copies piped stdin to a hard-coded /tmp/diff.XXXXXXXX,
@@ -127,7 +104,7 @@ public struct TaskHarness: Sendable {
 
     /// Direct argv from the user only. Never run model output as a command.
     /// This constrains writes and sockets, not reads. Only test trusted projects.
-    private static func run(_ command: String, at cwd: URL, timeout: TimeInterval) async throws -> Check {
+    private static func run(_ command: String, at cwd: URL, path: String, timeout: TimeInterval) async throws -> Check {
         let words = command.split(whereSeparator: \.isWhitespace).map(String.init)
         guard let first = words.first, command.utf8.count <= 1024, !command.contains("\0"), !first.hasPrefix("-"), !first.contains("=")
         else { throw TaskWorktree.Failure.gate }
@@ -145,7 +122,7 @@ public struct TaskHarness: Sendable {
             (allow file-write* (subpath (param "RUN")) (literal "/dev/null"))
             """
         var parameters = ["-D", "RUN=" + scratch]
-        if command == swiftTest {
+        if command == TaskTests.swift {
             // Foundation creates ephemeral replacement directories here even
             // with a private TMPDIR. Never grant writes to the whole temp root.
             guard let tmp = realpath(FileManager.default.temporaryDirectory.path, nil) else { throw TaskWorktree.Failure.storage }
@@ -157,7 +134,7 @@ public struct TaskHarness: Sendable {
         child.qualityOfService = .utility
         let tools = try testTools(in: scratch)
         child.environment = ["HOME": scratch, "TMPDIR": scratch + "/", "CFFIXED_USER_HOME": scratch,
-            "PWD": cwd.path, "PATH": tools + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PWD": cwd.path, "PATH": tools + ":" + path,
             "CI": "1", "LANG": "en_US.UTF-8", "GOMAXPROCS": "2", "SWIFTPM_MAXIMUM_CONCURRENT_OPERATIONS": "2"]
         let pipe = Pipe()
         child.standardInput = FileHandle.nullDevice
@@ -198,6 +175,15 @@ public struct TaskHarness: Sendable {
         drain()
         try Task.checkCancellation()
         let log = (truncated ? "… last 64 KB\n" : "") + String(decoding: data, as: UTF8.self)
-        return Check(command: command, status: expired ? nil : child.terminationStatus, log: log)
+        let status = expired ? nil : child.terminationStatus
+        let outcome: Check.Outcome
+        switch status {
+        case nil: outcome = .timedOut
+        case 0: outcome = .passed
+        case 126, 127: outcome = .blocked
+        // The sandbox refuses network and outside writes; no edit by the agent can fix that.
+        default: outcome = ["Operation not permitted", "EPERM", "ENOTFOUND"].contains(where: log.contains) ? .blocked : .failed
+        }
+        return Check(command: command, status: status, log: log, outcome: outcome)
     }
 }

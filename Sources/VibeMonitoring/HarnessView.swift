@@ -32,7 +32,7 @@ struct HarnessView: View {
                         Spacer()
                         Button("Open review") {
                             library.selected = book.id
-                            library.page = "Harness"
+                            library.page = "Review"
                         }.buttonStyle(CenterButton(primary: true))
                     } else {
                         Text("This review’s product was removed.")
@@ -79,7 +79,7 @@ struct HarnessView: View {
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(12).cardBackground()
                 HStack {
-                    if !control.localChat { Text("Enable chat in Harness first.").foregroundStyle(Color.attention) }
+                    if !control.localChat { Text("Enable chat first.").foregroundStyle(Color.attention) }
                     else if !vpn.mayPollServices { Text("Network access paused.").foregroundStyle(Color.attention) }
                     else { Text("\(preview.input.utf8.count) bytes · 3 minute limit").foregroundStyle(.secondary) }
                     Spacer()

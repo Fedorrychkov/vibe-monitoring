@@ -262,9 +262,12 @@ struct PipelineView: View {
         let candidates = sessions
         let linked = candidates.first { $0.identity == linkedSession }
         if step.kind == .review {
-            Button { library.existingReview = true; library.page = "Harness" } label: {
-                Label("Review Git changes in Harness", systemImage: "text.magnifyingglass")
+            Button { library.page = "Review" } label: {
+                Label("Review Git changes", systemImage: "text.magnifyingglass")
             }.buttonStyle(CenterButton(primary: true))
+        }
+        if step.kind != .checks, let folder = step.checkout ?? product.folders.first {
+            NewTaskButton(store: store, folder: folder, goal: step.instruction, title: "Give this step to an agent").buttonStyle(CenterButton())
         }
         if let prompt = step.prompt {
             HStack {
