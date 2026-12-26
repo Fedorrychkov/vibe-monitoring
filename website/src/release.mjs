@@ -1,9 +1,9 @@
 export const repo = 'https://github.com/Fedorrychkov/vibe-monitoring';
-export const version = '0.5.12';
-export const build = 46;
+export const version = '0.5.21';
+export const build = 55;
 export const channel = 'Pre-release';
-export const date = '2026-12-25';
-export const sha256 = '92d7c2c326ccf4fad36cc5aef48e3728194dcf3a432a0a909d46fe5312ad98f2';
+export const date = '2026-12-26';
+export const sha256 = 'e2dab7b7f2a2628ce3a74c4d1b1917bf931fe74a82038b9931c17d49e14429b6';
 export const tag = 'v' + version;
 export const release = repo + '/releases/tag/' + tag;
 export const file = 'VibeMonitoring-' + version + '-arm64.dmg';

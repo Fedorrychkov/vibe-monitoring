@@ -4,7 +4,7 @@ description: "Recreate a real VibeMonitoring bug where filtering hid projects. B
 category: "Dev Center"
 date: "2026-12-25"
 version: "0.5.12"
-featured: true
+featured: false
 image: "/pipeline.png"
 ---
 

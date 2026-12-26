@@ -1,0 +1,110 @@
+---
+import { ArrowRight, Send, GitBranch, ListChecks, Mic, RotateCcw, CircleCheck } from '@lucide/astro';
+import { root } from '../content';
+const { lang } = Astro.props;
+const t = (ru: string, en: string) => lang === 'ru' ? ru : en;
+const scenes = [
+  {
+    icon: Mic, command: '/new',
+    request: t('Карта ломается при нуле октав. Верни 0 вместо NaN и добавь тест.', 'The map breaks at zero octaves. Return 0 instead of NaN and add a test.'),
+    title: t('Проверь задачу', 'Check the task'),
+    body: t('Агент получит копию последнего коммита main. Локальные правки в неё не попадут.', 'The agent gets a copy of the latest commit on main. Uncommitted edits stay in your folder.'),
+    note: t('Проверка · npm test', 'Project check · npm test'),
+    next: t('Подтвердить задачу', 'Confirm task'),
+  },
+  {
+    icon: ListChecks, command: '/live',
+    request: t('Как идёт работа?', 'How’s the task going?'),
+    title: t('Агент исправляет код', 'Agent is revising the fix'),
+    body: t('Первая проверка упала на отрицательном числе октав. Агент получил ошибку и повторит проверку.', 'The first check failed on a negative octave count. The agent got the error and will rerun the check.'),
+    note: t('Попытка 2 · Изолированная копия', 'Attempt 2 · Private worktree'),
+    next: t('Посмотреть результат', 'View result'),
+  },
+  {
+    icon: CircleCheck, command: '/results',
+    request: t('Что изменилось?', 'What changed?'),
+    title: t('Проверка и ревью пройдены', 'Checks and review passed'),
+    body: t('При нуле и отрицательных значениях функция возвращает 0. Для одной октавы результат прежний. Вторая сессия проверила изменения.', 'Zero and negative inputs now return 0. One octave gives the same value as before. A second session reviewed the diff.'),
+    note: t('2 файла · 3 теста прошли', '2 files · 3 tests passed'),
+    next: t('Сохранить веткой в демо', 'Save demo branch'),
+  },
+  {
+    icon: GitBranch, command: 'Git',
+    request: t('Сохрани в отдельной ветке.', 'Keep it on its own branch.'),
+    title: t('Ветка сохранена на Mac', 'Branch saved on Mac'),
+    body: t('Текущая ветка и рабочие файлы остались на месте. Проверь коммит на Mac командой git show agent/terrain-fix.', 'Your checkout and working files are unchanged. Inspect the commit on Mac with git show agent/terrain-fix.'),
+    note: 'agent/terrain-fix',
+    next: t('Пройти ещё раз', 'Try again'),
+  },
+];
+---
+<section class="wrap harness" id="harness" data-reveal>
+  <div class="intro">
+    <div class="kicker">Harness &nbsp; / &nbsp; Telegram</div>
+    <h2>{t('Задача с телефона. Код на Mac.', 'Start on your phone. Review on Mac.')}</h2>
+    <p>{t('Надиктуй задачу личному боту и подтверди текст. Harness запустит агента в отдельной рабочей копии Git, проверит изменения и передаст их второй сессии на ревью.', 'Dictate a task to your personal bot and confirm the draft. Harness runs your agent in a private Git worktree, checks the changes and asks a second session to review them.')}</p>
+    <p>{t('Прочитай отчёт в Telegram. Верни задачу агенту с замечанием или сохрани результат в локальной ветке. Mac должен оставаться включённым, а приложение открытым.', 'Read the report in Telegram. Send feedback or keep the result on a local branch. Leave your Mac awake and the app running.')}</p>
+    <a class="more" href={root(lang) + 'articles/harness-telegram/'}>{t('Как подключить бота и начать', 'Set up the bot and run a task')} <ArrowRight size={17}/></a>
+  </div>
+  <div class="example">
+    <div class="chat-head"><Send size={20}/> Telegram <span>{t('Пример · без отправки', 'Demo · no messages sent')}</span></div>
+    <div aria-live="polite" aria-atomic="true">
+      {scenes.map(({ icon: Icon, command, request, title, body, note }, i) => (
+        <div class="frame" hidden={i !== 0}>
+          <div class="request">{request}</div>
+          <div class="response">
+            <div class="meta">terrain-demo · Codex <code>{command}</code></div>
+            <strong><Icon size={20}/>{title}</strong>
+            <p>{body}</p>
+            <small>{note}</small>
+          </div>
+        </div>
+      ))}
+    </div>
+    <div class="controls" hidden>
+      <span class="count">01 / 04</span>
+      <button type="button">{scenes.map(({next}, i) => <span hidden={i !== 0}>{next}</span>)} <ArrowRight size={17}/><RotateCcw size={17}/></button>
+    </div>
+  </div>
+</section>
+<script>
+  const example = document.querySelector<HTMLElement>('.harness .example')!;
+  const controls = example.querySelector<HTMLElement>('.controls')!;
+  const frames = example.querySelectorAll<HTMLElement>('.frame');
+  const labels = controls.querySelectorAll('button span');
+  let active = 0;
+  controls.hidden = false;
+  controls.querySelector('button')!.addEventListener('click', () => {
+    frames[active].hidden = labels[active].hidden = true;
+    active = (active + 1) % frames.length;
+    frames[active].hidden = labels[active].hidden = false;
+    controls.classList.toggle('restart', active === frames.length - 1);
+    controls.querySelector('.count')!.textContent = '0' + (active + 1) + ' / 0' + frames.length;
+  });
+</script>
+<style>
+  .harness { padding-block:clamp(64px,8vw,112px); border-bottom:1px solid var(--line); display:grid; grid-template-columns: 1fr 1.04fr; align-items:center; gap:7% }
+  h2 {text-wrap:balance; font-size:clamp(37px,4.1vw,61px)}
+  .intro p {margin:20px 0; font-size:clamp(16px,1.35vw,19px); line-height:1.55; color:var(--sub)}
+  .intro .more {display:inline-flex}
+  .example {padding:clamp(20px,3vw,42px); background:radial-gradient(ellipse at 115% 10%,#594b9d,transparent 58%),linear-gradient(150deg,#1d1b37,#312d56); border-radius:32px; color:white; box-shadow:0 20px 46px -28px #2c2362a6; font-size:16px;line-height:1.46}
+  .chat-head,.controls:not([hidden]),.controls button,.meta,.response strong {display:flex;align-items:center;gap:10px}
+  .chat-head {font-weight:620}
+  .chat-head span,.count {margin-left:auto;color:#d4d0f4;font-size:13px;font-weight:470}
+  .frame:not([hidden]) {display:flex;flex-direction:column;justify-content:center;gap:16px;min-height:320px;padding:24px 0}
+  .request {align-self:end;width:fit-content;max-width:84%;padding:13px 18px;background:#6452e0;border-radius:20px 20px 4px 20px}
+  .response {width:95%;background:#fbfaff;color:var(--ink);border-radius:20px 20px 20px 4px;padding:18px 20px}
+  .meta,.controls:not([hidden]) {justify-content:space-between}
+  .meta {font-weight:600;color:var(--violet);font-size:14px}
+  .meta code {font-size:13px}
+  .response strong {margin:12px 0 6px;font-size:18px;line-height:1.2}
+  .response p {font-size:15px;color:#49475e}
+  .response small {display:block;margin-top:12px;color:#12695d;font-weight:600}
+  .count {margin:0;font-variant-numeric:tabular-nums}
+  .controls button {border-radius:100px;padding:13px 19px;background:#f1eeff;color:#352694;font-size:15px;font-weight:640}
+  .controls button:hover {background:#fff}
+  .controls button:focus-visible {outline-color:white}
+  .controls:not(.restart) button svg:last-child,.controls.restart button svg:first-of-type {display:none}
+  @media(max-width:940px){.harness {grid-template-columns:1fr;gap:30px}.example {width:min(100%,570px);margin:auto}.frame:not([hidden]){min-height:345px}}
+  @media(max-width:490px){.example {border-radius:24px;padding:18px;font-size:15px}.response{width:100%;padding:15px}.request{max-width:94%}.controls button{font-size:13px;padding:13px}.chat-head span,.count {font-size:12px}.chat-head {gap:6px}.meta{font-size:13px}.frame:not([hidden]){min-height:375px}.intro .more {font-size:15px}}
+</style>

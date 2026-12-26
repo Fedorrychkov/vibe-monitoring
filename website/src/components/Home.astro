@@ -11,6 +11,7 @@ import {
   CirclePlay,
   ShieldCheck,
   FolderGit2,
+  GitPullRequest,
   ChartNoAxesColumn,
   GitBranch,
   ListChecks,
@@ -18,6 +19,7 @@ import {
 import { repo, source, tag, channel } from '../release.mjs';
 import { root } from '../content';
 import Download from './Download.astro';
+import Harness from './Harness.astro';
 import Widget from './Widget.astro';
 import Posts from './Posts.astro';
 import Mark from './Mark.astro';
@@ -35,6 +37,16 @@ const steps = [
       'Dashboard puts requests on the left, work in progress in the middle and results to review on the right. Pick a project to see what changed across branches.',
     ),
     'agent-sessions',
+  ],
+  [
+    GitPullRequest,
+    'tasks-' + lang,
+    t('Какие правки оставить?', 'Which changes should I keep?'),
+    t(
+      'В «Задачах» рядом с изменениями видны проверка проекта и ревью второй сессии. Попроси агента доработать решение, перенеси правки в свою папку или сохрани отдельную ветку без переключения.',
+      'Tasks shows the diff, the project check and a second session’s review together. Ask for revisions, bring the edits into your folder or save a local branch without switching.',
+    ),
+    'harness-telegram',
   ],
   [
     ListChecks,
@@ -78,6 +90,14 @@ const faq = ru
         'Codex, Claude Code и Grok Build (Cursor). Есть интеграция с TeamClaude. Поддержка Gemini CLI, Qwen Code, OpenCode, Cline и Roo Code пока экспериментальная. Для наблюдения нужны локальные журналы.',
       ],
       [
+        'Можно запустить задачу без Telegram?',
+        'Да. В меню Mac нажми «Новая задача», выбери Git-проект и установленного агента. Harness работает с Codex, Claude Code и TeamClaude. Для задачи нужен хотя бы один коммит.',
+      ],
+      [
+        'Что нужно для голосовых сообщений?',
+        'Свяжи личного бота с Mac. Для диктовки включи локальное распознавание в настройках Telegram в приложении. Нужны ffmpeg и поддержка выбранного языка на Mac. Запись до 55 секунд превращается в черновик. Перед запуском проверь текст.',
+      ],
+      [
         'Можно увидеть точную стоимость работы?',
         'В Usage есть оценка по тарифам API на основе локальных счётчиков. Модели без известной цены не входят в сумму. В локальных записях Cursor нет счётчиков токенов, поэтому для него стоимость не показывается.',
       ],
@@ -102,6 +122,14 @@ const faq = ru
       [
         'Which agents can I monitor?',
         'Codex, Claude Code and Grok Build (Cursor), with a TeamClaude integration. Gemini CLI, Qwen Code, OpenCode, Cline and Roo Code support is experimental. Monitoring requires local journals.',
+      ],
+      [
+        'Can I run a task without Telegram?',
+        'Yes. Click New task in the Mac menu bar, choose a Git project with at least one commit and select an installed agent. Harness works with Codex, Claude Code and TeamClaude.',
+      ],
+      [
+        'What do I need for voice messages?',
+        'Pair a personal bot and enable on-device transcription in the app’s Telegram settings. You need ffmpeg and a supported language on your Mac. Voice messages up to 55 seconds become drafts for you to review before starting a task.',
       ],
       [
         'Does Usage show my exact bill?',
@@ -151,13 +179,13 @@ const faq = ru
       </h1>
       <p>
         {t(
-          'Codex, Claude Code и Cursor в строке меню macOS. Сразу видно, кто работает, кто ждёт ответа и сколько токенов ушло на проект.',
-          'Codex, Claude Code and Cursor in your Mac menu bar. See who’s working, who needs you and how many tokens each project used.',
+          'Следи за Codex, Claude Code и Cursor в строке меню Mac. Ставь задачи из Telegram и проверяй изменения перед тем, как принять их в проект.',
+          'See Codex, Claude Code and Cursor in your Mac menu bar. Start tasks from Telegram and review the changes before bringing them into your project.',
         )}
       </p>
       <div class="calls">
         <Download ru={ru} />
-        <a class="how" href="#features">
+        <a class="how" href="#harness">
           <CirclePlay size={21} />
           {t('Как работает', 'How it works')}
         </a>
@@ -177,10 +205,11 @@ const faq = ru
       <Moon size={17} />
     </button>
   </div>
-  <a href="#features" class="scroll" aria-label={t('К возможностям', 'Explore features')}>
+  <a href="#harness" class="scroll" aria-label={t('К возможностям', 'Explore features')}>
     <ChevronDown size={25} />
   </a>
 </section>
+<Harness {lang} />
 <section class="wrap tour" id="features">
   <div data-reveal>
     <div class="kicker">{t('Возможности', 'Features')}</div>
@@ -249,8 +278,8 @@ const faq = ru
     <h2>{t('Локальный мониторинг на Mac', 'Local monitoring on your Mac')}</h2>
     <p>
       {t(
-        'VibeMonitoring читает журналы, которые агенты уже сохраняют на компьютере. Базовый мониторинг работает локально. Подключения к GitHub, TeamClaude и Quickping настраиваешь ты. В чате перед отправкой можно проверить, что получит агент.',
-        'VibeMonitoring reads the journals your agents already keep on this computer. Core monitoring runs locally. You choose whether to connect GitHub, TeamClaude and Quickping. In Chat, review what goes to your agent before sending.',
+        'VibeMonitoring читает журналы, которые агенты уже сохраняют на компьютере. Базовый мониторинг работает локально. Для задач агент может передавать код своему провайдеру. Доступ личного бота к проектам и действиям настраивается отдельно.',
+        'VibeMonitoring reads the journals your agents already keep on this computer. Core monitoring runs locally. Task agents may share code with their provider. Choose which projects and actions your personal Telegram bot can access.',
       )}
     </p>
     <a class="more" href={base + 'privacy/'}>
