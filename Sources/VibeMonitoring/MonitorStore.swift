@@ -6,6 +6,7 @@ import VibeMonitoringCore
 
 @MainActor
 final class MonitorStore: ObservableObject {
+    let telegram = TelegramStore()
     @Published var snapshot = ScanSnapshot()
     private var isRefreshing = false
     private var relistRequested = false
@@ -120,6 +121,7 @@ final class MonitorStore: ObservableObject {
         quickping.canPoll = { [weak vpn] in vpn?.mayPollServices == true }
         github.canPoll = quickping.canPoll
         vpn.accessChanged = { [weak self] in
+            self?.telegram.accessChanged()
             self?.github.objectWillChange.send()
             self?.quickping.objectWillChange.send()
             self?.objectWillChange.send()
@@ -136,6 +138,7 @@ final class MonitorStore: ObservableObject {
             load.start()
             if !demo {
                 control.onRequest = { [weak self] request in self?.permissionRequested(request) }
+                telegram.attach(self)
                 control.start()
                 observeSleep()
                 NotificationRouter.selectSession = { [weak self] identity in
@@ -357,6 +360,13 @@ final class MonitorStore: ObservableObject {
         }
         for session in next.sessions {
             let before = previous[session.identity]
+            if telegram.settings.enabled {
+                let ended = [.completed, .interrupted].contains(session.phase) && before?.phase == .running
+                    && Date().timeIntervalSince(session.stateChangedAt ?? .distantPast) < 60
+                if ended || session.needsAttentionNotification(previous: before, monitoringSince: monitoringSince) {
+                    telegram.notify(session)
+                }
+            }
             if notifyOnFinish, session.phase == .completed, before?.phase == .running,
                let changed = session.stateChangedAt, Date().timeIntervalSince(changed) < 60 {
                 await notify("\(session.agent.title) turn finished", session.projectName, id: "\(session.identity)-\(session.activeTurnID ?? "turn")", session: session.identity)
@@ -369,8 +379,20 @@ final class MonitorStore: ObservableObject {
     /// One notification per waiting session: the hook and the journal can report the same question.
     private static func attentionID(_ identity: String) -> String { "attention-\(identity)" }
 
-    /// The tool is named; its input stays out of Notification Center, which keeps history.
+    func telegramResult(_ session: CodexSession) async -> String? {
+        switch session.agent {
+        case .codex: return await scanner.latestAssistantText(for: session)
+        case .claude: return await claudeScanner.latestAssistantText(for: session)
+        default: return nil
+        }
+    }
+
     private func permissionRequested(_ request: ClaudePermissionRequest) {
+        if var session = snapshot.sessions.first(where: { $0.identity == request.identity }) {
+            session.phase = .attention
+            session.attention = request.reason
+            telegram.notify(session)
+        }
         guard notifyOnAttention else { return }
         Task {
             await notify(request.isDecidable ? "Claude Code asks for permission" : "Claude Code needs you",
@@ -380,6 +402,7 @@ final class MonitorStore: ObservableObject {
 
     /// The project is named; the task text stays out of Notification Center.
     private func taskFinished(_ task: AgentTask) {
+        telegram.notify(task)
         guard notifyOnFinish || notifyOnAttention else { return }
         let ui = AppLanguage.current
         Task { await notify(ui.string(task.state == .ready ? "A task is ready for you" : "A task ended without a result"), task.project, id: "task-\(task.id)", task: task.id) }
@@ -452,6 +475,7 @@ final class MonitorStore: ObservableObject {
 
     func setAgent(_ agent: AgentKind, enabled: Bool) {
         if enabled { enabledAgents.insert(agent) } else { enabledAgents.remove(agent) }
+        telegram.resetChoices()
         if agent == .claude { resetTeam() }
         if agent == .codex { resetHistory(); if !enabled { cancelModelRead() } }
         let disabled = AgentKind.allCases.filter { !enabledAgents.contains($0) }.map(\.rawValue)
@@ -466,6 +490,7 @@ final class MonitorStore: ObservableObject {
         resetHistory()
         focusedSession = nil
         codexHome = NSString(string: trimmed).expandingTildeInPath
+        telegram.resetChoices()
         UserDefaults.standard.set(codexHome, forKey: "codexHome")
         Task { await refresh(relist: true) }
     }

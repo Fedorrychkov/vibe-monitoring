@@ -105,6 +105,19 @@ final class TaskBoard: ObservableObject {
         startNext()
     }
 
+    /// A remote task must never replace a Mac draft, selection or saved check.
+    func enqueue(_ plan: TelegramDesk.Plan) -> AgentTask? {
+        guard !demo, isAllowed(plan.agent), mayRun(), active.count < 10, !plan.commit.isEmpty,
+              (command(for: plan.folder) ?? plan.command) == plan.command else { return nil }
+        var task = AgentTask(folder: plan.folder, goal: plan.goal, agent: plan.agent, command: plan.command)
+        task.expectedCommit = plan.commit
+        task.expectedBranch = plan.branch
+        tasks.insert(task, at: 0)
+        keep(task)
+        startNext()
+        return self[task.id]
+    }
+
     /// Continues from the current result; without text it repeats a stopped or failed run.
     func resume(_ id: UUID, feedback: String) {
         guard !demo, let task = self[id], !task.isActive, !task.isOver, !busy.contains(id) else { return }
@@ -143,7 +156,8 @@ final class TaskBoard: ObservableObject {
             guard let binary = task.agent.executable() else { throw AgentProblem.missing(task.agent.rawValue) }
             let exists = FileManager.default.fileExists(atPath: files.root.appendingPathComponent(id.uuidString).path)
             let work = exists ? try TaskWorktree.resume(root: files.root, id: id)
-                : try await TaskWorktree.create(root: files.root, id: id, source: task.folder, goal: task.goal)
+                : try await TaskWorktree.create(root: files.root, id: id, source: task.folder, goal: task.goal,
+                                                expectedCommit: task.expectedCommit, expectedBranch: task.expectedBranch)
             change(id) { $0.sourceBranch = work.branch }
             let plan = TaskAutomation(agent: task.agent, command: task.command, repairs: Self.repairs, instructions: task.feedback)
             try await plan.run(task: TaskHarness(work: work), authorize: { [weak self] in
@@ -239,7 +253,7 @@ final class TaskBoard: ObservableObject {
     }
 
     private func take(_ id: UUID, _ action: @escaping @Sendable (TaskWorktree, ReviewSnapshot, String) async throws -> String?) {
-        guard !demo, let task = self[id], !task.isActive, let changes = patches[id], busy.insert(id).inserted else { return }
+        guard !demo, let task = self[id], task.state == .ready, let changes = patches[id], busy.insert(id).inserted else { return }
         problem[id] = nil
         let root = files.root
         Task {

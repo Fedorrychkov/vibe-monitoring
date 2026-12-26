@@ -9,3 +9,9 @@ The application reads recent Codex journal metadata. It does not read `auth.json
 VPN installation and enablement require explicit UI actions in a correctly signed/provisioned build. The candidate never edits PF rules, changes SIP/developer mode or disables TLS verification. It imports supported share links, not arbitrary executable scripts or full Xray configurations. Subscription failures preserve previous settings. Missing provider evidence is shown as unverified rather than green.
 
 The credential service accepts XPC connections only from the exact signed app ID/team; the client also pins the provider ID/team. It exposes only bounded selected-node storage and a separate non-secret storage probe, with no caller-controlled file paths or Keychain service names. Preparation finishes before enabling the VPN configuration. Credential errors contain a fixed operation name and numeric status, not the submitted data.
+
+## Personal Telegram bot
+
+Pair a dedicated bot only with a trusted private account. The token stays in Keychain and authenticates outbound requests to Telegram. Bot chats are cloud messages. Anyone with access to the paired account can confirm enabled remote actions. A Codex reply inherits the thread’s permissions, which may extend beyond the selected folder. The folder selection limits what VibeMonitoring shows and targets. It cannot sandbox a live agent.
+
+Keep remote controls and content sharing off unless required. Task execution can send project code to agent providers and run project tests locally. If access is lost, unlink in Settings, revoke the token through BotFather, review active sessions and stop running tasks separately. See the [personal bot guide](docs/telegram.md).

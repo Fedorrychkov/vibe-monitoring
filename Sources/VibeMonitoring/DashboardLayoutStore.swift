@@ -151,7 +151,7 @@ struct LayoutEditor: View {
 }
 
 enum SettingsTab: String {
-    case panel, agents, vpn, services, privacy
+    case panel, agents, vpn, services, telegram, privacy
     static let key = "settingsTab"
 
     @MainActor func open(_ openWindow: OpenWindowAction) {

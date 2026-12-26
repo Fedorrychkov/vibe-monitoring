@@ -268,6 +268,20 @@ final class AgentControlStore: ObservableObject {
         }
     }
 
+    /// Reuse the queue and per-thread exclusion without reading or erasing an unsent local draft.
+    func queueRemote(_ message: String, session: CodexSession, home: String) async -> String {
+        let key = session.identity
+        guard codexMessages, !demo, !busy.contains(key), let executable = AgentActions.find("codex"),
+              let arguments = AgentActions.codexQueueArguments(for: session, message: message, resume: session.phase != .running)
+        else { return "Check Codex and message permissions on the Mac." }
+        busy.insert(key)
+        defer { busy.remove(key) }
+        let result = await CommandRunner.run(executable, arguments, environment: ["CODEX_HOME": home], timeout: 30)
+        guard result.status == 0 else { return "Delivery unconfirmed. Check Codex before retrying." }
+        let warning = !result.error.isEmpty || String(decoding: result.output, as: UTF8.self).localizedCaseInsensitiveContains("failed")
+        return warning ? "Queued with a warning. Check Codex on the Mac." : "Queued in Codex. Execution is not confirmed yet."
+    }
+
     // MARK: - Demo
 
     func showDemoRequest() {

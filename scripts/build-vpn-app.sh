@@ -32,6 +32,7 @@ base={
     'CFBundleDisplayName':'VibeMonitoring', 'CFBundleExecutable':'VibeMonitoring', 'CFBundleIconFile':'AppIcon',
     'CFBundlePackageType':'APPL', 'CFBundleShortVersionString':version, 'CFBundleVersion':build,
     'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSHighResolutionCapable':True,
+    'NSSpeechRecognitionUsageDescription':'Transcribe Telegram voice messages on this Mac when you enable dictation.',
     'NSPrincipalClass':'NSApplication','NSAppTransportSecurity':{'NSAllowsLocalNetworking':True},
     'NSSystemExtensionUsageDescription':'VibeMonitoring uses a separate VPN component to tunnel network traffic independently of the menu app.',
     'NSAppleEventsUsageDescription':'When routing suggestions are on, VibeMonitoring reads the address of the active browser tab to suggest which domains belong to that site. Nothing leaves this Mac.',

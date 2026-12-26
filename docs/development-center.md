@@ -1,4 +1,6 @@
-# Development Center · local 0.5.18 (52)
+# Development Center · local 0.5.19 (53)
+
+[Personal Telegram bot](telegram.md) covers pairing, voice drafts and managing tasks from a phone.
 
 The [task guide](harness.md) covers giving a change to an agent, its checks and taking the result, plus read-only reviews of existing changes. The public 0.5.12 download supports manual chat drafts and pipelines.
 

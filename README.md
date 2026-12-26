@@ -162,6 +162,8 @@ Open the separate **Usage & costs** card below **Usage limits** and select **Tod
 
 ## Privacy
 
+- The [personal Telegram bot](docs/telegram.md) is optional and disabled by default. Pair one private chat, choose folders on the Mac and grant individual actions. Telegram receives project names and statuses for selected folders. Optional access covers assistant replies, task details, source diffs, existing Codex threads and isolated tasks. Voice drafts use local speech recognition after Telegram delivers the recording.
+
 - **Run check** performs system DNS and unauthenticated HTTPS requests to the displayed destination and, where supported, its public status feed. These services can see the connection’s source IP. The check sends no session text, project paths, access tokens or account identifiers. The app does not switch routes or stop processes in response to a diagnostic.
 - GitHub checks are off by default. Enabling them for a project sends its GitHub repository name and commit IDs through the local GitHub CLI for the current app run. Session transcripts, local paths and costs stay local. The app does not request or store a GitHub token.
 - Journal scanning is local. Optional TeamClaude monitoring uses the installed client to contact its configured service. Saved Quickping connections resume polling every 30 seconds on launch.

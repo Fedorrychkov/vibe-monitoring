@@ -14,7 +14,7 @@ struct PreferencesView: View {
     @State private var choosingDirectory = false
 
     private var selectedTab: SettingsTab {
-        tab == .vpn && !store.layout.layout.vpnAvailable ? .panel : tab
+        (tab == .vpn && !store.layout.layout.vpnAvailable) || (tab == .telegram && store.isDemo) ? .panel : tab
     }
 
     var body: some View {
@@ -24,6 +24,7 @@ struct PreferencesView: View {
                 Text("Agents").tag(SettingsTab.agents)
                 if store.layout.layout.vpnAvailable { Text("VPN").tag(SettingsTab.vpn) }
                 Text("Services").tag(SettingsTab.services)
+                if !store.isDemo { Text(verbatim: "Telegram").tag(SettingsTab.telegram) }
                 Text("Privacy").tag(SettingsTab.privacy)
             }
             .labelsHidden().pickerStyle(.segmented).padding(.horizontal, 12)
@@ -165,6 +166,12 @@ struct PreferencesView: View {
             Form { VPNPreferencesView(store: store.vpn, activeTurns: store.activeCount) }
         case .services:
             Form { QuickpingPreferencesView(store: store.quickping) }
+        case .telegram:
+            if !store.isDemo {
+                TelegramPreferences(bot: store.telegram, control: control,
+                    folders: Set(store.taskFolders + store.snapshot.sessions.compactMap(\.projectPath) +
+                        control.tasks.tasks.map(\.folder)).filter { $0.hasPrefix("/") && $0 != "/" }.sorted())
+            }
         case .privacy:
             Form {
                 Section("Privacy") {
